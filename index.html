@@ -109,6 +109,7 @@ h2.sec .count{color:var(--faint);font-weight:500}
 .hteam .poss{font-size:11px;color:var(--accent);font-weight:700;min-height:14px}
 .hmid{text-align:center;font-size:13px;color:var(--muted);max-width:150px}
 .hmid .st{font-weight:700;color:var(--text);font-size:15px}
+.hmid .brk{margin-top:3px;font-size:12.5px;font-weight:600;color:var(--muted)}
 .hero-foot{text-align:center;color:var(--faint);font-size:12px;margin-top:10px}
 .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:10px;border:1px solid var(--border);background:var(--surface)}
 table{border-collapse:collapse;width:100%;font-size:13px}
@@ -795,6 +796,59 @@ function tickLive(){
 }
 setInterval(tickLive, 1000);
 
+/* ---------- Break clock ---------- */
+// During halftime, intermissions, breaks between periods or innings, and timeouts, the game page counts down an
+// estimate of the time left, marked "~". It starts from the ESPN wallclock of the play that began the break
+// (or when this page first saw the break) and says "Back any moment" once the estimate runs out.
+const BREAK_SECS = { // typical lengths, TV breaks included
+  nba:  { half:15*60, period:130, timeout:120 },
+  wnba: { half:15*60, period:120, timeout:120 },
+  nfl:  { half:13*60, period:120, timeout:120 },
+  'college-football': { half:20*60, period:120, timeout:120 },
+  nhl:  { period:18*60, ot:60, playoffOt:18*60, timeout:120 },
+  mlb:  { inning:140 },
+  soccer: { half:15*60 },
+};
+function gameFlatPlays(s){
+  if (s.drives) return [...(s.drives.previous || []), ...(s.drives.current ? [s.drives.current] : [])].flatMap(d => d.plays || []);
+  return s.plays || [];
+}
+function breakInfo(g){
+  if (g.state !== 'in') return null;
+  const st = g.st, L = BREAK_SECS[g.league] || (SPORT[g.league] === 'soccer' ? BREAK_SECS.soccer : null);
+  if (!L) return null;
+  const period = g.comp.status?.period || 0;
+  const plays = gameFlatPlays(g.s), last = plays[plays.length - 1];
+  let kind = null, secs = 0;
+  if (st.name === 'STATUS_HALFTIME' && L.half) [kind, secs] = ['Halftime', L.half];
+  else if (st.name === 'STATUS_END_PERIOD') {
+    if (g.league === 'nhl') {
+      const ot = period >= 3, playoffs = g.s.header?.season?.type === 3;
+      [kind, secs] = ['Intermission', !ot ? L.period : playoffs ? L.playoffOt : L.ot];
+    } else if (L.period) [kind, secs] = ['Break', fam(g.league) === 'nba' && period === 2 ? L.half : L.period];
+  } else if (g.league === 'mlb' && /^(mid|middle|end)\b/i.test(st.shortDetail || '')) [kind, secs] = ['Between innings', L.inning];
+  else if (L.timeout && last && /timeout/i.test(`${last.type?.text || ''} ${last.text || ''}`) && !/end of/i.test(last.type?.text || '')) {
+    [kind, secs] = ['Timeout', L.timeout];
+  }
+  if (!kind) return null;
+  const key = `${kind}|${period}|${last?.id || ''}`;
+  const wall = last?.wallclock ? Date.parse(last.wallclock) : NaN;
+  // A wallclock in the future or over an hour old isn't a useful start; use when this page first saw the break.
+  const seen = (view.breakSeen ||= {})[key] ||= Date.now();
+  const start = Number.isFinite(wall) && wall <= Date.now() + 5e3 && Date.now() - wall < 60*60e3 ? Math.min(wall, seen) : seen;
+  return { kind, start, secs };
+}
+const clockText = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+function breakText(b, now = Date.now()){
+  const left = Math.round(b.secs - (now - b.start) / 1000);
+  return left > 0 ? `~${clockText(left)} left` : 'Back any moment';
+}
+function tickBreak(){
+  const el = document.getElementById('breakclock');
+  if (el && view.brk) el.textContent = breakText(view.brk);
+}
+setInterval(tickBreak, 1000);
+
 function isCurrentGame(game){
   const r = currentRoute();
   return view === game && r.name === 'game' && r.league === game.league && r.id === game.id;
@@ -908,6 +962,7 @@ function renderGame(){
     wireGame();
   }
   tickLive();
+  tickBreak();
 }
 
 function tabList(g){
@@ -920,6 +975,12 @@ function tabList(g){
   return [{ key:'preview', label:'Preview', render:renderPreview }];
 }
 
+function breakClock(g){
+  view.brk = breakInfo(g);
+  if (!view.brk) return '';
+  const label = view.brk.kind === 'Timeout' || view.brk.kind === 'Between innings' ? `${view.brk.kind} · ` : '';
+  return `<div class="brk" title="Estimated from a typical ${esc(view.brk.kind.toLowerCase())} length">${esc(label)}<span id="breakclock" class="num"></span></div>`; // filled in by tickBreak, so the page markup stays the same each second
+}
 function hero(g){
   const { comp, home, away, state } = g;
   const st = comp.status?.type || {};
@@ -936,7 +997,7 @@ function hero(g){
   const date = new Date(comp.date);
   const mid = state === 'pre'
     ? `<div class="st">${esc(fmtTime(date))}</div><div>${esc(fmtDay(date))}</div>`
-    : state === 'in' ? `<div class="st status-live">${esc(st.shortDetail || st.detail)}</div>${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
+    : state === 'in' ? `<div class="st status-live">${esc(st.shortDetail || st.detail)}</div>${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
   const venue = view.s.gameInfo?.venue?.fullName;
   const bc = bcOf(comp);
   return `<div class="score-hero"><div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>

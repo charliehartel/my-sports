@@ -277,6 +277,37 @@ test('upcoming cards show record, division rank and streak from the standings', 
   expect(r.post).toEqual(['LAL14-6', 'GS11-9']); // results keep ESPN's post-game record and no extras
 });
 
+test('break clock: halftime, intermissions, quarter and inning breaks, and timeouts', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const now = Date.now(), ago = sec => new Date(now - sec * 1000).toISOString();
+    view.breakSeen = {};
+    const g = (league, name, period, plays, extra = {}) => {
+      const s = { header: { season: { type: extra.playoffs ? 3 : 2 } }, ...(extra.drives ? { drives: { previous: [{ plays }] } } : { plays }) };
+      return { league, state: 'in', s, st: { name, shortDetail: extra.detail || '' }, comp: { status: { period } } };
+    };
+    const show = league => { const b = breakInfo(league); return b && `${b.kind} ${breakText(b, now)}`; };
+    return {
+      cfbHalf: show(g('college-football', 'STATUS_HALFTIME', 2, [{ id: '1', type: { text: 'End of Half' }, wallclock: ago(16 * 60) }], { drives: true })),
+      nflQuarter: show(g('nfl', 'STATUS_END_PERIOD', 1, [{ id: '2', type: { text: 'End Period' }, wallclock: ago(30) }], { drives: true })),
+      nbaHalf: show(g('nba', 'STATUS_HALFTIME', 2, [{ id: '3', type: { text: 'End Period' }, wallclock: ago(60) }])),
+      nbaTimeout: show(g('nba', 'STATUS_IN_PROGRESS', 3, [{ id: '4', type: { text: 'Full Timeout' }, text: 'Warriors Full timeout', wallclock: ago(45) }])),
+      nbaPlaying: show(g('nba', 'STATUS_IN_PROGRESS', 3, [{ id: '5', type: { text: 'Jump Shot' }, wallclock: ago(5) }])),
+      nhlFirst: show(g('nhl', 'STATUS_END_PERIOD', 1, [{ id: '6', type: { text: 'End Period' }, wallclock: ago(3 * 60) }])),
+      nhlBeforeOt: show(g('nhl', 'STATUS_END_PERIOD', 3, [{ id: '7', type: { text: 'End Period' }, wallclock: ago(20) }])),
+      nhlPlayoffOt: show(g('nhl', 'STATUS_END_PERIOD', 3, [{ id: '8', type: { text: 'End Period' }, wallclock: ago(20) }], { playoffs: true })),
+      mlbMiddle: show(g('mlb', 'STATUS_IN_PROGRESS', 5, [{ id: '9', type: { text: 'End Inning' }, wallclock: ago(40) }], { detail: 'Mid 5th' })),
+      overdue: show(g('nfl', 'STATUS_HALFTIME', 2, [{ id: '10', type: { text: 'End of Half' }, wallclock: ago(15 * 60) }], { drives: true })),
+      noWallclock: show(g('wnba', 'STATUS_HALFTIME', 2, [{ id: '11', type: { text: 'End Period' } }])), // timed from when the page first saw it
+    };
+  });
+  expect(r).toEqual({
+    cfbHalf: 'Halftime ~4:00 left', nflQuarter: 'Break ~1:30 left', nbaHalf: 'Halftime ~14:00 left',
+    nbaTimeout: 'Timeout ~1:15 left', nbaPlaying: null,
+    nhlFirst: 'Intermission ~15:00 left', nhlBeforeOt: 'Intermission ~0:40 left', nhlPlayoffOt: 'Intermission ~17:40 left',
+    mlbMiddle: 'Between innings ~1:40 left', overdue: 'Halftime Back any moment', noWallclock: 'Halftime ~15:00 left',
+  });
+});
+
 // Guard check: an ESPN endpoint that doesn't allow web pages (the team-info endpoint that once
 // broke team pages) must be reported in these tests, the same way a phone's browser blocks it.
 const { test: plain, expect: plainExpect } = require('@playwright/test');
