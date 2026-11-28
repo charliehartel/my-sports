@@ -874,7 +874,8 @@ function breakInfo(g){
   let last = plays[plays.length - 1];
   let kind = null, secs = 0;
   if (st.name === 'STATUS_HALFTIME' && L.half) [kind, secs] = ['Halftime', L.half];
-  else if (st.name === 'STATUS_END_PERIOD') {
+  // College football reports the end of a quarter as in progress, with "End of 1st" as its status
+  else if (st.name === 'STATUS_END_PERIOD' || (st.name === 'STATUS_IN_PROGRESS' && /^end of (1st|2nd|3rd|4th|\d)/i.test(st.shortDetail || ''))) {
     if (g.league === 'nhl') {
       const ot = period >= 3, playoffs = g.s.header?.season?.type === 3;
       [kind, secs] = ['Intermission', !ot ? L.period : playoffs ? L.playoffOt : L.ot];
