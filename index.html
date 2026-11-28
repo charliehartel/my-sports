@@ -1724,9 +1724,16 @@ function nflField(g){
   else if (sit.possession && sit.possessionText?.trim() === '50') now = 50;
   else if (sit.possession && sit.yardLine != null) now = fbAbs(g, sit.possession, sit.yardLine);
   else if (last?.end?.team?.id) now = fbAbs(g, last.end.team.id, last.end.yardsToEndzone);
-  // Down and distance: ESPN's live situation, which leaves it out during timeouts, else the latest play that has one
-  // (a snap's is where it ended; a timeout's is the down coming up)
-  const recentDD = () => { for (const p of drives.slice(-2).flatMap(fbPlays).reverse()) { const t = isSnap(p) ? p.end?.downDistanceText : p.start?.downDistanceText; if (t) return t; } return ''; };
+  // ESPN can omit the live down and distance. A timeout's start describes the upcoming down;
+  // a kickoff's end describes where the receiving team takes over.
+  const recentDD = () => {
+    for (const p of drives.slice(-2).flatMap(fbPlays).reverse()) {
+      const timeoutDD = /timeout/i.test(p.type?.text || '') ? p.start?.downDistanceText : '';
+      const dd = timeoutDD || p.end?.downDistanceText;
+      if (dd) return dd;
+    }
+    return '';
+  };
   const ddText = scorePlay ? '' : (sit.possession && sit.downDistanceText) || recentDD();
   const distance = sit.possession ? sit.distance : last?.end?.distance;
   // The drive: from where it started to the ball now (or the goal line, for a touchdown)

@@ -491,7 +491,7 @@ test('football field: score banner, who has the ball, the drive on the field, an
     out.afterKick = el.querySelector('.fbscore .fbword')?.textContent;
     // a timeout: ESPN's live situation has the ball but no down and distance, so the timeout's own (the down coming up) is used
     const timeoutDrive = { id: 'dt', team: CLE, start: { yardLine: 75 }, description: '2 plays, 15 yards',
-      plays: [play('t1', '5', 75, '5', 60, { dd: '1st & 10 at CLE 25', endDd: '2nd & 5 at CLE 40' }), play('t2', '5', 60, '5', 60, { type: 'Timeout', dd: '2nd & 5 at CLE 40' })] };
+      plays: [play('t1', '5', 75, '5', 60, { dd: '1st & 10 at CLE 25' }), play('t2', '5', 60, '5', 60, { type: 'Timeout', dd: '2nd & 5 at CLE 40' })] };
     { const gg = g({ previous: [timeoutDrive] }); view.sit = { possession: '5', possessionText: 'CLE 40' }; const e2 = document.createElement('div'); e2.innerHTML = nflField(gg); out.timeout = e2.querySelector('.fbposs .fbword')?.textContent; }
     // after a punt, the Browns have the ball but no snap yet: their spot, no drive drawn
     const punt = { id: 'dp', team: BAL, displayResult: 'Punt', start: { yardLine: 75 }, plays: [play('p1', '33', 75, '33', 70, { dd: '1st & 10 at BAL 25' }), play('p2', '33', 70, '5', 80, { type: 'Punt', endDd: '1st & 10 at CLE 20' })] };
@@ -528,6 +528,26 @@ test('football field: score banner, who has the ball, the drive on the field, an
     '|BAL · 1st & 10 at BAL 25|', 'scoring goal-opp|BAL · 1st & Goal at CLE 4|', '|BAL|',
     '|BAL|', '|CLE · 1st & 10 at CLE 25|', '|CLE · 1st & 10 at CLE 40|', 'scoring goal-mine|CLE|Browns touchdown!',
   ]);
+});
+
+test('football field shows the receiving spot after a kickoff without live situation data', async ({ page }) => {
+  const { header, drives } = require('./fixtures/nfl-live-summary.json');
+  const openingDrive = drives.previous[0];
+  const kickoff = { ...openingDrive, isScore: false, plays: [openingDrive.plays[0]] };
+  const earlierDrive = drives.previous.find(d => d.result === 'PUNT');
+  const [home, away] = header.competitions[0].competitors;
+  const spots = await page.evaluate(({ kickoff, earlierDrive, home, away }) => {
+    view.sit = {};
+    const spot = previous => {
+      const g = { league: 'nfl', state: 'in', home, away, ac: '#203', hc: '#345', s: { drives: { previous } } };
+      g.byId = id => [home, away].find(c => c.team.id === id);
+      const el = document.createElement('div');
+      el.innerHTML = nflField(g);
+      return el.querySelector('.fbposs .fbword')?.textContent;
+    };
+    return [spot([kickoff]), spot([earlierDrive, kickoff])];
+  }, { kickoff, earlierDrive, home, away });
+  expect(spots).toEqual(['1st & 10 at DET 26', '1st & 10 at DET 26']);
 });
 
 test('football drive stars keep periods in surnames from ESPN', async ({ page }) => {
