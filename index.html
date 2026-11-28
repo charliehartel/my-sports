@@ -98,19 +98,21 @@ h2.sec .count{color:var(--faint);font-weight:500}
 
 /* Game view */
 .back{display:inline-flex;align-items:center;gap:6px;margin:16px 0 8px;text-decoration:none;color:var(--muted);font-size:14px}
-.score-hero{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:16px}
+.score-hero{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:12px 14px}
 .hero-grid{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
-.hteam{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;min-width:0}
-.hteam img{width:56px;height:56px;object-fit:contain}
+.hteam{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;min-width:0}
+.hteam img{width:44px;height:44px;object-fit:contain}
 .hteam .tn{font-weight:700;font-size:15px}
-.hteam .tr{font-size:12px;color:var(--faint)}
-.hteam .ts{font-size:40px;font-weight:800;line-height:1;letter-spacing:-.02em}
+.hteam .tr{font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.hteam .ts{font-size:38px;font-weight:800;line-height:1;letter-spacing:-.02em;margin-top:2px}
 .hteam.lose .ts{color:var(--muted)}
-.hteam .poss{font-size:11px;color:var(--accent);font-weight:700;min-height:14px}
-.hmid{text-align:center;font-size:13px;color:var(--muted);max-width:150px}
+.hteam .tn .pball{display:inline-block;vertical-align:-2px;margin-left:5px}
+.hmid{text-align:center;font-size:13px;color:var(--muted);max-width:128px}
 .hmid .st{font-weight:700;color:var(--text);font-size:15px}
+.hmid .clockst{font-size:20px;line-height:1.1;font-variant-numeric:tabular-nums}
+.hmid .per{font-weight:600;color:var(--muted);font-size:13px}
 .hmid .brk{margin-top:3px;font-size:12.5px;font-weight:600;color:var(--muted)}
-.hero-foot{text-align:center;color:var(--faint);font-size:12px;margin-top:10px}
+.hero-foot{text-align:center;color:var(--faint);font-size:12px;margin-top:8px}
 .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:10px;border:1px solid var(--border);background:var(--surface)}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th,td{padding:6px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)}
@@ -247,7 +249,7 @@ details.acc>summary{grid-template-columns:1fr auto}
 .tile .rk{position:absolute;right:10px;bottom:7px;font-size:12px;font-weight:700;color:var(--muted)}
 .tile .rk.top{color:var(--good)}
 .tile .rk.bottom{color:var(--live)}
-.livebar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 6px;margin:12px auto 0;padding:6px 12px;border-radius:999px;font-size:12px;color:var(--muted);background:var(--surface-2);width:fit-content;max-width:100%;text-align:center}
+.livebar{display:flex;align-items:center;justify-content:center;gap:6px;margin:10px auto 0;padding:4px 12px;border-radius:999px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);background:var(--surface-2);width:fit-content;max-width:100%;text-align:center}
 .livebar b{color:var(--live)}
 .livebar .dot{width:7px;height:7px;border-radius:50%;background:var(--live);animation:pulse 1.4s infinite}
 .livebar.stale b{color:var(--warn)}
@@ -685,6 +687,9 @@ function buckets(games, filter){
 // (team schedules leave records off future NBA and NHL games). One standings request per league, every 30 minutes.
 const STANDINGS_MS = 30*60e3;
 const cardStandings = new Map(); // league -> cache entry whose value is Map(teamId -> { record, rank, streak })
+// Conference and division names, shortened: "Atlantic Coast Conference" → "ACC", "Pacific Division" → "Pacific"
+const CONF_SHORT = { 'Atlantic Coast':'ACC', Southeastern:'SEC', 'Mid-American':'MAC', 'Mountain West':'MW', 'American Athletic':'American', 'Conference USA':'C-USA', 'FBS Independents':'Ind.', Metropolitan:'Metro' };
+const shortGroup = n => { const x = groupLabel(n); return CONF_SHORT[x] || x; };
 const groupLabel = n => String(n || '').replace(/^American League\b/, 'AL').replace(/^National League\b/, 'NL')
   .replace(/\s+(Division|Conference)$/i, '');
 // ESPN streaks: W3, L1, T2 (NFL ties), OT2 / OTL2 (NHL overtime losses)
@@ -709,7 +714,7 @@ function standingsByTeam(league, d){
       const record = league === 'college-football' ? (r.st.overall?.summary || `${r.w}-${r.l}`)
         : league === 'nhl' ? `${r.w}-${r.l}-${otl}, ${r.st.points?.value ?? (2 * r.w + otl)} PTS`
         : isSoccer(league) ? `${r.w}-${r.l}-${r.t}, ${r.st.points?.value ?? (3 * r.w + r.t)} PTS` : r.t ? `${r.w}-${r.l}-${r.t}` : `${r.w}-${r.l}`;
-      out.set(r.id, { record, rank:`${ordinal(i + 1)} in ${groupLabel(gr.name)}`, streak:streakText(r.st.streak?.displayValue) });
+      out.set(r.id, { record, rank:`${ordinal(i + 1)} in ${shortGroup(gr.name)}`, streak:streakText(r.st.streak?.displayValue) });
     });
   }
   return out;
@@ -804,6 +809,7 @@ function playIds(s){
 }
 const agoText = ms => { const sec = Math.max(0, Math.round(ms / 1000)); return sec < 60 ? `${sec}s ago` : `${Math.floor(sec / 60)}m ${sec % 60}s ago`; };
 const fmtClock = d => d.toLocaleTimeString([], { hour:'numeric', minute:'2-digit', second:'2-digit' });
+const fmtClockTz = d => d.toLocaleTimeString([], { hour:'numeric', minute:'2-digit', timeZoneName:'short' }); // "11:19 AM HST"
 // Updates the live status line every second without redrawing the page.
 function tickLive(){
   const el = document.getElementById('livebar');
@@ -811,10 +817,12 @@ function tickLive(){
   const age = Date.now() - view.fetchedAt;
   const stale = age > 30e3 || view.failures > 0;
   el.className = 'livebar' + (stale ? ' stale' : '');
-  const espn = view.espnAt ? ` · ESPN data as of ${fmtClock(view.espnAt)}` : '';
+  // One line: how fresh this page is, and the time on ESPN's data
+  const espn = view.espnAt ? ` · ESPN ${fmtClockTz(view.espnAt)}` : '';
+  el.title = `Last updated ${fmtClock(view.fetchedAt)}${view.espnAt ? `, ESPN data as of ${fmtClock(view.espnAt)}` : ''}`;
   el.innerHTML = stale
-    ? `<span class="dot"></span><b>Updates delayed</b> · last updated ${esc(fmtClock(view.fetchedAt))} (${esc(agoText(age))}) · retrying`
-    : `<span class="dot"></span><b>Live</b> · Last updated ${esc(fmtClock(view.fetchedAt))} <span class="ago">(${esc(agoText(age))})</span>${esc(espn)}`;
+    ? `<span class="dot"></span><b>Updates delayed</b> · updated ${esc(agoText(age))} · retrying`
+    : `<span class="dot"></span><b>Live</b> · updated <span class="ago">${esc(agoText(age))}</span>${esc(espn)}`;
 }
 setInterval(tickLive, 1000);
 
@@ -1044,6 +1052,12 @@ function breakClock(g){
   const label = view.brk.kind === 'Timeout' || view.brk.kind === 'Between innings' ? `${view.brk.kind} · ` : '';
   return `<div class="brk" title="Estimated from a typical ${esc(view.brk.kind.toLowerCase())} length">${esc(label)}<span id="breakclock" class="num"></span></div>`; // filled in by tickBreak, so the page markup stays the same each second
 }
+const FOOTBALL_ICON = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><ellipse cx="9" cy="6" rx="8.5" ry="5.5" fill="#8b4513"/><path d="M5 6h8M7 4.5v3M9 4.5v3M11 4.5v3" stroke="#fff" stroke-width="1.1" stroke-linecap="round"/></svg>';
+// "11:20 - 2nd" stacked: the clock large, the period under it
+function liveStatus(text){
+  const m = String(text || '').match(/^(\d{1,2}:\d{2}(?:\.\d)?)\s+-\s+(.+)$/);
+  return m ? `<div class="st status-live clockst">${esc(m[1])}</div><div class="per">${esc(m[2])}</div>` : `<div class="st status-live">${esc(text)}</div>`;
+}
 function hero(g){
   const { comp, home, away, state } = g;
   const st = comp.status?.type || {};
@@ -1051,16 +1065,18 @@ function hero(g){
     if (!c) return '<div></div>';
     const cls = state === 'post' ? (c.winner ? 'win' : 'lose') : '';
     const rec = recOf(c);
-    const poss = state === 'in' && fam(g.league) === 'nfl' && (c.possession || String(view.sit?.possession) === String(c.team?.id)) ? '● Ball' : '';
+    const poss = state === 'in' && fam(g.league) === 'nfl' && (c.possession || String(view.sit?.possession) === String(c.team?.id));
+    // College teams by school ("Stanford", not "Stanford Cardinal"); record and rank on one line
+    const name = g.league === 'college-football' ? c.team?.location || c.team?.shortDisplayName : c.team?.shortDisplayName || c.team?.displayName;
+    const sub = [rec, divRank(c.team?.id)].filter(Boolean).join(' · ');
     return `<div class="hteam ${cls}">${teamLink(g.league, c.team, img(logoOf(c.team), '', c.team?.abbreviation))}
-      <div class="tn">${teamLink(g.league, c.team, esc(c.team?.shortDisplayName || c.team?.displayName))}</div><div class="tr">${esc(rec)}</div>
-      ${divRank(c.team?.id) ? `<div class="tr">${esc(divRank(c.team?.id))}</div>` : ''}
-      ${state !== 'pre' ? `<div class="ts num">${esc(scoreOf(c.score) ?? 0)}</div>` : ''}<div class="poss">${esc(poss)}</div></div>`;
+      <div class="tn">${teamLink(g.league, c.team, esc(name))}${poss ? `<span class="pball" title="Has the ball" aria-label="Has the ball">${FOOTBALL_ICON}</span>` : ''}</div>${sub ? `<div class="tr">${esc(sub)}</div>` : ''}
+      ${state !== 'pre' ? `<div class="ts num">${esc(scoreOf(c.score) ?? 0)}</div>` : ''}</div>`;
   };
   const date = new Date(comp.date);
   const mid = state === 'pre'
     ? `<div class="st">${esc(fmtTime(date))}</div><div>${esc(fmtDay(date))}</div>`
-    : state === 'in' ? `<div class="st status-live">${esc(st.shortDetail || st.detail)}</div>${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
+    : state === 'in' ? `${liveStatus(st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
   const venue = view.s.gameInfo?.venue?.fullName;
   const bc = bcOf(comp);
   return `<div class="score-hero"><div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>
@@ -1074,7 +1090,7 @@ function hero(g){
 function divRank(teamId){
   for (const gr of view.s?.standings?.groups || []) {
     const es = gr.standings?.entries || [], i = es.findIndex(e => String(e.id) === String(teamId));
-    if (i >= 0) return `${ordinal(i + 1)} in ${String(gr.header || '').replace(/^\d{4}(-\d{2,4})?\s+/, '').replace(/\s+Standings$/i, '').replace(/\s+Division$/i, '')}`;
+    if (i >= 0) return `${ordinal(i + 1)} in ${shortGroup(String(gr.header || '').replace(/^\d{4}(-\d{2,4})?\s+/, '').replace(/\s+Standings$/i, ''))}`;
   }
   return '';
 }
@@ -1084,7 +1100,8 @@ function linescore(g){
   const n = Math.max(home.linescores?.length || 0, away.linescores?.length || 0);
   if (!n) return '';
   const regs = league === 'mlb' ? 9 : league === 'nhl' ? 3 : isSoccer(league) ? 2 : 4;
-  const cols = Array.from({ length:Math.max(n, league === 'mlb' || isSoccer(league) ? regs : n) }, (_, i) => league === 'nhl' && i >= regs ? nhlPerLabel(i + 1)
+  // every regulation period, blank until played
+  const cols = Array.from({ length:Math.max(n, regs) }, (_, i) => league === 'nhl' && i >= regs ? nhlPerLabel(i + 1)
     : isSoccer(league) && i >= regs ? (i === 2 ? 'ET1' : i === 3 ? 'ET2' : 'PK')
     : i < regs ? String(i+1) : (league === 'mlb' ? String(i+1) : (i === regs ? 'OT' : `${i-regs+1}OT`)));
   const mlbExtra = league === 'mlb';

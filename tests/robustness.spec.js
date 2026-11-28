@@ -59,9 +59,9 @@ test('live game: a request that never answers times out, shows "Updates delayed"
   });
   await page.goto(`/#/g/nfl/${EVENT}`);
   await ready(page, '#livebar');
-  await expect(page.locator('#livebar')).toContainText('Live · Last updated');
+  await expect(page.locator('#livebar')).toContainText('Live · updated');
   await expect(page.locator('#livebar')).toContainText('Updates delayed', { timeout: 25_000 }); // after the 15s time limit, not the 30s staleness check
-  await expect(page.locator('#livebar')).toContainText('Live · Last updated', { timeout: 30_000 });
+  await expect(page.locator('#livebar')).toContainText('Live · updated', { timeout: 30_000 });
   expect(polls).toBeGreaterThanOrEqual(3);
 });
 

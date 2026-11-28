@@ -272,10 +272,10 @@ test('upcoming cards show record, division rank and streak from the standings', 
   expect(r.streaks).toEqual(['Won last game', 'Lost 4 straight', 'Lost last game in OT', 'Lost 2 straight in OT', '', '']);
   expect(r.mlb).toEqual({});
   expect(r.cfb).toEqual({
-    '2390': { record: '10-0', rank: '1st in Atlantic Coast', streak: 'Won 10 straight' },
-    '24': { record: '7-5', rank: '2nd in Atlantic Coast', streak: 'Won 4 straight' },
+    '2390': { record: '10-0', rank: '1st in ACC', streak: 'Won 10 straight' },
+    '24': { record: '7-5', rank: '2nd in ACC', streak: 'Won 4 straight' },
   });
-  const collegeTeams = ['STAN7-52nd in Atlantic Coast · Won 4 straight', 'MIA10-01st in Atlantic Coast · Won 10 straight'];
+  const collegeTeams = ['STAN7-52nd in ACC · Won 4 straight', 'MIA10-01st in ACC · Won 10 straight'];
   expect(r.cfbCards).toEqual([collegeTeams, collegeTeams]);
   expect(r.pre).toEqual(['LAL14-51st in Pacific · Tied 2 straight', 'GS10-92nd in Pacific · Lost 2 straight']);
   expect(r.nhlRecs).toEqual(['15-6-4, 34 PTS', '12-10-3, 27 PTS']);
@@ -548,4 +548,36 @@ test('football drive stars credit the gain before a receiver fumbles', async ({ 
   expect(results.catch).toEqual(['C.Williams 1/1, 5 yds', 'C.Loveland 1 catch, 5 yds']);
   expect(results.loss).toEqual(['C.Williams 1/1, -1 yds', 'C.Loveland 1 catch, -1 yds']);
   expect(results.noGain).toEqual(['C.Williams 1/1, 0 yds', 'C.Loveland 1 catch, 0 yds']);
+});
+
+test('game header: short conference names, stacked clock and period', async ({ page }) => {
+  const r = await page.evaluate(() => ({
+    groups: ['Atlantic Coast Conference', 'Southeastern Conference', 'Big Ten Conference', 'Mountain West Conference', 'Western Conference', 'Pacific Division', 'Metropolitan Division', 'National League West', 'NFC West'].map(shortGroup),
+    clock: liveStatus('11:20 - 2nd'), clockTenths: liveStatus('0:04.2 - 4th'), other: liveStatus('Halftime'),
+  }));
+  expect(r.groups).toEqual(['ACC', 'SEC', 'Big Ten', 'MW', 'Western', 'Pacific', 'Metro', 'NL West', 'NFC West']);
+  expect(r.clock).toBe('<div class="st status-live clockst">11:20</div><div class="per">2nd</div>');
+  expect(r.clockTenths).toBe('<div class="st status-live clockst">0:04.2</div><div class="per">4th</div>');
+  expect(r.other).toBe('<div class="st status-live">Halftime</div>');
+});
+
+test('line score shows every regulation period, blank until played', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const heads = (league, played, extra = 0) => {
+      const side = abbr => ({ team: { abbreviation: abbr }, score: '3', linescores: Array.from({ length: played + extra }, () => ({ displayValue: '1' })) });
+      view.s = { boxscore: { teams: [] } };
+      const el = document.createElement('div');
+      el.innerHTML = linescore({ league, state: 'in', away: side('A'), home: side('H') });
+      return [[...el.querySelectorAll('thead th')].map(t => t.textContent).join(' '), [...el.querySelectorAll('tbody tr')[0].querySelectorAll('td')].map(t => t.textContent).join(',')];
+    };
+    const out = { nfl: heads('nfl', 2), nba: heads('nba', 1), nhl: heads('nhl', 1), mlb: heads('mlb', 3), soccer: heads('usa.1', 1), nflOt: heads('nfl', 4, 1) };
+    view.s = null;
+    return out;
+  });
+  expect(r.nfl).toEqual([' 1 2 3 4 T', 'A,1,1,,,3']);
+  expect(r.nba).toEqual([' 1 2 3 4 T', 'A,1,,,,3']);
+  expect(r.nhl).toEqual([' 1 2 3 T', 'A,1,,,3']);
+  expect(r.mlb[0]).toBe(' 1 2 3 4 5 6 7 8 9 R H E');
+  expect(r.soccer).toEqual([' 1 2 T', 'A,1,,3']);
+  expect(r.nflOt[0]).toBe(' 1 2 3 4 OT T');
 });
