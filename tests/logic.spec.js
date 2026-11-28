@@ -308,6 +308,84 @@ test('break clock: halftime, intermissions, quarter and inning breaks, and timeo
   });
 });
 
+test('break clock uses NHL team timeout length and keeps TV timeouts separate', async ({ page }) => {
+  const clocks = await page.evaluate(() => {
+    const now = Date.now();
+    const wallclock = new Date(now - 10_000).toISOString();
+    const show = (text, secondsLater = 0) => {
+      const play = { id: text, type: { text: 'Stoppage' }, text, wallclock };
+      const g = { league: 'nhl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: 3 } }, s: { plays: [play] } };
+      const b = breakInfo(g);
+      return b && breakText(b, now + secondsLater * 1000);
+    };
+    return {
+      home: show('Timeout - Home'), visitor: show('Timeout - Visitor'), tv: show('TV Timeout'),
+      expired: show('Timeout - Home', 20), other: show('Goalie Stopped Shot'),
+    };
+  });
+  expect(clocks).toEqual({ home: '~0:20 left', visitor: '~0:20 left', tv: '~1:50 left', expired: 'Back any moment', other: null });
+});
+
+test('break clock distinguishes NBA mandatory and additional timeouts within a period', async ({ page }) => {
+  const clocks = await page.evaluate(() => {
+    const now = Date.now();
+    const play = (id, number, displayValue, type = 'Full Timeout', text = 'Warriors Full timeout') => ({
+      id, period: { number }, clock: { displayValue }, type: { text: type }, text,
+      wallclock: new Date(now - 15_000).toISOString(),
+    });
+    const show = (plays, broadcasts = [], period = 4) => {
+      const g = { league: 'nba', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period }, broadcasts }, s: { plays } };
+      const b = breakInfo(g);
+      return b && breakText(b, now);
+    };
+    const earlier = [play('q3', 3, '1:30')];
+    const first = play('first', 4, '10:15');
+    const second = play('second', 4, '5:36');
+    const extra = play('extra', 4, '2:29');
+    const substitution = play('sub', 4, '2:29', 'Substitution', 'Substitution');
+    const resumed = play('shot', 4, '2:16', 'Jump Shot', 'Player makes a jump shot');
+    const challenge = play('review', 4, '2:16', "Coach's Challenge (Stands)", 'Warriors charged with a timeout');
+    const national = [{ market: { type: 'National' }, media: { shortName: 'ESPN' } }];
+    const leaguePass = [{ market: 'national', names: ['NBA League Pass'] }];
+    return {
+      local: show([...earlier, first], leaguePass), national: show([first, second], national),
+      extra: show([first, second, extra]), substitution: show([first, second, extra, substitution]),
+      resumed: show([first, second, extra, substitution, resumed]), challenge: show([challenge]),
+      overtime: show([play('ot', 5, '1:05')], [], 5),
+    };
+  });
+  expect(clocks).toEqual({ local: '~2:30 left', national: '~3:00 left', extra: '~1:00 left', substitution: '~1:00 left', resumed: null, challenge: null, overtime: '~1:45 left' });
+});
+
+test('break clock uses the NFL short timeout when it can distinguish one', async ({ page }) => {
+  const clocks = await page.evaluate(() => {
+    const now = Date.now();
+    const play = (id, team, displayValue, number = 4, type = 'Timeout', description = '') => ({
+      id, period: { number }, clock: { displayValue }, type: { text: type },
+      text: description || `Timeout #1 by ${team} at 00:${displayValue.slice(-2)}.`,
+      wallclock: new Date(now - 10_000).toISOString(),
+    });
+    const show = (plays, current) => {
+      const drives = { previous: [{ plays }], current };
+      const g = { league: 'nfl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: 4 } }, s: { drives } };
+      const b = breakInfo(g);
+      return b && breakText(b, now);
+    };
+    const first = play('first', 'CLE', '0:30');
+    const second = play('second', 'SF', '0:30');
+    const punt = play('punt', 'SF', '0:30', 4, 'Punt', 'The play was upheld. (Timeout #1.)');
+    return {
+      normal: show([first]), duplicate: show([first], { plays: [first] }),
+      consecutive: show([first], { plays: [second] }), interveningPlay: show([first, punt, second]),
+      differentClock: show([first, play('earlier', 'SF', '0:23')]),
+      differentPeriod: show([play('q3', 'CLE', '0:30', 3), second]),
+      explicit: show([play('short', 'SF', '0:30', 4, '30-Second Timeout')]),
+      challenge: show([punt]),
+    };
+  });
+  expect(clocks).toEqual({ normal: '~1:50 left', duplicate: '~1:50 left', consecutive: '~0:20 left', interveningPlay: '~1:50 left', differentClock: '~1:50 left', differentPeriod: '~1:50 left', explicit: '~0:20 left', challenge: null });
+});
+
 // Guard check: an ESPN endpoint that doesn't allow web pages (the team-info endpoint that once
 // broke team pages) must be reported in these tests, the same way a phone's browser blocks it.
 const { test: plain, expect: plainExpect } = require('@playwright/test');

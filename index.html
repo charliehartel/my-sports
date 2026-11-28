@@ -813,12 +813,43 @@ function gameFlatPlays(s){
   if (s.drives) return [...(s.drives.previous || []), ...(s.drives.current ? [s.drives.current] : [])].flatMap(d => d.plays || []);
   return s.plays || [];
 }
+function samePlayClock(a, b){
+  return a?.period?.number && a.clock?.displayValue &&
+    a.period.number === b?.period?.number && a.clock.displayValue === b.clock?.displayValue;
+}
+function timeoutLength(g, plays, play, fallback){
+  const type = play?.type?.text || '', description = play?.text || '';
+  const nhlTeam = g.league === 'nhl' && (/^timeout\s*-\s*(home|away|visitor)$/i.test(description) || /^team timeout$/i.test(type));
+  if (nhlTeam) return 30;
+  // Hockey TV timeouts are typed as Stoppage. Elsewhere use the play type so a review that mentions a timeout doesn't start a clock.
+  if (/^end of\b/i.test(type) || (!/\btimeout\b/i.test(type) && !(g.league === 'nhl' && /^tv timeout$/i.test(description)))) return 0;
+  if (/\b30[\s-]*(?:seconds?|secs?)\b/i.test(type) || /\b30[\s-]*(?:seconds?|secs?)\s+timeout\b/i.test(description)) return 30;
+  if (g.league === 'nba' && type === 'Full Timeout' && play.period?.number) {
+    // ESPN gives mandatory and additional team timeouts the same label.
+    const timeouts = plays.filter(p => p.period?.number === play.period.number && p.type?.text === 'Full Timeout');
+    if (timeouts.length > 2) return 75;
+    if (play.period.number <= 4) {
+      const national = bcList(g.comp).some(b => b.market === 'national' && !isPackage(g.league, b.name));
+      return national ? 195 : 165;
+    }
+  }
+  const previous = plays[plays.length - 2];
+  if (g.league === 'nfl' && type === 'Timeout' && previous?.type?.text === 'Timeout' &&
+      previous.id && play.id && previous.id !== play.id && samePlayClock(play, previous)) {
+    // A second charged team timeout during the same dead ball is 30 seconds.
+    const chargedTeam = /^timeout #\d+ by (\w+) at /i;
+    const firstTeam = previous.text?.match(chargedTeam)?.[1], secondTeam = description.match(chargedTeam)?.[1];
+    if (firstTeam && secondTeam && firstTeam !== secondTeam) return 30;
+  }
+  return fallback;
+}
 function breakInfo(g){
   if (g.state !== 'in') return null;
   const st = g.st, L = BREAK_SECS[g.league] || (SPORT[g.league] === 'soccer' ? BREAK_SECS.soccer : null);
   if (!L) return null;
   const period = g.comp.status?.period || 0;
-  const plays = gameFlatPlays(g.s), last = plays[plays.length - 1];
+  const plays = gameFlatPlays(g.s);
+  let last = plays[plays.length - 1];
   let kind = null, secs = 0;
   if (st.name === 'STATUS_HALFTIME' && L.half) [kind, secs] = ['Halftime', L.half];
   else if (st.name === 'STATUS_END_PERIOD') {
@@ -827,8 +858,16 @@ function breakInfo(g){
       [kind, secs] = ['Intermission', !ot ? L.period : playoffs ? L.playoffOt : L.ot];
     } else if (L.period) [kind, secs] = ['Break', fam(g.league) === 'nba' && period === 2 ? L.half : L.period];
   } else if (g.league === 'mlb' && /^(mid|middle|end)\b/i.test(st.shortDetail || '')) [kind, secs] = ['Between innings', L.inning];
-  else if (L.timeout && last && /timeout/i.test(`${last.type?.text || ''} ${last.text || ''}`) && !/end of/i.test(last.type?.text || '')) {
-    [kind, secs] = ['Timeout', L.timeout];
+  else if (L.timeout && last) {
+    if (fam(g.league) === 'nba' && last.type?.text === 'Substitution') {
+      let i = plays.length - 1;
+      while (plays[i]?.type?.text === 'Substitution') i--;
+      if (samePlayClock(last, plays[i])) last = plays[i];
+    }
+    if (!last.period?.number || !period || last.period.number === period) {
+      secs = timeoutLength(g, plays, last, L.timeout);
+      if (secs) kind = 'Timeout';
+    }
   }
   if (!kind) return null;
   const key = `${kind}|${period}|${last?.id || ''}`;
