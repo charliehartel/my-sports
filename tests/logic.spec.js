@@ -650,3 +650,29 @@ test('football insights compare players with their earlier games and cap at thre
   expect(r.items).toContain('SMU is winning the turnover battle: 3 STAN turnovers to 0.');
   expect(r.items.join(' ')).not.toContain('Back One');
 });
+
+test('football play tags describe scores and takeaways', async ({ page }) => {
+  const tags = await page.evaluate(() => {
+    const g = { byId: id => ({ team: { abbreviation: { 24: 'STAN', 2567: 'SMU', 8: 'DET', 3: 'CHI' }[id] } }) };
+    const tag = (type, text, statYardage, end) => {
+      const el = document.createElement('div');
+      el.innerHTML = fbPlayTag(g, { type: { text: type }, text, statYardage, end: { team: { id: end } } });
+      return el.textContent;
+    };
+    return [
+      tag('Passing Touchdown', '(06:39) #8 D.Warren pass complete short right to #4 J.Onovughe caught at SMU05, for 49 yards to the SMU00 TOUCHDOWN', 49, 24),
+      tag('Field Goal Good', 'J.Bates 51 yard field goal is GOOD, Center-H.Hatten', 51, 8),
+      tag('Field Goal Missed', '(03:44) #97 B.Baird field goal attempt from 47 yards NO GOOD (H: #96 W.Olson)', 47, 24),
+      tag('Pass Interception Return', '(04:41) #8 D.Warren pass intercepted by #52 J.Lang at STAN39 QB hurried by #28 B.Booker #52 J.Lang return 1 yard to the STAN38 (#62 J.Williams)', 1, 2567),
+      tag('Interception', '(06:21) Shotgun #8 D.Warren pass intercepted by #8 M.Barnes Jr. at STAN47, End Of Play', 0, 2567),
+      tag('Pass Interception Return', 'J.Goff pass deep left INTERCEPTED by J.Johnson at CHI 2. Touchback.', 0, 3),
+      tag('Fumble Recovery (Opponent)', 'C.Williams sacked at CHI 30 for -8 yards. FUMBLES, RECOVERED by DET-A.Hutchinson at CHI 28. A.Hutchinson to CHI 10 for 18 yards.', 0, 8),
+      tag('Interception Return Touchdown', 'J.Goff pass short left INTERCEPTED by T.Stevenson at DET 35. T.Stevenson for 35 yards, TOUCHDOWN.', 35, 3),
+      tag('Pass Interception Return', 'J.Goff pass short left INTERCEPTED by J.Johnson at CHI 30. J.Johnson to CHI 28 for -2 yards (J.Goff).', -2, 3),
+      tag('Rush', 'J.Gibbs left tackle for 4 yards', 4, 8),
+    ];
+  });
+  expect(tags).toEqual(['Touchdown · 49-yd pass', 'FG · 51 yd', 'Missed FG · 47 yd', 'Interception at STAN 39 · 1-yd return',
+    'Interception at STAN 47 · no return', 'Interception at CHI 2 · touchback', 'Fumble · DET recovers at CHI 28 · 18-yd return',
+    'Touchdown · 35-yd INT return', 'Interception at CHI 30 · 2-yd loss on return', '']);
+});
