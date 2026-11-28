@@ -483,22 +483,26 @@ test('football field: score banner, who has the ball, the drive on the field, an
       plays: [play('1', '33', 75, '33', 60, { dd: '1st & 10 at BAL 25' }), play('2', '33', 4, '33', 0, { scoring: 'touchdown', dd: '1st & Goal at CLE 4', type: 'Passing Touchdown', text: '(12:40) No Huddle-Shotgun #8 L.Jackson pass complete to #4 Z.Flowers for 4 yards to the CLE00 TOUCHDOWN, clock 12:37 #9 J.Tucker kick attempt good (H: #7)' }), play('3', '33', 3, '33', 3, { type: 'Timeout' })] };
     let el = field(g({ previous: [td] }));
     out.oppScore = [el.querySelector('.fbscore')?.className, el.querySelector('.fbword')?.textContent, el.querySelector('.fbsub')?.textContent];
-    const band = el.querySelector('svg rect[opacity=".45"]');
+    const band = el.querySelector('svg rect.drive-band');
     out.band = band && [Number(band.getAttribute('x')), Number(band.getAttribute('width'))]; // from the BAL 25 (x=210) to the CLE goal line (x=660)
     // after the touchdown, ESPN's kickoff-only "drive" keeps the banner up until the Browns' first snap
     const kick = { id: 'dk', team: BAL, start: { yardLine: 0 }, plays: [play('k', '33', 65, '5', 75, { type: 'Kickoff', endDd: '1st & 10 at CLE 25' })] };
     el = field(g({ previous: [td, kick] }));
     out.afterKick = el.querySelector('.fbscore .fbword')?.textContent;
+    // a timeout: ESPN's live situation has the ball but no down and distance, so the timeout's own (the down coming up) is used
+    const timeoutDrive = { id: 'dt', team: CLE, start: { yardLine: 75 }, description: '2 plays, 15 yards',
+      plays: [play('t1', '5', 75, '5', 60, { dd: '1st & 10 at CLE 25', endDd: '2nd & 5 at CLE 40' }), play('t2', '5', 60, '5', 60, { type: 'Timeout', dd: '2nd & 5 at CLE 40' })] };
+    { const gg = g({ previous: [timeoutDrive] }); view.sit = { possession: '5', possessionText: 'CLE 40' }; const e2 = document.createElement('div'); e2.innerHTML = nflField(gg); out.timeout = e2.querySelector('.fbposs .fbword')?.textContent; }
     // after a punt, the Browns have the ball but no snap yet: their spot, no drive drawn
     const punt = { id: 'dp', team: BAL, displayResult: 'Punt', start: { yardLine: 75 }, plays: [play('p1', '33', 75, '33', 70, { dd: '1st & 10 at BAL 25' }), play('p2', '33', 70, '5', 80, { type: 'Punt', endDd: '1st & 10 at CLE 20' })] };
     el = field(g({ previous: [punt] }));
-    out.afterPunt = [el.querySelector('.fbposs .fbword')?.textContent, !!el.querySelector('svg rect[opacity=".45"]'), el.querySelector('.fbposs img')?.getAttribute('alt')];
+    out.afterPunt = [el.querySelector('.fbposs .fbword')?.textContent, !!el.querySelector('svg rect.drive-band'), el.querySelector('.fbposs img')?.getAttribute('alt')];
     // Browns (home, attacking left) drive after a touchback: kickoff caught in the end zone, first snap at the CLE 25, now at midfield
     const drive = { id: 'd2', team: CLE, start: { yardLine: 100 }, description: '3 plays, 25 yards',
       plays: [play('4', '33', 35, '5', 75, { type: 'Kickoff' }), play('5', '5', 75, '5', 60, { dd: '1st & 10 at CLE 25', text: '(12:00) #24 N.Chubb rush left for 15 yards gain to the CLE40' }), play('6', '5', 60, '5', 50, { dd: '1st & 10 at CLE 40', endDd: '1st & 10 at 50', text: 'N.Chubb right guard to 50 for 10 yards (R.Smith).' })] };
     el = field(g({ previous: [td, drive] }));
     out.poss = [el.querySelector('.fbposs .fbword')?.textContent, ...[...el.querySelectorAll('.fbposs .fbsub')].map(x => x.textContent)];
-    const b2 = el.querySelector('svg rect[opacity=".45"]');
+    const b2 = el.querySelector('svg rect.drive-band');
     out.band2 = b2 && [Number(b2.getAttribute('x')), Number(b2.getAttribute('width'))]; // midfield (x=360) to the CLE 25 (x=510)
     // a Browns touchdown is mine: the banner gets the goal light
     const mineTd = { ...drive, isScore: true, displayResult: 'Touchdown', plays: [...drive.plays, play('7', '5', 2, '5', 0, { scoring: 'touchdown' })] };
@@ -515,6 +519,7 @@ test('football field: score banner, who has the ball, the drive on the field, an
   expect(r.oppScore).toEqual(['fbscore', 'Touchdown', 'L.Jackson pass complete to Z.Flowers for 4 yards to the CLE00 TOUCHDOWN']);
   expect(r.band).toEqual([210, 450]);
   expect(r.afterKick).toBe('Touchdown');
+  expect(r.timeout).toBe('2nd & 5 at CLE 40');
   expect(r.afterPunt).toEqual(['1st & 10 at CLE 20', false, 'CLE']);
   expect(r.poss).toEqual(['1st & 10 at 50', 'Drive: 3 plays, 25 yards', 'N.Chubb 2 rushes, 25 yds']);
   expect(r.band2).toEqual([360, 150]);
