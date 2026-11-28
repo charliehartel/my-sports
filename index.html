@@ -172,7 +172,7 @@ td.pl{max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .fbscore .fbword{text-transform:uppercase;letter-spacing:.04em;font-size:26px}
 .fbscore .fbsub{color:rgba(255,255,255,.85)}
 .fbscore.mine{box-shadow:0 0 0 3px #e00000,0 0 18px rgba(255,30,30,.55)}
-.fbposs .fbword{border-left:5px solid var(--tc,transparent);padding-left:8px}
+.fbstars{color:var(--text)}
 .plays .dd b{color:var(--text);font-weight:700}
 .goal-banner{display:inline-flex;align-items:center;gap:8px;margin-right:8px;color:#e00000;font-weight:900;text-transform:uppercase;letter-spacing:.03em}
 @media (prefers-color-scheme:dark){.goal-banner{color:#ff4d4d}}
@@ -1471,7 +1471,7 @@ function playRow(g, p, clk){
   const down = p.start?.downDistanceText && !/kickoff|timeout|end of|extra point/i.test(p.type?.text || '') ? p.start.downDistanceText : '';
   // Football: who has the ball on every play, then the down and distance
   const poss = p.possTeam ? g.byId(p.possTeam)?.team?.abbreviation : '';
-  const dd = poss || down ? `<span class="dd">${poss ? `<b>${esc(poss)} ball</b>` : ''}${poss && down ? ' · ' : ''}${esc(down)}</span>` : '';
+  const dd = poss || down ? `<span class="dd">${poss ? `<b>${esc(poss)}</b>` : ''}${poss && down ? ' · ' : ''}${esc(down)}</span>` : '';
   const isNew = view.fresh?.has(String(p.id));
   const gk = goalKind(g, p);
   const pen = g.league === 'nhl' && p.type?.penaltyMinutes != null ? `<span class="penl">Penalty · ${esc(nhlPenLabel(p))}</span>`
@@ -1642,10 +1642,50 @@ function fbPlays(dr){
     return { ...p, possTeam:poss, team:{ id:p.scoringPlay ? String(p.end?.team?.id || poss) : poss } };
   });
 }
+// Play text without the clock and formation prefixes: "(12:40) No Huddle-Shotgun #4 D.Green rush…" → "#4 D.Green rush…"
+const fbCleanText = t => String(t || '').replace(/^\(\d{1,2}:\d{2}\)\s*/, '').replace(/^\((?:Shotgun|No Huddle(?:, Shotgun)?|No Huddle-Shotgun)\)\s*/i, '').replace(/^(?:No Huddle-)?Shotgun\s+|^No Huddle\s+/i, '').trim();
+// The scoring play for the banner: up to "TOUCHDOWN" or "GOOD" (not the extra point after it), without jersey numbers
+const fbScoreText = t => { const c = fbCleanText(t).replace(/#\d+\s+/g, ''); const m = c.match(/^.*?\b(?:TOUCHDOWN|GOOD)\b/i); return (m ? m[0] : c).replace(/,?\s*clock\s+\d+:\d+.*$/i, '').replace(/[,.]\s*$/, ''); };
+// A player name in ESPN play text: "D.Green", "#4 D.Green", "A.St. Brown", "J.Smith-Njigba"
+const FB_NAME = "(?:#\\d+\\s+)?([A-Z][a-z]?\\.\\s?[A-Z][A-Za-z'\\-]+(?:\\s[A-Z][A-Za-z'\\-]+)?)";
+const fbFirstName = t => (t.match(new RegExp(FB_NAME)) || [])[1];
+// The drive's main contributors from its play text: passing (completions/attempts, yards, TDs), rushing and receiving
+function fbDriveStars(dr){
+  const pass = {}, rush = {}, rec = {};
+  const add = (m, name, k, v = 1) => { if (!name) return; (m[name] ||= { name, n:0, att:0, yds:0, td:0 }); m[name][k] += v; };
+  for (const p of dr?.plays || []) {
+    const type = p.type?.text || '', text = fbCleanText(p.text);
+    if (p.isPenalty || /no play|penalty/i.test(type) || /\bNO PLAY\b/.test(text)) continue;
+    const yds = Number(p.statYardage) || 0, td = /touchdown/i.test(type) ? 1 : 0;
+    if (/pass/i.test(type) || /\bpass\b/.test(text)) {
+      if (/sack/i.test(type)) continue;
+      const qb = (text.match(new RegExp(FB_NAME + '\\s+pass\\b')) || [])[1];
+      add(pass, qb, 'att');
+      if (/reception|passing touchdown/i.test(type) || /pass complete|\bpass (?:short|deep)\b.*\bfor -?\d+ yard/i.test(text) && !/incomplete/i.test(text)) {
+        const to = (text.match(new RegExp('\\bpass\\b.*?\\bto\\s+' + FB_NAME)) || [])[1];
+        add(pass, qb, 'n'); add(pass, qb, 'yds', yds); add(pass, qb, 'td', td);
+        add(rec, to, 'n'); add(rec, to, 'yds', yds); add(rec, to, 'td', td);
+      }
+    } else if (/rush/i.test(type)) {
+      const rb = fbFirstName(text);
+      add(rush, rb, 'n'); add(rush, rb, 'yds', yds); add(rush, rb, 'td', td);
+    }
+  }
+  const tdTxt = r => r.td ? `, ${r.td} TD` : '';
+  const lines = [
+    ...Object.values(pass).filter(r => r.att).map(r => ({ yds:r.yds + 1000, text:`${r.name} ${r.n}/${r.att}, ${r.yds} yds${tdTxt(r)}` })), // the passer first
+    ...Object.values(rush).filter(r => r.n).map(r => ({ yds:r.yds, text:`${r.name} ${r.n} ${r.n === 1 ? 'rush' : 'rushes'}, ${r.yds} yds${tdTxt(r)}` })),
+    ...Object.values(rec).filter(r => r.n).map(r => ({ yds:r.yds, text:`${r.name} ${r.n} ${r.n === 1 ? 'catch' : 'catches'}, ${r.yds} yds${tdTxt(r)}` })),
+  ].sort((a, b) => b.yds - a.yds);
+  return lines.slice(0, 3).map(l => l.text);
+}
 const FB_SCORE_WORD = { touchdown:'Touchdown', 'field-goal':'Field goal', safety:'Safety' };
 function nflField(g){
-  const drives = fbDriveList(g), dr = drives[drives.length - 1];
-  const plays = dr ? fbPlays(dr) : [], last = plays[plays.length - 1];
+  // ESPN files a kickoff as its own one-play drive, so the latest drive is the latest one with a snap
+  const isSnap = p => p.start?.yardsToEndzone != null && !/kickoff|timeout|end of|end period|extra point|two-point|coin toss/i.test(p.type?.text || '');
+  const drives = fbDriveList(g), dr = [...drives].reverse().find(d => (d.plays || []).some(isSnap)) || drives[drives.length - 1];
+  const plays = dr ? fbPlays(dr) : [];
+  const allLast = drives.length ? fbPlays(drives[drives.length - 1]) : [], last = allLast[allLast.length - 1] || plays[plays.length - 1];
   const sit = view.sit || {};
   const awayAbbr = g.away?.team?.abbreviation, homeAbbr = g.home?.team?.abbreviation;
   // A score ends the latest drive: show it until the next drive starts
@@ -1665,10 +1705,12 @@ function nflField(g){
   // The drive: from where it started to the ball now (or the goal line, for a touchdown)
   const driveTeam = String(dr?.team?.id || '');
   // ESPN starts a drive where the kickoff was caught (the end zone, on a touchback), so use its first snap when it has one
-  const snap = plays.find(p => p.possTeam === driveTeam && !/kickoff/i.test(p.type?.text || '') && p.start?.yardsToEndzone != null);
-  const start = snap ? fbAbs(g, driveTeam, snap.start.yardsToEndzone) : offense && possId === driveTeam ? now : dr ? fbAbs(g, driveTeam, dr.start?.yardLine) : null;
+  // Shown for the team with the ball (or the drive that just scored); a new possession has no drive until its first snap
+  const snap = plays.find(p => p.possTeam === driveTeam && isSnap(p));
+  const showDrive = !!snap && (scoreTeam ? true : possId === driveTeam);
+  const start = showDrive ? fbAbs(g, driveTeam, snap.start.yardsToEndzone) : null;
   const tdEnd = scorePlay?.scoringType?.name === 'touchdown' ? (driveTeam === String(g.away?.team?.id) ? 100 : 0) : null;
-  const end = tdEnd ?? (offense && possId === driveTeam ? now : dr ? fbAbs(g, driveTeam, dr.end?.yardLine) ?? now : now);
+  const end = !showDrive ? null : tdEnd ?? (scoreTeam ? fbAbs(g, driveTeam, dr.end?.yardLine) : now);
   const W = 120, U = 6, X = y => (10 + y) * U;
   let marks = '';
   if (start != null && end != null && driveTeam) {
@@ -1683,24 +1725,25 @@ function nflField(g){
     if (fd != null) marks += `<line x1="${X(fd)}" x2="${X(fd)}" y1="0" y2="160" stroke="#f5d90a" stroke-width="3"/>`;
     marks += `<line x1="${X(now)}" x2="${X(now)}" y1="0" y2="160" stroke="#3b82f6" stroke-width="3"/>`;
     marks += `<g transform="translate(${X(now)},80)"><ellipse rx="13" ry="8" fill="#8b4513" stroke="#fff" stroke-width="2"/><path d="M${dir*19},0 l${-dir*7},-6 v12z" fill="#fff"/></g>`;
-  } else if (tdEnd != null) {
-    marks += `<g transform="translate(${X(tdEnd) + (tdEnd ? 30 : -30)},80)"><ellipse rx="13" ry="8" fill="#8b4513" stroke="#fff" stroke-width="2"/></g>`;
   }
   let lines = '';
   for (let y = 0; y <= 100; y += 5) lines += `<line x1="${X(y)}" x2="${X(y)}" y1="0" y2="160" stroke="var(--field-line)" stroke-width="${y % 10 === 0 ? 1.5 : .7}"/>`;
   let labels = '';
   for (let y = 10; y < 100; y += 10) labels += `<text x="${X(y)}" y="155" text-anchor="middle" font-size="12" fill="rgba(255,255,255,.75)" font-weight="700">${y <= 50 ? y : 100 - y}</text>`;
   const ez = (x0, abbr, c, rot) => `<rect x="${x0}" y="0" width="${10*U}" height="160" fill="${c}" opacity=".9"/><text x="${x0 + 5*U}" y="80" transform="rotate(${rot} ${x0 + 5*U} 80)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-weight="800" font-size="16">${esc(abbr)}</text>`;
-  // Header: a score, or who has the ball and the down
+  // Header: a score (with the play that did it), or the team with the ball (its logo) and the down, distance and spot
+  const driveLine = d => d?.description ? `<div class="fbsub">Drive: ${esc(d.description)}</div>` : '';
+  const starsLine = d => { const st = fbDriveStars(d); return st.length ? `<div class="fbsub fbstars">${st.map(esc).join(' · ')}</div>` : ''; };
   let head;
   if (scoreTeam) {
     const c = g.byId(scoreTeam), mine = isMine(g.league, scoreTeam);
     const word = FB_SCORE_WORD[scorePlay?.scoringType?.name] || dr.displayResult || 'Score';
     head = `<div class="fbscore${mine ? ' mine' : ''}" style="--tc:${fbColor(g, scoreTeam)}">${mine ? '<span class="goal-light" aria-hidden="true"></span>' : ''}${img(logoOf(c?.team), 'logo', c?.team?.abbreviation)}
-      <div><div class="fbword">${esc(word)}${mine ? '!' : ''}</div><div class="fbsub">${esc(c?.team?.displayName || '')}${dr?.description ? ` · ${esc(dr.description)}` : ''}</div></div></div>`;
+      <div><div class="fbword">${esc(word)}${mine ? '!' : ''}</div>${scorePlay?.text ? `<div class="fbsub">${esc(fbScoreText(scorePlay.text))}</div>` : ''}</div></div>`;
   } else if (offense) {
-    head = `<div class="fbposs" style="--tc:${fbColor(g, possId)}">${img(logoOf(offense.team), 'logo', offense.team?.abbreviation)}<div><div class="fbword">${esc(offense.team?.shortDisplayName || offense.team?.displayName)} ball</div>
-      <div class="fbsub">${esc([ddText, sit.isRedZone ? 'Red zone' : '', dr && possId === driveTeam && dr.description ? `Drive: ${dr.description}` : ''].filter(Boolean).join(' · '))}</div></div></div>`;
+    const spot = ddText || (sit.possessionText ? `Ball at ${sit.possessionText}` : `${offense.team?.abbreviation || ''} ball`);
+    const thisDrive = dr && possId === driveTeam ? dr : null;
+    head = `<div class="fbposs">${img(logoOf(offense.team), 'logo', offense.team?.abbreviation)}<div><div class="fbword">${esc(spot)}</div>${driveLine(thisDrive)}${starsLine(thisDrive)}</div></div>`;
   } else head = `<div class="fbposs"><div><div class="fbword">${esc(dr?.displayResult ? `After the ${dr.displayResult.toLowerCase()}` : 'Between plays')}</div></div></div>`;
   const lp = sit.lastPlay?.text || last?.text || '';
   return `<div class="box">${head}
