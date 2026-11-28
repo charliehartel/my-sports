@@ -294,22 +294,22 @@ test('Bay Area polls only scoreboards while schedules are fresh and keeps scores
   });
   await page.goto('/?view=bayarea#/');
   await expect(page.locator('.card')).toContainText('6');
-  expect([schedules, boards]).toEqual([12, 6]);
+  expect([schedules, boards]).toEqual([13, 7]); // 2 schedules per team, 1 for the Earthquakes (soccer); 1 scoreboard per league
   score = '7';
   await page.clock.runFor(30_100);
   await expect(page.locator('.card')).toContainText('7');
-  expect([schedules, boards]).toEqual([12, 12]);
+  expect([schedules, boards]).toEqual([13, 14]);
   score = '8';
   await page.clock.fastForward(300_100);
   await expect(page.locator('.card')).toContainText('8');
-  expect([schedules, boards]).toEqual([24, 18]);
+  expect([schedules, boards]).toEqual([26, 21]);
   offline = true;
   await page.getByRole('button', { name:'Refresh now' }).click();
   await expect(page.locator('#updated')).toHaveText('ESPN updates delayed');
   await expect(page.locator('.card')).toContainText('8');
   await expect(page.locator('.card .status-stale')).toContainText(/Bottom 7th · score as of \d/); // the card itself says its score is old
   await expect(page.locator('.card .status-live')).toHaveCount(0);
-  expect([schedules, boards]).toEqual([36, 24]);
+  expect([schedules, boards]).toEqual([39, 28]);
   offline = false;
   score = '9';
   await page.getByRole('button', { name:'Refresh now' }).click();
@@ -495,4 +495,29 @@ test('team schedule has a Today section, and a game later today turns live witho
   tonight = 'in';
   await page.clock.fastForward('09:00:30'); // past the 7 PM start: the page refreshes on its own (in 30-minute steps until then)
   await expect(page.locator('section', { hasText:'Today' }).locator('.status-live')).toContainText('2–0');
+});
+
+test('MLS team page: draws show as D, the record is W-L-D, and a match only on the scoreboard shows in Today', async ({ page }) => {
+  const QUAKES = { id:'191', abbreviation:'SJ', displayName:'San Jose Earthquakes', shortDisplayName:'San Jose' };
+  const match = (id, iso, state, mine, theirs) => ({
+    id, date:new Date(iso).toISOString(), seasonType:{ name:'Regular Season' }, competitions:[{
+      status:{ type:{ state, completed:state === 'post', shortDetail:state === 'in' ? "52'" : 'FT' } },
+      competitors:[
+        { team:QUAKES, homeAway:'home', score:mine, winner:state === 'post' && +mine > +theirs },
+        { team:{ id:`9${id}`, abbreviation:`O${id}`, displayName:`Opponent ${id}` }, homeAway:'away', score:theirs, winner:state === 'post' && +theirs > +mine },
+      ],
+    }],
+  });
+  await page.route(/\/soccer\/usa\.1\/teams\/191\/schedule$/, route => route.fulfill({ json:{ team:QUAKES, season:{ year:2026 }, events:[
+    match('1', '2026-10-01T19:00:00-07:00', 'post', '2', '1'),
+    match('2', '2026-10-08T19:00:00-07:00', 'post', '1', '1'),
+    match('3', '2026-10-15T19:00:00-07:00', 'post', '0', '3'),
+  ] } }));
+  await page.route(/\/soccer\/usa\.1\/scoreboard/, route => route.fulfill({ json:{ events:[{ ...match('4', new Date().toISOString(), 'in', '1', '0'), seasonType:{ name:'Western Conference Playoffs - Round One' } }] } }));
+  await page.goto('/?view=bayarea#/t/usa.1/191');
+  await expect(page.locator('.toolbar')).toContainText('1–1–1 in completed games');
+  await expect(page.locator('.srow .wl')).toHaveText(['W', 'D', 'L'].reverse());
+  const today = page.locator('section', { has:page.locator('h2.sec', { hasText:'Today' }) });
+  await expect(today.locator('.srow')).toContainText('Opponent 4');
+  await expect(today.locator('.ptag')).toHaveText('Playoffs');
 });

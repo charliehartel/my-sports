@@ -338,6 +338,7 @@ base('collector keeps only the configured sport from a college athletics feed', 
 });
 
 base('every Bay Area team has news beyond ESPN', async () => {
+  // The Earthquakes are covered by ESPN and The Athletic's MLS feed only: no Bay Area outlet or club feed exists.
   const { RSS_SOURCES } = await import('../scripts/news.mjs');
   for (const team of ['warriors', 'niners', 'giants', 'sharks', 'valkyries', 'stanford']) {
     const sources = RSS_SOURCES.filter(s => s.feeds[team]?.length).map(s => s.id);
