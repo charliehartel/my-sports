@@ -1724,7 +1724,17 @@ function nflField(g){
   else if (sit.possession && sit.possessionText?.trim() === '50') now = 50;
   else if (sit.possession && sit.yardLine != null) now = fbAbs(g, sit.possession, sit.yardLine);
   else if (last?.end?.team?.id) now = fbAbs(g, last.end.team.id, last.end.yardsToEndzone);
-  const ddText = sit.possession ? sit.downDistanceText : scorePlay ? '' : last?.end?.downDistanceText || '';
+  // ESPN can omit the live down and distance. A timeout's start describes the upcoming down;
+  // a kickoff's end describes where the receiving team takes over.
+  const recentDD = () => {
+    for (const p of drives.slice(-2).flatMap(fbPlays).reverse()) {
+      const timeoutDD = /timeout/i.test(p.type?.text || '') ? p.start?.downDistanceText : '';
+      const dd = timeoutDD || p.end?.downDistanceText;
+      if (dd) return dd;
+    }
+    return '';
+  };
+  const ddText = scorePlay ? '' : (sit.possession && sit.downDistanceText) || recentDD();
   const distance = sit.possession ? sit.distance : last?.end?.distance;
   // The drive: from where it started to the ball now (or the goal line, for a touchdown)
   const driveTeam = String(dr?.team?.id || '');
@@ -1739,8 +1749,8 @@ function nflField(g){
   let marks = '';
   if (start != null && end != null && driveTeam) {
     const c = fbColor(g, driveTeam), x1 = Math.min(X(start), X(end)), x2 = Math.max(X(start), X(end));
-    marks += `<rect x="${x1}" y="18" width="${Math.max(2, x2 - x1)}" height="124" fill="${c}" opacity=".45"/>`;
-    marks += `<line x1="${X(start)}" x2="${X(start)}" y1="10" y2="150" stroke="#fff" stroke-width="2.5" stroke-dasharray="6 4"/>`;
+    marks += `<rect class="drive-band" x="${x1}" y="58" width="${Math.max(2, x2 - x1)}" height="44" rx="4" fill="${c}" opacity=".4"/>`; // a low band, so the ball and lines stand out
+    marks += `<line x1="${X(start)}" x2="${X(start)}" y1="22" y2="138" stroke="#fff" stroke-width="2" stroke-dasharray="5 4" opacity=".85"/>`;
     marks += `<text x="${X(start)}" y="12" text-anchor="${start > 85 ? 'end' : start < 15 ? 'start' : 'middle'}" font-size="12" font-weight="700" fill="#fff">Drive start</text>`;
   }
   if (offense && now != null) {
