@@ -809,6 +809,7 @@ function playIds(s){
 }
 const agoText = ms => { const sec = Math.max(0, Math.round(ms / 1000)); return sec < 60 ? `${sec}s ago` : `${Math.floor(sec / 60)}m ${sec % 60}s ago`; };
 const fmtClock = d => d.toLocaleTimeString([], { hour:'numeric', minute:'2-digit', second:'2-digit' });
+const fmtClockTz = d => d.toLocaleTimeString([], { hour:'numeric', minute:'2-digit', timeZoneName:'short' }); // "11:19 AM HST"
 // Updates the live status line every second without redrawing the page.
 function tickLive(){
   const el = document.getElementById('livebar');
@@ -817,7 +818,7 @@ function tickLive(){
   const stale = age > 30e3 || view.failures > 0;
   el.className = 'livebar' + (stale ? ' stale' : '');
   // One line: how fresh this page is, and the time on ESPN's data
-  const espn = view.espnAt ? ` · ESPN ${fmtClock(view.espnAt)}` : '';
+  const espn = view.espnAt ? ` · ESPN ${fmtClockTz(view.espnAt)}` : '';
   el.title = `Last updated ${fmtClock(view.fetchedAt)}${view.espnAt ? `, ESPN data as of ${fmtClock(view.espnAt)}` : ''}`;
   el.innerHTML = stale
     ? `<span class="dot"></span><b>Updates delayed</b> · updated ${esc(agoText(age))} · retrying`
@@ -1099,7 +1100,8 @@ function linescore(g){
   const n = Math.max(home.linescores?.length || 0, away.linescores?.length || 0);
   if (!n) return '';
   const regs = league === 'mlb' ? 9 : league === 'nhl' ? 3 : isSoccer(league) ? 2 : 4;
-  const cols = Array.from({ length:Math.max(n, league === 'mlb' || isSoccer(league) ? regs : n) }, (_, i) => league === 'nhl' && i >= regs ? nhlPerLabel(i + 1)
+  // every regulation period, blank until played
+  const cols = Array.from({ length:Math.max(n, regs) }, (_, i) => league === 'nhl' && i >= regs ? nhlPerLabel(i + 1)
     : isSoccer(league) && i >= regs ? (i === 2 ? 'ET1' : i === 3 ? 'ET2' : 'PK')
     : i < regs ? String(i+1) : (league === 'mlb' ? String(i+1) : (i === regs ? 'OT' : `${i-regs+1}OT`)));
   const mlbExtra = league === 'mlb';

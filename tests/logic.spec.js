@@ -560,3 +560,24 @@ test('game header: short conference names, stacked clock and period', async ({ p
   expect(r.clockTenths).toBe('<div class="st status-live clockst">0:04.2</div><div class="per">4th</div>');
   expect(r.other).toBe('<div class="st status-live">Halftime</div>');
 });
+
+test('line score shows every regulation period, blank until played', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const heads = (league, played, extra = 0) => {
+      const side = abbr => ({ team: { abbreviation: abbr }, score: '3', linescores: Array.from({ length: played + extra }, () => ({ displayValue: '1' })) });
+      view.s = { boxscore: { teams: [] } };
+      const el = document.createElement('div');
+      el.innerHTML = linescore({ league, state: 'in', away: side('A'), home: side('H') });
+      return [[...el.querySelectorAll('thead th')].map(t => t.textContent).join(' '), [...el.querySelectorAll('tbody tr')[0].querySelectorAll('td')].map(t => t.textContent).join(',')];
+    };
+    const out = { nfl: heads('nfl', 2), nba: heads('nba', 1), nhl: heads('nhl', 1), mlb: heads('mlb', 3), soccer: heads('usa.1', 1), nflOt: heads('nfl', 4, 1) };
+    view.s = null;
+    return out;
+  });
+  expect(r.nfl).toEqual([' 1 2 3 4 T', 'A,1,1,,,3']);
+  expect(r.nba).toEqual([' 1 2 3 4 T', 'A,1,,,,3']);
+  expect(r.nhl).toEqual([' 1 2 3 T', 'A,1,,,3']);
+  expect(r.mlb[0]).toBe(' 1 2 3 4 5 6 7 8 9 R H E');
+  expect(r.soccer).toEqual([' 1 2 T', 'A,1,,3']);
+  expect(r.nflOt[0]).toBe(' 1 2 3 4 OT T');
+});
