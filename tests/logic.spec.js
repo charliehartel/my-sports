@@ -606,3 +606,47 @@ test('line score shows every regulation period, blank until played', async ({ pa
   expect(r.soccer).toEqual([' 1 2 T', 'A,1,,3']);
   expect(r.nflOt[0]).toBe(' 1 2 3 4 OT T');
 });
+
+test('football insights compare players with their earlier games and cap at three', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const ath = (id, name) => ({ id, displayName: name });
+    const team = (id, abbr, stats, players) => ({ team: { id, abbreviation: abbr }, statistics: players });
+    const s = { boxscore: {
+      teams: [
+        { team: { id: '1', abbreviation: 'STAN' }, statistics: [{ name: 'turnovers', displayValue: '3' }, { name: 'thirdDownEff', displayValue: '1-8' }] },
+        { team: { id: '2', abbreviation: 'SMU' }, statistics: [{ name: 'turnovers', displayValue: '0' }, { name: 'thirdDownEff', displayValue: '4-9' }] },
+      ],
+      players: [
+        team('1', 'STAN', null, [
+          { name: 'passing', keys: ['completions/passingAttempts', 'passingYards', 'yardsPerPassAttempt', 'passingTouchdowns', 'interceptions'],
+            athletes: [{ athlete: ath('10', 'Davis Warren'), stats: ['18/28', '206', '7.4', '1', '2'] }] },
+          { name: 'rushing', keys: ['rushingAttempts', 'rushingYards', 'yardsPerRushAttempt', 'rushingTouchdowns', 'longRushing'],
+            athletes: [{ athlete: ath('11', 'Back One'), stats: ['20', '40', '2.0', '0', '9'] }] },
+        ]),
+        team('2', 'SMU', null, [
+          { name: 'receiving', keys: ['receptions', 'receivingYards', 'yardsPerReception', 'receivingTouchdowns', 'longReception'],
+            athletes: [{ athlete: ath('20', 'Wide Out'), stats: ['8', '150', '18.8', '1', '50'] }] },
+          { name: 'interceptions', keys: ['interceptions', 'interceptionYards', 'interceptionTouchdowns'],
+            athletes: [{ athlete: ath('21', 'Safety Guy'), stats: ['1', '12', '0'] }] },
+        ]),
+      ] } };
+    const g = { league: 'college-football', state: 'in', s, away: { team: { id: '1' } }, home: { team: { id: '2' } } };
+    const games = (n, st) => Array.from({ length: n }, (_, i) => ({ id: String(i), st: { ...st } }));
+    const players = fbInsightPlayers(g).sort();
+    view.fbi = { logs: {
+      10: [...games(10, { interceptions: '0', passingTouchdowns: '1', passingYards: '220' }), { id: 'x', st: { interceptions: '3', passingTouchdowns: '1', passingYards: '220' } }],
+      20: games(6, { receivingYards: '60', receivingTouchdowns: '0' }),
+      21: games(6, { interceptions: '0' }),
+    } };
+    const el = document.createElement('div');
+    el.innerHTML = fbInsights(g);
+    view.fbi = null;
+    return { players, items: [...el.querySelectorAll('li')].map(li => li.textContent), head: el.querySelector('h3')?.textContent };
+  });
+  expect(r.players).toEqual(['10', '11', '20', '21']);
+  expect(r.head).toContain('In-game insights');
+  expect(r.items).toHaveLength(3);
+  expect(r.items).toContain('Davis Warren (STAN) has 2 interceptions in this game, after 3 in his previous 11 games.');
+  expect(r.items).toContain('SMU is winning the turnover battle: 3 STAN turnovers to 0.');
+  expect(r.items.join(' ')).not.toContain('Back One');
+});

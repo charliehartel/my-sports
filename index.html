@@ -993,6 +993,7 @@ async function showGame(league, id){
     const extraFail = e => console.warn(`Extra game data didn't load: ${e.message}`);
     if (league === 'nhl') loadNhlExtra(gameCtx(), state).catch(extraFail);
     else if (state === 'pre' && (fam(league) === 'nba' || fam(league) === 'nfl')) pxLoad(gameCtx()).catch(extraFail);
+    else if (fam(league) === 'nfl') fbLoadInsights(gameCtx()).catch(extraFail); // players' earlier games, for the insights
   } catch (e) {
     if (!active()) return;
     if (!$('#app .score-hero')) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="err">Couldn't load this game (${esc(e.message)}). Retrying…</div>`;
@@ -1468,7 +1469,7 @@ function scoringSummary(g){
 }
 
 function renderSummary(g){
-  return [g.league === 'nhl' ? nhlThreeStars(g) : '', g.league === 'nhl' ? nhlInsights(g) : '', winProb(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', g.league === 'nhl' ? nhlStreaks(g) : '', g.league === 'nhl' ? nhlMilestones(g) : '', leaders(g)].filter(Boolean).join('') || `<div class="empty">No summary available.</div>`;
+  return [g.league === 'nhl' ? nhlThreeStars(g) : '', g.league === 'nhl' ? nhlInsights(g) : '', fam(g.league) === 'nfl' ? fbInsights(g) : '', winProb(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', g.league === 'nhl' ? nhlStreaks(g) : '', g.league === 'nhl' ? nhlMilestones(g) : '', leaders(g)].filter(Boolean).join('') || `<div class="empty">No summary available.</div>`;
 }
 
 /* ---------- Play-by-play ---------- */
@@ -1603,7 +1604,7 @@ function renderPlays(g){
 /* ---------- Gamecast ---------- */
 function renderGamecast(g){
   const parts = [];
-  if (fam(g.league) === 'nfl') parts.push(nflField(g));
+  if (fam(g.league) === 'nfl') parts.push(nflField(g), fbInsights(g));
   if (g.league === 'mlb') parts.push(mlbDiamond(g));
   if (fam(g.league) === 'nba') parts.push(nbaLive(g), nbaShots(g));
   if (g.league === 'nhl') parts.push(nhlLive(g), nhlPenaltyBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g));
@@ -1702,6 +1703,94 @@ function fbDriveStars(dr){
     ...Object.values(rec).filter(r => r.n).map(r => ({ yds:r.yds, text:`${r.name} ${r.n} ${r.n === 1 ? 'catch' : 'catches'}, ${r.yds} yds${tdTxt(r)}` })),
   ].sort((a, b) => b.yds - a.yds);
   return lines.slice(0, 3).map(l => l.text);
+}
+/* ---------- Football insights ---------- */
+// Up to three things that stand out in this game: players against their earlier games this season (ESPN game logs,
+// which don't include this game), plus the turnover battle and third downs from the team box score.
+const FB_INS = [ // [box category, box stat = game log stat, one, many, kind]
+  ['passing', 'interceptions', 'interception', 'interceptions', 'count'],
+  ['passing', 'passingTouchdowns', 'touchdown pass', 'touchdown passes', 'count'],
+  ['rushing', 'rushingTouchdowns', 'rushing touchdown', 'rushing touchdowns', 'count'],
+  ['receiving', 'receivingTouchdowns', 'receiving touchdown', 'receiving touchdowns', 'count'],
+  ['defensive', 'sacks', 'sack', 'sacks', 'count'],
+  ['interceptions', 'interceptions', 'interception', 'interceptions', 'count'],
+  ['passing', 'passingYards', 'passing yard', 'passing yards', 'yards', 250],
+  ['rushing', 'rushingYards', 'rushing yard', 'rushing yards', 'yards', 90],
+  ['receiving', 'receivingYards', 'receiving yard', 'receiving yards', 'yards', 90],
+];
+// Box score rows for the insight stats: { id, name, team, cat, key, value }
+function fbInsightRows(g){
+  const rows = [];
+  for (const p of g.s.boxscore?.players || []) for (const gp of p.statistics || []) {
+    const k = gp.keys || [];
+    for (const [cat, key] of FB_INS) {
+      if (gp.name !== cat || k.indexOf(key) < 0) continue;
+      for (const a of gp.athletes || []) {
+        const v = Number(a.stats?.[k.indexOf(key)]);
+        if (a.athlete?.id && v > 0) rows.push({ id:String(a.athlete.id), name:a.athlete.displayName || a.athlete.shortName, team:p.team?.abbreviation, cat, key, value:v });
+      }
+    }
+  }
+  return rows;
+}
+// Who needs a game log: anyone with a count stat, and the top two in each yardage category per team
+function fbInsightPlayers(g){
+  const rows = fbInsightRows(g), ids = new Set();
+  for (const r of rows) {
+    const rule = FB_INS.find(x => x[0] === r.cat && x[1] === r.key);
+    if (rule[4] === 'count') ids.add(r.id);
+    else if (rows.filter(o => o.cat === r.cat && o.key === r.key && o.team === r.team && o.value > r.value).length < 2) ids.add(r.id);
+  }
+  return [...ids];
+}
+async function fbLoadInsights(g){
+  const game = view, x = game.fbi ||= { logs:{}, tried:new Set() };
+  const want = fbInsightPlayers(g).filter(id => !x.tried.has(id));
+  if (!want.length) return;
+  want.forEach(id => x.tried.add(id)); // a game log only needs loading once per game
+  await runPool(want, 4, async id => {
+    try { x.logs[id] = nhlGameLog(await getJSON(`${pxWeb(g)}/athletes/${id}/gamelog`), new Date(g.comp.date)); } catch {}
+  });
+  if (isCurrentGame(game)) renderGame();
+}
+function fbInsights(g){
+  if (g.state === 'pre') return '';
+  const found = [], logs = view.fbi?.logs || {};
+  for (const r of fbInsightRows(g)) {
+    const log = logs[r.id];
+    if (!log?.length) continue;
+    const [, key, one, many, kind, min] = FB_INS.find(x => x[0] === r.cat && x[1] === r.key);
+    if (!(key in log[0].st)) continue; // this game log doesn't track the stat
+    const n = log.length, vals = log.map(e => Number(e.st[key]) || 0), prior = vals.reduce((a, b) => a + b, 0), best = Math.max(...vals);
+    const unit = c => `${c} ${c === 1 ? one : many}`, games = `${n} game${n === 1 ? '' : 's'}`;
+    if (kind === 'count') {
+      if (r.value >= 2 && r.value >= prior / 2)
+        found.push({ who:r.id, score:r.value / ((prior + .5) / n), text:`${r.name} (${r.team}) has ${unit(r.value)} in this game, after ${prior ? prior : 'none'} in his previous ${games}.` });
+      else if (r.value === 1 && prior === 0 && n >= 3)
+        found.push({ who:r.id, score:2.5, text:`${r.name} (${r.team}) has his first ${one} of the season, after none in his previous ${games}.` });
+    } else if (r.value >= min) {
+      const avg = prior / n;
+      if (r.value > best && n >= 3) found.push({ who:r.id, score:2 + r.value / Math.max(best, 1), text:`${r.name} (${r.team}) has ${unit(r.value)}, more than in any game this season (previous best: ${best}).` });
+      else if (avg > 0 && r.value >= 1.7 * avg) found.push({ who:r.id, score:r.value / avg, text:`${r.name} (${r.team}) has ${unit(r.value)}, well above his ${Math.round(avg)} per game.` });
+    }
+  }
+  // Team: the turnover battle and third downs
+  const [A, H] = orderedTeams(g), st = t => Object.fromEntries((t?.statistics || []).map(x => [x.name, x.displayValue]));
+  if (A && H) {
+    const sa = st(A), sh = st(H), ta = Number(sa.turnovers), th = Number(sh.turnovers), ab = t => t.team?.abbreviation;
+    if (!isNaN(ta) && !isNaN(th) && Math.abs(ta - th) >= 2) {
+      const [w, l, wv, lv] = ta < th ? [A, H, ta, th] : [H, A, th, ta];
+      found.push({ who:'to', score:3 + (lv - wv), text:`${ab(w)} is winning the turnover battle: ${lv} ${ab(l)} turnovers to ${wv}.` });
+    }
+    for (const [t, s2] of [[A, sa], [H, sh]]) {
+      const [c, a] = String(s2.thirdDownEff || '').split('-').map(Number);
+      if (!(a >= 6)) continue;
+      if (c / a <= .2) found.push({ who:'3d' + ab(t), score:3, text:`${ab(t)} is ${c} for ${a} on third down.` });
+      else if (c / a >= .6) found.push({ who:'3d' + ab(t), score:3, text:`${ab(t)} is converting third downs: ${c} for ${a}.` });
+    }
+  }
+  const seen = new Set(), top = found.sort((a, b) => b.score - a.score).filter(f => !seen.has(f.who) && seen.add(f.who)).slice(0, 3);
+  return top.length ? `<div class="box"><h3>In-game insights <span class="sub">this game against the season so far</span></h3><ul class="pvl">${top.map(f => `<li>${esc(f.text)}</li>`).join('')}</ul></div>` : '';
 }
 const FB_SCORE_WORD = { touchdown:'Touchdown', 'field-goal':'Field goal', safety:'Safety' };
 function nflField(g){
