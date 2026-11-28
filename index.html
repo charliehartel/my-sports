@@ -1809,7 +1809,7 @@ function fbReturnYds(after){
   if (m) return Number(m[1] ?? m[2]);
   return /for no gain|\bEnd Of Play\b|^\W*$|^\s*\(/i.test(after) ? 0 : null;
 }
-const fbRetText = y => y == null ? '' : y === 'touchback' ? ' · touchback' : y > 0 ? ` · ${fbYd(y)} return` : ' · no return';
+const fbRetText = y => y == null ? '' : y === 'touchback' ? ' · touchback' : y > 0 ? ` · ${fbYd(y)} return` : y < 0 ? ` · ${fbYd(-y)} loss on return` : ' · no return';
 function fbPlayTag(g, p){
   const type = p.type?.text || '', text = fbCleanText(p.text).replace(/#\d+\s+/g, '');
   if (/no play/i.test(type) || /\bNO PLAY\b/.test(text)) return '';

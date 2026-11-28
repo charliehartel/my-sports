@@ -668,10 +668,11 @@ test('football play tags describe scores and takeaways', async ({ page }) => {
       tag('Pass Interception Return', 'J.Goff pass deep left INTERCEPTED by J.Johnson at CHI 2. Touchback.', 0, 3),
       tag('Fumble Recovery (Opponent)', 'C.Williams sacked at CHI 30 for -8 yards. FUMBLES, RECOVERED by DET-A.Hutchinson at CHI 28. A.Hutchinson to CHI 10 for 18 yards.', 0, 8),
       tag('Interception Return Touchdown', 'J.Goff pass short left INTERCEPTED by T.Stevenson at DET 35. T.Stevenson for 35 yards, TOUCHDOWN.', 35, 3),
+      tag('Pass Interception Return', 'J.Goff pass short left INTERCEPTED by J.Johnson at CHI 30. J.Johnson to CHI 28 for -2 yards (J.Goff).', -2, 3),
       tag('Rush', 'J.Gibbs left tackle for 4 yards', 4, 8),
     ];
   });
   expect(tags).toEqual(['Touchdown · 49-yd pass', 'FG · 51 yd', 'Missed FG · 47 yd', 'Interception at STAN 39 · 1-yd return',
     'Interception at STAN 47 · no return', 'Interception at CHI 2 · touchback', 'Fumble · DET recovers at CHI 28 · 18-yd return',
-    'Touchdown · 35-yd INT return', '']);
+    'Touchdown · 35-yd INT return', 'Interception at CHI 30 · 2-yd loss on return', '']);
 });
