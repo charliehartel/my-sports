@@ -294,6 +294,7 @@ test('break clock: halftime, intermissions, quarter and inning breaks, and timeo
     return {
       cfbHalf: show(g('college-football', 'STATUS_HALFTIME', 2, [{ id: '1', type: { text: 'End of Half' }, wallclock: ago(16 * 60) }], { drives: true })),
       nflQuarter: show(g('nfl', 'STATUS_END_PERIOD', 1, [{ id: '2', type: { text: 'End Period' }, wallclock: ago(30) }], { drives: true })),
+      cfbQuarter: show(g('college-football', 'STATUS_IN_PROGRESS', 1, [{ id: '1b', type: { text: 'End Period' }, wallclock: ago(20) }], { drives: true, detail: 'End of 1st' })),
       nbaHalf: show(g('nba', 'STATUS_HALFTIME', 2, [{ id: '3', type: { text: 'End Period' }, wallclock: ago(60) }])),
       nbaTimeout: show(g('nba', 'STATUS_IN_PROGRESS', 3, [{ id: '4', type: { text: 'Full Timeout' }, text: 'Warriors Full timeout', wallclock: ago(45) }])),
       nbaPlaying: show(g('nba', 'STATUS_IN_PROGRESS', 3, [{ id: '5', type: { text: 'Jump Shot' }, wallclock: ago(5) }])),
@@ -306,7 +307,7 @@ test('break clock: halftime, intermissions, quarter and inning breaks, and timeo
     };
   });
   expect(r).toEqual({
-    cfbHalf: 'Halftime ~4:00 left', nflQuarter: 'Break ~1:30 left', nbaHalf: 'Halftime ~14:00 left',
+    cfbHalf: 'Halftime ~4:00 left', cfbQuarter: 'Break ~1:40 left', nflQuarter: 'Break ~1:30 left', nbaHalf: 'Halftime ~14:00 left',
     nbaTimeout: 'Timeout ~1:15 left', nbaPlaying: null,
     nhlFirst: 'Intermission ~15:00 left', nhlBeforeOt: 'Intermission ~0:40 left', nhlPlayoffOt: 'Intermission ~17:40 left',
     mlbMiddle: 'Between innings ~1:40 left', overdue: 'Halftime Back any moment', noWallclock: 'Halftime ~15:00 left',
