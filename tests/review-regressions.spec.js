@@ -174,6 +174,56 @@ test('live redraws include corrected player stats and existing plays at the same
   await expect(page.getByText('Corrected play', { exact:true })).toBeVisible();
 });
 
+test('football insights retry failed game logs without duplicating pending or successful requests', async ({ page }) => {
+  const summary = structuredClone(nflSummary);
+  const home = summary.header.competitions[0].competitors.find(c => c.homeAway === 'home');
+  summary.boxscore = { players:[{ team:home.team, statistics:[{
+    name:'passing', keys:['interceptions'], athletes:[
+      { athlete:{ id:'99', displayName:'First Quarterback' }, stats:['2'] },
+      { athlete:{ id:'100', displayName:'Second Quarterback' }, stats:['2'] },
+    ],
+  }] }] };
+  const log = {
+    names:['interceptions'],
+    events:{ prior:{ gameDate:'2026-11-01T00:00:00Z' } },
+    seasonTypes:[{ categories:[{ events:[{ eventId:'prior', stats:['0'] }] }] }],
+  };
+  let polls = 0, failedRequests = 0, pendingRequests = 0;
+  const pending = deferred(), release = deferred();
+  await page.route(/\/summary\?event=/, route => {
+    home.score = String(20 + ++polls);
+    return route.fulfill({ json:summary });
+  });
+  await page.route(/\/athletes\/99\/gamelog$/, route =>
+    ++failedRequests === 1 ? route.fulfill({ status:503, headers:{ 'access-control-allow-origin':'*' }, json:{ error:'Unavailable' } }) :
+      route.fulfill({ json:log }));
+  await page.route(/\/athletes\/100\/gamelog$/, async route => {
+    pendingRequests++;
+    pending.resolve();
+    await release.promise;
+    await route.fulfill({ json:log });
+  });
+  try {
+    const failure = page.waitForResponse(r => r.url().endsWith('/athletes/99/gamelog') && r.status() === 503);
+    await page.goto('/#/g/nfl/' + summary.header.id);
+    await pending.promise;
+    await failure;
+    const refresh = page.getByRole('button', { name:'Refresh now' });
+    await refresh.click();
+    await expect(page.getByText(/First Quarterback .* has 2 interceptions in this game/)).toBeVisible({ timeout:4000 });
+    expect(pendingRequests).toBe(1);
+    release.resolve();
+    await expect(page.getByText(/Second Quarterback .* has 2 interceptions in this game/)).toBeVisible();
+
+    await refresh.click();
+    await expect(page.locator('.hero-grid')).toContainText('23');
+    expect(failedRequests).toBe(2);
+    expect(pendingRequests).toBe(1);
+  } finally {
+    release.resolve();
+  }
+});
+
 test('preview refresh retries unavailable player stats and keeps successful responses', async ({ page }) => {
   const summary = nbaSummary('pre');
   const athlete = { id:'99', displayName:'Injured Player' };

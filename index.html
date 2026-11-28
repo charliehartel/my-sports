@@ -1747,9 +1747,13 @@ async function fbLoadInsights(g){
   const game = view, x = game.fbi ||= { logs:{}, tried:new Set() };
   const want = fbInsightPlayers(g).filter(id => !x.tried.has(id));
   if (!want.length) return;
-  want.forEach(id => x.tried.add(id)); // a game log only needs loading once per game
+  want.forEach(id => x.tried.add(id)); // reserve queued requests before any overlapping refresh
   await runPool(want, 4, async id => {
-    try { x.logs[id] = nhlGameLog(await getJSON(`${pxWeb(g)}/athletes/${id}/gamelog`), new Date(g.comp.date)); } catch {}
+    try {
+      x.logs[id] = nhlGameLog(await getJSON(`${pxWeb(g)}/athletes/${id}/gamelog`), new Date(g.comp.date));
+    } catch {
+      x.tried.delete(id); // retry on the next refresh
+    }
   });
   if (isCurrentGame(game)) renderGame();
 }
