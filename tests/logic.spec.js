@@ -258,11 +258,15 @@ test('upcoming cards show record, division rank and streak from the standings', 
       el.innerHTML = card({ ...g(state), league, team: { league, color: 'red' }, home: side('2390', 'MIA'), away: side('24', 'STAN') });
       return [...el.querySelectorAll('.trow .nm')].map(n => n.textContent);
     });
+    cardStandings.set('nhl', { at: Date.now(), value: standingsByTeam('nhl', nhl) });
+    const hockey = { ...g('pre'), league: 'nhl', team: { league: 'nhl', color: 'teal' }, home: { ...side('18', 'SJ'), record: '12-10-3' }, away: side('37', 'VGK') };
+    el.innerHTML = card(hockey);
+    out.nhlRecs = [...el.querySelectorAll('.trow .rec')].map(n => n.textContent); // ESPN's schedule record has no points; the standings one does
     out.streaks = ['W1', 'L4', 'OT1', 'OTL2', 'W0', ''].map(streakText);
     cardStandings.clear();
     return out;
   });
-  expect(r.nhl).toEqual({ '37': { record: '15-6-4', rank: '1st in Pacific', streak: 'Lost last game' }, '18': { record: '12-10-3', rank: '2nd in Pacific', streak: 'Won 3 straight' } });
+  expect(r.nhl).toEqual({ '37': { record: '15-6-4, 34 PTS', rank: '1st in Pacific', streak: 'Lost last game' }, '18': { record: '12-10-3, 27 PTS', rank: '2nd in Pacific', streak: 'Won 3 straight' } });
   expect(r.nba['9']).toEqual({ record: '10-9', rank: '2nd in Pacific', streak: 'Lost 2 straight' });
   expect(r.nba['13'].streak).toBe('Tied 2 straight');
   expect(r.streaks).toEqual(['Won last game', 'Lost 4 straight', 'Lost last game in OT', 'Lost 2 straight in OT', '', '']);
@@ -274,6 +278,7 @@ test('upcoming cards show record, division rank and streak from the standings', 
   const collegeTeams = ['STAN7-52nd in Atlantic Coast · Won 4 straight', 'MIA10-01st in Atlantic Coast · Won 10 straight'];
   expect(r.cfbCards).toEqual([collegeTeams, collegeTeams]);
   expect(r.pre).toEqual(['LAL14-51st in Pacific · Tied 2 straight', 'GS10-92nd in Pacific · Lost 2 straight']);
+  expect(r.nhlRecs).toEqual(['15-6-4, 34 PTS', '12-10-3, 27 PTS']);
   expect(r.post).toEqual(['LAL14-6', 'GS11-9']); // results keep ESPN's post-game record and no extras
 });
 

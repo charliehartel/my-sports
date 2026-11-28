@@ -659,7 +659,7 @@ function buckets(games, filter){
   return { live, today, recent, upcoming };
 }
 /* ---------- Standings on game cards ---------- */
-// Upcoming and live cards show each team's record, division rank and win/loss streak from the league standings
+// Upcoming and live cards show each team's record (NHL with points, as ESPN shows on finals), division rank and win/loss streak from the league standings
 // (team schedules leave records off future NBA and NHL games). One standings request per league, every 30 minutes.
 const STANDINGS_MS = 30*60e3;
 const cardStandings = new Map(); // league -> cache entry whose value is Map(teamId -> { record, rank, streak })
@@ -685,7 +685,7 @@ function standingsByTeam(league, d){
       if (!r.gp && !r.w && !r.l) return; // season hasn't started: no rank or record worth showing
       const otl = r.st.otLosses?.value ?? 0;
       const record = league === 'college-football' ? (r.st.overall?.summary || `${r.w}-${r.l}`)
-        : league === 'nhl' ? `${r.w}-${r.l}-${otl}` : r.t ? `${r.w}-${r.l}-${r.t}` : `${r.w}-${r.l}`;
+        : league === 'nhl' ? `${r.w}-${r.l}-${otl}, ${r.st.points?.value ?? (2 * r.w + otl)} PTS` : r.t ? `${r.w}-${r.l}-${r.t}` : `${r.w}-${r.l}`;
       out.set(r.id, { record, rank:`${ordinal(i + 1)} in ${groupLabel(gr.name)}`, streak:streakText(r.st.streak?.displayValue) });
     });
   }
@@ -709,7 +709,7 @@ function teamRow(s, g){
   const cls = g.state === 'post' && showScore ? (s.winner ? 'win' : 'lose') : '';
   const sd = cardStanding(g, s);
   const sub = sd ? [sd.rank, sd.streak].filter(Boolean).join(' · ') : '';
-  return `<div class="trow ${cls}">${teamLink(g.team.league, { id:s.id, displayName:s.name, abbreviation:s.abbr }, img(s.logo, '', s.abbr), true)}<span class="nm">${esc(s.short || s.name)}<span class="rec">${esc(s.record || sd?.record || '')}</span>${sub ? `<span class="tsub">${esc(sub)}</span>` : ''}</span>${showScore ? `<span class="sc">${esc(s.score)}</span>` : ''}</div>`;
+  return `<div class="trow ${cls}">${teamLink(g.team.league, { id:s.id, displayName:s.name, abbreviation:s.abbr }, img(s.logo, '', s.abbr), true)}<span class="nm">${esc(s.short || s.name)}<span class="rec">${esc((g.league === 'nhl' && sd?.record) || s.record || sd?.record || '')}</span>${sub ? `<span class="tsub">${esc(sub)}</span>` : ''}</span>${showScore ? `<span class="sc">${esc(s.score)}</span>` : ''}</div>`;
 }
 function card(g){
   let status;
