@@ -523,3 +523,28 @@ test('football field: score banner, who has the ball, the drive on the field, an
     '|BAL|', '|CLE · 1st & 10 at CLE 25|', '|CLE · 1st & 10 at CLE 40|', 'scoring goal-mine|CLE|Browns touchdown!',
   ]);
 });
+
+test('football drive stars keep periods in surnames from ESPN', async ({ page }) => {
+  const { drives } = require('./fixtures/nfl-live-summary.json');
+  const drive = drives.previous.find(d => d.id === '4018730811');
+  const stars = await page.evaluate(d => fbDriveStars(d), drive);
+  expect(stars).toContain('A.St. Brown 2 catches, 46 yds');
+});
+
+test('football drive stars credit the gain before a receiver fumbles', async ({ page }) => {
+  const { drives } = require('./fixtures/nfl-live-summary.json');
+  const drive = drives.previous.find(d => d.id === '4018730812');
+  const caughtFumble = drive.plays.find(p => p.type.text === 'Fumble Recovery (Opponent)');
+  const results = await page.evaluate(({ drive, caughtFumble }) => {
+    const loss = { ...caughtFumble, type: { text: 'Fumble Recovery (Own)' }, statYardage: -4,
+      text: 'C.Williams pass short right to C.Loveland to DET 23 for -1 yard. FUMBLES, and recovers at DET 26.' };
+    const noGain = { ...caughtFumble, statYardage: 15,
+      text: 'C.Williams pass short right to C.Loveland for no gain. FUMBLES, RECOVERED by DET-M.Rodriguez for 15 yards.' };
+    return { drive: fbDriveStars(drive), catch: fbDriveStars({ plays: [caughtFumble] }),
+      loss: fbDriveStars({ plays: [loss] }), noGain: fbDriveStars({ plays: [noGain] }) };
+  }, { drive, caughtFumble });
+  expect(results.drive[0]).toBe('C.Williams 4/4, 40 yds');
+  expect(results.catch).toEqual(['C.Williams 1/1, 5 yds', 'C.Loveland 1 catch, 5 yds']);
+  expect(results.loss).toEqual(['C.Williams 1/1, -1 yds', 'C.Loveland 1 catch, -1 yds']);
+  expect(results.noGain).toEqual(['C.Williams 1/1, 0 yds', 'C.Loveland 1 catch, 0 yds']);
+});

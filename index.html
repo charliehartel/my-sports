@@ -1647,11 +1647,12 @@ const fbCleanText = t => String(t || '').replace(/^\(\d{1,2}:\d{2}\)\s*/, '').re
 // The scoring play for the banner: up to "TOUCHDOWN" or "GOOD" (not the extra point after it), without jersey numbers
 const fbScoreText = t => { const c = fbCleanText(t).replace(/#\d+\s+/g, ''); const m = c.match(/^.*?\b(?:TOUCHDOWN|GOOD)\b/i); return (m ? m[0] : c).replace(/,?\s*clock\s+\d+:\d+.*$/i, '').replace(/[,.]\s*$/, ''); };
 // A player name in ESPN play text: "D.Green", "#4 D.Green", "A.St. Brown", "J.Smith-Njigba"
-const FB_NAME = "(?:#\\d+\\s+)?([A-Z][a-z]?\\.\\s?[A-Z][A-Za-z'\\-]+(?:\\s[A-Z][A-Za-z'\\-]+)?)";
+const FB_NAME = "(?:#\\d+\\s+)?([A-Z][a-z]?\\.\\s?[A-Z][A-Za-z'\\-]+(?:\\.?\\s[A-Z][A-Za-z'\\-]+)?)";
 const fbFirstName = t => (t.match(new RegExp(FB_NAME)) || [])[1];
 // The drive's main contributors from its play text: passing (completions/attempts, yards, TDs), rushing and receiving
 function fbDriveStars(dr){
   const pass = {}, rush = {}, rec = {};
+  const fumble = /\bfumble[ds]?\b/i;
   const add = (m, name, k, v = 1) => { if (!name) return; (m[name] ||= { name, n:0, att:0, yds:0, td:0 }); m[name][k] += v; };
   for (const p of dr?.plays || []) {
     const type = p.type?.text || '', text = fbCleanText(p.text);
@@ -1661,10 +1662,15 @@ function fbDriveStars(dr){
       if (/sack/i.test(type)) continue;
       const qb = (text.match(new RegExp(FB_NAME + '\\s+pass\\b')) || [])[1];
       add(pass, qb, 'att');
-      if (/reception|passing touchdown/i.test(type) || /pass complete|\bpass (?:short|deep)\b.*\bfor -?\d+ yard/i.test(text) && !/incomplete/i.test(text)) {
-        const to = (text.match(new RegExp('\\bpass\\b.*?\\bto\\s+' + FB_NAME)) || [])[1];
-        add(pass, qb, 'n'); add(pass, qb, 'yds', yds); add(pass, qb, 'td', td);
-        add(rec, to, 'n'); add(rec, to, 'yds', yds); add(rec, to, 'td', td);
+      const catchText = text.split(fumble, 1)[0];
+      const gain = catchText.match(/\bfor (?:(-?\d+) yards?|no gain)\b/i);
+      if (/reception|passing touchdown/i.test(type) ||
+          (/\bpass complete\b/i.test(catchText) || gain && /\bpass (?:short|deep)\b/i.test(catchText)) && !/incomplete/i.test(catchText)) {
+        const to = (catchText.match(new RegExp('\\bpass\\b.*?\\bto\\s+' + FB_NAME)) || [])[1];
+        // A fumble's statYardage can describe the recovery. Use the gain stated before the fumble.
+        const passYds = fumble.test(type) || catchText !== text ? Number(gain?.[1] ?? 0) : yds;
+        add(pass, qb, 'n'); add(pass, qb, 'yds', passYds); add(pass, qb, 'td', td);
+        add(rec, to, 'n'); add(rec, to, 'yds', passYds); add(rec, to, 'td', td);
       }
     } else if (/rush/i.test(type)) {
       const rb = fbFirstName(text);
