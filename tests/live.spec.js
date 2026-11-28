@@ -29,7 +29,7 @@ test('live gamecast updates every few seconds, highlights new plays and shows st
 
   await page.goto(`/#/g/nfl/${EVENT}`);
   await ready(page, '#livebar');
-  await expect(page.locator('#livebar')).toContainText(/Live · Last updated .* \(\d+s ago\) · ESPN data as of/);
+  await expect(page.locator('#livebar')).toContainText(/Live · updated \d+s ago · ESPN \d/);
   await expect(page.locator('.hero-grid')).toContainText('26', { timeout: 20_000 }); // score changed by the 3rd update
   expect(polls).toBeLessThanOrEqual(4); // ~5s cadence, not faster
   await expect(page.locator('.plays li.new')).toContainText(['TEST PLAY: touchdown pass']);
@@ -39,5 +39,5 @@ test('live gamecast updates every few seconds, highlights new plays and shows st
   failing = true;
   await expect(page.locator('#livebar')).toContainText('Updates delayed', { timeout: 20_000 });
   failing = false;
-  await expect(page.locator('#livebar')).toContainText('Live · Last updated', { timeout: 40_000 });
+  await expect(page.locator('#livebar')).toContainText('Live · updated', { timeout: 40_000 });
 });
