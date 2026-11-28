@@ -1494,7 +1494,7 @@ function playRow(g, p, clk){
   const isNew = view.fresh?.has(String(p.id));
   const gk = goalKind(g, p);
   const pen = g.league === 'nhl' && p.type?.penaltyMinutes != null ? `<span class="penl">Penalty · ${esc(nhlPenLabel(p))}</span>`
-    : nhlGoalTag(g, p);
+    : fam(g.league) === 'nfl' ? fbPlayTag(g, p) : nhlGoalTag(g, p);
   return `<li class="${p.scoringPlay ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${isNew ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(teamLogoById(g, p.possTeam || p.team?.id), '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p) : ''}${pen}${dd}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`;
 }
 function periodNumber(value){
@@ -1795,6 +1795,47 @@ function fbInsights(g){
   }
   const seen = new Set(), top = found.sort((a, b) => b.score - a.score).filter(f => !seen.has(f.who) && seen.add(f.who)).slice(0, 3);
   return top.length ? `<div class="box"><h3>In-game insights <span class="sub">this game against the season so far</span></h3><ul class="pvl">${top.map(f => `<li>${esc(f.text)}</li>`).join('')}</ul></div>` : '';
+}
+/* Football play tags: what the scoring play or turnover was, at a glance.
+   "Touchdown · 49-yd pass", "FG · 51 yd", "Missed FG · 47 yd", "Interception at STAN 39 · 1-yd return", "Fumble · SMU recovers at SMU 8" */
+// A field spot in ESPN play text: "STAN39", "STAN 39", "DET 30", "SMU05", "50" → "STAN 39"
+const FB_SPOT = '(?:([A-Z]{2,5})\\s?(\\d{1,2})|(50))\\b';
+const fbSpot = m => m ? (m[3] ? '50' : `${m[1]} ${Number(m[2])}`) : '';
+const fbYd = n => `${n}-yd`;
+// Return yards after a takeaway: "return 1 yard", "J.Lang to DET 45 for 15 yards", "for no gain", "End Of Play" (no return)
+function fbReturnYds(after){
+  if (/^\W*touchback/i.test(after)) return 'touchback';
+  const m = after.match(/\breturn(?:ed)?\s+(?:for\s+)?(-?\d+)\s+yards?|\bfor\s+(-?\d+)\s+yards?/i);
+  if (m) return Number(m[1] ?? m[2]);
+  return /for no gain|\bEnd Of Play\b|^\W*$|^\s*\(/i.test(after) ? 0 : null;
+}
+const fbRetText = y => y == null ? '' : y === 'touchback' ? ' · touchback' : y > 0 ? ` · ${fbYd(y)} return` : ' · no return';
+function fbPlayTag(g, p){
+  const type = p.type?.text || '', text = fbCleanText(p.text).replace(/#\d+\s+/g, '');
+  if (/no play/i.test(type) || /\bNO PLAY\b/.test(text)) return '';
+  const yds = Number(p.statYardage) || 0, abbr = id => g.byId(id)?.team?.abbreviation || '';
+  const kickYds = () => Number((text.match(/(\d+)[ -]yards?\s+field goal|field goal attempt from\s+(\d+)\s+yards?/i) || []).slice(1).find(Boolean)) || yds;
+  let tag = '';
+  if (/touchdown/i.test(type)) {
+    const kind = /passing/i.test(type) ? 'pass' : /rushing/i.test(type) ? 'run' : /interception/i.test(type) ? 'INT return'
+      : /fumble/i.test(type) ? 'fumble return' : /punt/i.test(type) ? (/blocked/i.test(type) ? 'blocked punt return' : 'punt return')
+      : /kickoff/i.test(type) ? 'kickoff return' : /field goal/i.test(type) ? 'blocked FG return' : '';
+    const ret = /return/.test(kind) ? fbReturnYds(text.replace(/^.*?(?:intercepted|INTERCEPTED|RECOVERED|recovered|punts?|kicks?|blocked)\b/, '')) : null;
+    const dist = typeof ret === 'number' ? ret : yds;
+    tag = `Touchdown${kind ? ` · ${dist > 0 ? fbYd(dist) + ' ' : ''}${kind}` : ''}`;
+  } else if (/field goal/i.test(type)) {
+    tag = `${/blocked/i.test(type) ? 'Blocked FG' : /good/i.test(type) ? 'FG' : 'Missed FG'} · ${kickYds()} yd`;
+  } else if (/safety/i.test(type)) {
+    tag = 'Safety';
+  } else if (/interception/i.test(type) || /\bintercepted by\b/i.test(text)) {
+    const m = text.match(new RegExp(`intercepted by .*?\\bat (?:the )?${FB_SPOT}`, 'i'));
+    tag = `Interception${m ? ' at ' + fbSpot(m) : ''}${m ? fbRetText(fbReturnYds(text.slice(m.index + m[0].length))) : ''}`;
+  } else if (/fumble recovery/i.test(type)) {
+    const m = text.match(new RegExp(`recovered by .*?\\bat (?:the )?${FB_SPOT}`, 'i')) || text.match(new RegExp(`\\brecovers at (?:the )?${FB_SPOT}`, 'i'));
+    const who = abbr(p.end?.team?.id), own = /\(own\)/i.test(type), spot = fbSpot(m);
+    tag = `Fumble${who ? ` · ${who} recovers` : own ? ' · recovered' : ' lost'}${spot ? ' at ' + spot : ''}${!own && m ? fbRetText(fbReturnYds(text.slice(m.index + m[0].length))) : ''}`;
+  }
+  return tag ? `<span class="gstr fbtag">${esc(tag)}</span>` : '';
 }
 const FB_SCORE_WORD = { touchdown:'Touchdown', 'field-goal':'Field goal', safety:'Safety' };
 function nflField(g){
