@@ -282,6 +282,21 @@ test('upcoming cards show record, division rank and streak from the standings', 
   expect(r.post).toEqual(['LAL14-6', 'GS11-9']); // results keep ESPN's post-game record and no extras
 });
 
+// Guard check: an ESPN endpoint that doesn't allow web pages (the team-info endpoint that once
+// broke team pages) must be reported in these tests, the same way a phone's browser blocks it.
+const { test: plain, expect: plainExpect } = require('@playwright/test');
+const { relay } = require('./helpers');
+plain('ESPN endpoints without browser access are reported, as a phone would block them', async ({ page }) => {
+  const problems = [];
+  await relay(page, problems);
+  await page.goto('/#/');
+  await page.evaluate(async () => {
+    await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/5/schedule?seasontype=2'); // allowed
+    await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/5').catch(() => {});      // not allowed
+  });
+  plainExpect(problems).toEqual([expect.stringContaining('/basketball/nba/teams/5 (no Access-Control-Allow-Origin header)')]);
+});
+
 test('MLS: key events as plays, lineups, team stats, standings order, draws and records', async ({ page }) => {
   const r = await page.evaluate(() => {
     const out = {};
@@ -337,19 +352,4 @@ test('MLS: key events as plays, lineups, team stats, standings order, draws and 
   expect(r.order).toEqual(['SJ 14-10-10, 52 PTS 1st in Western', 'POR 13-14-7, 46 PTS 2nd in Western', 'SEA 12-12-10, 46 PTS 3rd in Western']);
   expect(r.urls).toEqual([['/t/191/schedule'], ['/t/191/schedule?season=2025'], ['/t/sj/schedule?seasontype=2', '/t/sj/schedule?seasontype=3']]);
   expect(r.route).toMatchObject({ name: 'game', league: 'usa.1', id: '401933724' });
-});
-
-// Guard check: an ESPN endpoint that doesn't allow web pages (the team-info endpoint that once
-// broke team pages) must be reported in these tests, the same way a phone's browser blocks it.
-const { test: plain, expect: plainExpect } = require('@playwright/test');
-const { relay } = require('./helpers');
-plain('ESPN endpoints without browser access are reported, as a phone would block them', async ({ page }) => {
-  const problems = [];
-  await relay(page, problems);
-  await page.goto('/#/');
-  await page.evaluate(async () => {
-    await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/5/schedule?seasontype=2'); // allowed
-    await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/5').catch(() => {});      // not allowed
-  });
-  plainExpect(problems).toEqual([expect.stringContaining('/basketball/nba/teams/5 (no Access-Control-Allow-Origin header)')]);
 });
