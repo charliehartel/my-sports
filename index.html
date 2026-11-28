@@ -1812,7 +1812,9 @@ function fbReturnYds(after){
 const fbRetText = y => y == null ? '' : y === 'touchback' ? ' · touchback' : y > 0 ? ` · ${fbYd(y)} return` : y < 0 ? ` · ${fbYd(-y)} loss on return` : ' · no return';
 function fbPlayLabel(g, p){
   const type = p.type?.text || '', text = fbCleanText(p.text).replace(/#\d+\s+/g, '');
-  if (/no play/i.test(type) || /\bNO PLAY\b/.test(text)) return '';
+  // On a scoring play, a "NO PLAY" after the TOUCHDOWN belongs to a re-run conversion try, not to the touchdown
+  const ruled = p.scoringPlay ? text.split(/\bTOUCHDOWN\b/)[0] : text;
+  if (/no play/i.test(type) || /\bNO PLAY\b/.test(ruled)) return '';
   const yds = Number(p.statYardage) || 0, abbr = id => g.byId(id)?.team?.abbreviation || '';
   const kickYds = () => Number((text.match(/(\d+)[ -]yards?\s+field goal|field goal attempt from\s+(\d+)\s+yards?/i) || []).slice(1).find(Boolean)) || yds;
   let tag = '';
