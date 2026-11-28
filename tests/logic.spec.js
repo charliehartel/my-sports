@@ -462,3 +462,54 @@ test('MLS: key events as plays, lineups, team stats, standings order, draws and 
   expect(r.urls).toEqual([['/t/191/schedule'], ['/t/191/schedule?season=2025'], ['/t/sj/schedule?seasontype=2', '/t/sj/schedule?seasontype=3']]);
   expect(r.route).toMatchObject({ name: 'game', league: 'usa.1', id: '401933724' });
 });
+
+test('football field: score banner, who has the ball, the drive on the field, and possession on every play', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const BAL = { id: '33', abbreviation: 'BAL', displayName: 'Baltimore Ravens', shortDisplayName: 'Ravens' };
+    const CLE = { id: '5', abbreviation: 'CLE', displayName: 'Cleveland Browns', shortDisplayName: 'Browns' }; // mine on the Cleveland view
+    const play = (id, team, yte, endTeam, endYte, extra = {}) => ({ id, type: { text: extra.type || 'Rush' }, text: extra.text || `play ${id}`, period: { number: 1 }, clock: { displayValue: '10:00' },
+      start: { team: { id: team }, yardsToEndzone: yte, downDistanceText: extra.dd }, end: { team: { id: endTeam }, yardsToEndzone: endYte, downDistanceText: extra.endDd, distance: 10 },
+      scoringPlay: !!extra.scoring, scoringType: extra.scoring ? { name: extra.scoring } : undefined });
+    const g = drives => {
+      const x = { league: 'nfl', state: 'in', ac: '#241773', hc: '#ff3c00', away: { team: BAL }, home: { team: CLE }, s: { drives } };
+      x.byId = id => [x.away, x.home].find(c => String(c.team.id) === String(id));
+      return x;
+    };
+    const field = gg => { view.sit = {}; const el = document.createElement('div'); el.innerHTML = nflField(gg); return el; };
+    const out = {};
+    // Ravens (away, attacking right) just scored from their 25: banner, drive band to the goal line, no ball carrier
+    const td = { id: 'd1', team: BAL, isScore: true, displayResult: 'Touchdown', description: '8 plays, 75 yards, 2:23', start: { yardLine: 75 }, end: { yardLine: 3 },
+      plays: [play('1', '33', 75, '33', 60, { dd: '1st & 10 at BAL 25' }), play('2', '33', 4, '33', 0, { scoring: 'touchdown', dd: '1st & Goal at CLE 4' }), play('3', '33', 3, '33', 3, { type: 'Timeout' })] };
+    let el = field(g({ previous: [td] }));
+    out.oppScore = [el.querySelector('.fbscore')?.className, el.querySelector('.fbword')?.textContent, el.querySelector('.fbsub')?.textContent];
+    const band = el.querySelector('svg rect[opacity=".45"]');
+    out.band = band && [Number(band.getAttribute('x')), Number(band.getAttribute('width'))]; // from the BAL 25 (x=210) to the CLE goal line (x=660)
+    // Browns (home, attacking left) drive after a touchback: kickoff caught in the end zone, first snap at the CLE 25, now at midfield
+    const drive = { id: 'd2', team: CLE, start: { yardLine: 100 }, description: '3 plays, 25 yards',
+      plays: [play('4', '33', 35, '5', 75, { type: 'Kickoff' }), play('5', '5', 75, '5', 60, { dd: '1st & 10 at CLE 25' }), play('6', '5', 60, '5', 50, { dd: '1st & 10 at CLE 40', endDd: '1st & 10 at 50' })] };
+    el = field(g({ previous: [td, drive] }));
+    out.poss = [el.querySelector('.fbposs .fbword')?.textContent, el.querySelector('.fbposs .fbsub')?.textContent];
+    const b2 = el.querySelector('svg rect[opacity=".45"]');
+    out.band2 = b2 && [Number(b2.getAttribute('x')), Number(b2.getAttribute('width'))]; // midfield (x=360) to the CLE 25 (x=510)
+    // a Browns touchdown is mine: the banner gets the goal light
+    const mineTd = { ...drive, isScore: true, displayResult: 'Touchdown', plays: [...drive.plays, play('7', '5', 2, '5', 0, { scoring: 'touchdown' })] };
+    el = field(g({ previous: [td, mineTd] }));
+    out.mineScore = [el.querySelector('.fbscore')?.className, el.querySelector('.fbword')?.textContent, !!el.querySelector('.fbscore .goal-light')];
+    // play-by-play rows say who had the ball; my touchdown gets the banner, theirs is muted
+    const gg = g({ previous: [td, mineTd] });
+    view.open = new Set(); view.fresh = new Set();
+    el.innerHTML = renderPlays({ ...gg, state: 'post' });
+    out.rows = [...el.querySelectorAll('.plays li')].map(li => `${li.className.trim()}|${li.querySelector('.dd')?.textContent || ''}|${li.querySelector('.goal-banner')?.textContent || ''}`);
+    view.sit = null;
+    return out;
+  });
+  expect(r.oppScore).toEqual(['fbscore', 'Touchdown', 'Baltimore Ravens · 8 plays, 75 yards, 2:23']);
+  expect(r.band).toEqual([210, 450]);
+  expect(r.poss).toEqual(['Browns ball', '1st & 10 at 50 · Drive: 3 plays, 25 yards']);
+  expect(r.band2).toEqual([360, 150]);
+  expect(r.mineScore).toEqual(['fbscore mine', 'Touchdown!', true]);
+  expect(r.rows).toEqual([
+    '|BAL ball · 1st & 10 at BAL 25|', 'scoring goal-opp|BAL ball · 1st & Goal at CLE 4|', '|BAL ball|',
+    '|BAL ball|', '|CLE ball · 1st & 10 at CLE 25|', '|CLE ball · 1st & 10 at CLE 40|', 'scoring goal-mine|CLE ball|Browns touchdown!',
+  ]);
+});
