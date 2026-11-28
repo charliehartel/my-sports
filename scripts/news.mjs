@@ -22,6 +22,7 @@ export const TEAMS = {
   sharks:    { league: 'nhl', sport: 'hockey',     espnId: '18', words: ['sharks'], paths: ['sharks', 'san-jose-sharks'] },
   valkyries: { league: 'wnba', sport: 'basketball', espnId: '129689', words: ['valkyries'], paths: ['valkyries', 'golden-state-valkyries'] },
   stanford:  { league: 'college-football', sport: 'football', espnId: '24', words: ['stanford'], paths: ['stanford', 'stanford-cardinal'] },
+  earthquakes: { league: 'usa.1', sport: 'soccer', espnId: '191', words: ['earthquakes', 'quakes'], paths: ['earthquakes', 'san-jose-earthquakes'] },
   // New York
   mets:      { league: 'mlb', sport: 'baseball',   espnId: '21', words: ['mets'], paths: ['mets', 'new-york-mets'] },
   nygiants:  { league: 'nfl', sport: 'football',   espnId: '19', words: ['ny giants', 'new york giants', 'giants'], not: ['sf giants', 'san francisco giants'], paths: ['new-york-giants', 'ny-giants'] },
@@ -54,6 +55,7 @@ export const RSS_SOURCES = [
       giants:    ['https://www.nytimes.com/athletic/rss/mlb/sf-giants/'], // /mlb/giants/ returns 404
       sharks:    ['https://www.nytimes.com/athletic/rss/nhl/sharks/'],
       valkyries: ['https://www.nytimes.com/athletic/rss/wnba/valkyries/'],
+      earthquakes: [{ url: 'https://www.nytimes.com/athletic/rss/mls/', filter: true }], // no team feed; the MLS feed, stories naming the Quakes
       mets:      ['https://www.nytimes.com/athletic/rss/mlb/mets/'],
       nygiants:  ['https://www.nytimes.com/athletic/rss/nfl/giants/', 'https://www.nytimes.com/athletic/rss/nfl/ny-giants/'],
       knicks:    ['https://www.nytimes.com/athletic/rss/nba/knicks/'],

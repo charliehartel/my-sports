@@ -405,3 +405,60 @@ plain('ESPN endpoints without browser access are reported, as a phone would bloc
   });
   plainExpect(problems).toEqual([expect.stringContaining('/basketball/nba/teams/5 (no Access-Control-Allow-Origin header)')]);
 });
+
+test('MLS: key events as plays, lineups, team stats, standings order, draws and records', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const out = {};
+    const s = { keyEvents: [
+      { id: '1', type: { text: 'Kickoff' }, text: 'First Half begins.', clock: { displayValue: '' }, wallclock: '2026-11-28T19:40:49Z' },
+      { id: '2', type: { text: 'Goal' }, text: 'Goal! Houston 1, San Jose 0.', clock: { displayValue: "6'" }, team: { id: '6077' }, scoringPlay: true },
+      { id: '3', type: { text: 'Start Delay' }, clock: { displayValue: "25'" } },
+      { id: '4', type: { text: 'Goal' }, text: 'Goal! Houston 1, San Jose 1.', clock: { displayValue: "52'" }, team: { id: '191' }, scoringPlay: true },
+    ], rosters: [
+      { team: { id: '6077', abbreviation: 'HOU', displayName: 'Houston Dynamo FC' }, roster: [
+        { starter: true, athlete: { shortName: 'J. Bond' }, position: { abbreviation: 'G' }, stats: [{ abbreviation: 'SV', displayValue: '2' }, { abbreviation: 'GA', displayValue: '1' }] }] },
+      { team: { id: '191', abbreviation: 'SJ', displayName: 'San Jose Earthquakes' }, formation: '3-4-3', roster: [
+        { starter: true, athlete: { shortName: 'P. Judd' }, position: { abbreviation: 'F' }, subbedOut: true, stats: [{ abbreviation: 'G', displayValue: '1' }, { abbreviation: 'SHOT', displayValue: '3' }] },
+        { subbedIn: true, athlete: { shortName: 'B. Leroux' }, position: { abbreviation: 'M' }, stats: [] },
+        { athlete: { shortName: 'P. Marie' }, position: { abbreviation: 'D' }, stats: [] },
+        { starter: true, athlete: { shortName: 'E. Edwards' }, position: { abbreviation: 'G' }, stats: [{ abbreviation: 'SV', displayValue: '3' }] }] },
+    ], boxscore: { teams: [
+      { team: { id: '191' }, statistics: [{ name: 'possessionPct', displayValue: '56' }, { name: 'passPct', displayValue: '0.9' }, { name: 'totalShots', displayValue: '4' }] },
+      { team: { id: '6077' }, statistics: [{ name: 'possessionPct', displayValue: '44' }, { name: 'passPct', displayValue: '0.8' }, { name: 'totalShots', displayValue: '9' }] },
+    ] } };
+    soccerPlays(s);
+    out.plays = s.plays.map(p => `${p.clock.displayValue}|${p.text}|${p.scoringPlay}`);
+    const g = { league: 'usa.1', state: 'in', s, st: { name: 'STATUS_SECOND_HALF' }, comp: { status: { period: 2 } },
+      away: { team: { id: '191', abbreviation: 'SJ' } }, home: { team: { id: '6077', abbreviation: 'HOU' } }, ac: '#00f', hc: '#f80' };
+    g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
+    const el = document.createElement('div');
+    el.innerHTML = soccerBox(g);
+    out.box = [...el.querySelectorAll('.box')].map(b => [b.querySelector('.teamhead').textContent.trim(), [...b.querySelectorAll('td.pl')].map(t => t.textContent), b.querySelector('.note')?.textContent || '']);
+    el.innerHTML = renderTeamStats(g);
+    out.teamStats = [...el.querySelectorAll('.cmp .lbl')].map(l => `${l.previousElementSibling.textContent} ${l.textContent} ${l.nextElementSibling.textContent}`);
+    el.innerHTML = scoringSummary(g);
+    out.scoring = [...el.querySelectorAll('li .clk')].map(c => c.textContent);
+    out.playScore = playScore(g, s.plays[1]);
+    out.goalKinds = s.plays.filter(p => p.scoringPlay).map(p => goalKind(g, p)); // the Quakes are on the Bay Area view; Cleveland here, so neither is mine
+    // standings: points, then wins, goal difference
+    const row = (id, w, l, t, pts, gd) => ({ team: { id, abbreviation: id }, stats: [['wins', w], ['losses', l], ['ties', t], ['points', pts], ['gamesPlayed', w + l + t], ['pointDifferential', gd], ['pointsFor', 50]].map(([name, value]) => ({ name, value, displayValue: String(value) })) });
+    const d = { children: [{ name: 'Western Conference', standings: { entries: [row('SEA', 12, 12, 10, 46, -2), row('POR', 13, 14, 7, 46, 1), row('SJ', 14, 10, 10, 52, 6)] } }] };
+    out.order = [...standingsByTeam('usa.1', d)].map(([id, v]) => `${id} ${v.record} ${v.rank}`);
+    out.urls = [scheduleUrls('usa.1', '/t/191'), scheduleUrls('usa.1', '/t/191', 'season=2025'), scheduleUrls('nhl', '/t/sj')];
+    out.route = (location.hash = '#/g/usa.1/401933724', currentRoute());
+    location.hash = '#/';
+    return out;
+  });
+  expect(r.plays).toEqual(['|First Half begins.|false', "6'|Goal! Houston 1, San Jose 0.|true", "52'|Goal! Houston 1, San Jose 1.|true"]);
+  expect(r.box).toEqual([
+    ['San Jose Earthquakes3-4-3', ['P. JuddFoff', 'B. LerouxMsub', 'E. EdwardsG'], 'Unused substitutes: P. Marie'],
+    ['Houston Dynamo FC', ['J. BondG'], ''],
+  ]);
+  expect(r.teamStats).toEqual(['56% Possession 44%', '4 Shots 9', '90% Pass accuracy 80%']);
+  expect(r.scoring).toEqual(["6'", "52'"]);
+  expect(r.playScore).toBe('');
+  expect(r.goalKinds).toEqual([null, null]); // Cleveland view: neither team is mine, so no goal light
+  expect(r.order).toEqual(['SJ 14-10-10, 52 PTS 1st in Western', 'POR 13-14-7, 46 PTS 2nd in Western', 'SEA 12-12-10, 46 PTS 3rd in Western']);
+  expect(r.urls).toEqual([['/t/191/schedule'], ['/t/191/schedule?season=2025'], ['/t/sj/schedule?seasontype=2', '/t/sj/schedule?seasontype=3']]);
+  expect(r.route).toMatchObject({ name: 'game', league: 'usa.1', id: '401933724' });
+});
