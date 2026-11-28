@@ -1816,8 +1816,9 @@ function fbPlayLabel(g, p){
   const yds = Number(p.statYardage) || 0, abbr = id => g.byId(id)?.team?.abbreviation || '';
   const kickYds = () => Number((text.match(/(\d+)[ -]yards?\s+field goal|field goal attempt from\s+(\d+)\s+yards?/i) || []).slice(1).find(Boolean)) || yds;
   let tag = '';
-  if (/touchdown/i.test(type)) {
-    const kind = /passing/i.test(type) ? 'pass' : /rushing/i.test(type) ? 'run' : /interception/i.test(type) ? 'INT return'
+  // ESPN sometimes files a touchdown as a plain "Pass Reception" or "Rush" with only the play text saying so
+  if (/touchdown/i.test(type) || (p.scoringPlay && /\bTOUCHDOWN\b/.test(text) && !/field goal|safety/i.test(type))) {
+    const kind = /passing|pass reception|pass completion/i.test(type) ? 'pass' : /rushing|^rush$/i.test(type) ? 'run' : /interception/i.test(type) ? 'INT return'
       : /fumble/i.test(type) ? 'fumble return' : /punt/i.test(type) ? (/blocked/i.test(type) ? 'blocked punt return' : 'punt return')
       : /kickoff/i.test(type) ? 'kickoff return' : /field goal/i.test(type) ? 'blocked FG return' : '';
     const ret = /return/.test(kind) ? fbReturnYds(text.replace(/^.*?(?:intercepted|INTERCEPTED|RECOVERED|recovered|punts?|kicks?|blocked)\b/, '')) : null;
