@@ -1815,6 +1815,7 @@ function fbPlayLabel(g, p){
   // On a scoring play, a "NO PLAY" after the TOUCHDOWN belongs to a re-run conversion try, not to the touchdown
   const ruled = p.scoringPlay ? text.split(/\bTOUCHDOWN\b/)[0] : text;
   if (/no play/i.test(type) || /\bNO PLAY\b/.test(ruled)) return '';
+  if (/two-point|2pt|extra point|conversion|pat\b/i.test(type)) return ''; // a conversion try, not a score or takeaway of its own
   const yds = Number(p.statYardage) || 0, abbr = id => g.byId(id)?.team?.abbreviation || '';
   const kickYds = () => Number((text.match(/(\d+)[ -]yards?\s+field goal|field goal attempt from\s+(\d+)\s+yards?/i) || []).slice(1).find(Boolean)) || yds;
   let tag = '';
