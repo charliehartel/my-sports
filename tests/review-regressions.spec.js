@@ -466,3 +466,33 @@ test('a corrected final from either tracked team updates their shared card', asy
     await expect(scores).toHaveText(['3', '6']);
   }
 });
+
+test('team schedule has a Today section, and a game later today turns live without a reload', async ({ page }) => {
+  await page.clock.install({ time:new Date('2026-01-15T10:00:00-08:00') });
+  let tonight = 'pre';
+  const game = (id, iso, state, scores) => ({
+    id, date:new Date(iso).toISOString(), competitions:[{
+      status:{ type:{ state, completed:state === 'post', shortDetail:state === 'in' ? '1st 8:00' : state === 'post' ? 'Final' : '' } },
+      competitors:[
+        { team:TEAM_A, homeAway:'home', score:scores?.[0], winner:state === 'post' && +scores[0] > +scores[1] },
+        { team:{ ...TEAM_B, displayName:`Opponent ${id}` }, homeAway:'away', score:scores?.[1] },
+      ],
+    }],
+  });
+  await page.route(/\/nba\/teams\/5\/schedule\?/, route => route.fulfill({ json:{ team:TEAM_A, season:{ year:2026 }, events:[
+    game('1', '2026-01-14T19:00:00-08:00', 'post', ['100', '90']),  // yesterday
+    game('2', '2026-01-15T09:30:00-08:00', 'post', ['95', '99']),   // this morning (international game)
+    game('3', '2026-01-15T19:00:00-08:00', tonight, tonight === 'pre' ? null : ['2', '0']),
+    game('4', '2026-01-16T19:00:00-08:00', 'pre'),                  // tomorrow
+  ] } }));
+  await page.goto('/#/t/nba/5');
+  const section = title => page.locator('section', { has:page.locator('h2.sec', { hasText:title }) }).locator('.srow .sopp .nm');
+  await expect(section('Today')).toHaveText(['Opponent 2', 'Opponent 3']);
+  await expect(section('Upcoming')).toHaveText(['Opponent 4']);
+  await expect(section('Results')).toHaveText(['Opponent 1']);
+  await expect(page.locator('.toolbar')).toContainText('1–1 in completed games'); // today's final still counts
+
+  tonight = 'in';
+  await page.clock.fastForward('09:00:30'); // past the 7 PM start: the page refreshes on its own (in 30-minute steps until then)
+  await expect(page.locator('section', { hasText:'Today' }).locator('.status-live')).toContainText('2–0');
+});
