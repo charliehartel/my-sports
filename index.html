@@ -2642,8 +2642,11 @@ async function showTeam(league, id, tab){
     renderTeam();
     setUpdated();
     if (team.tab === 'stats' && team.ranksLoading) loadTeamRanks(team, active);
-    const live = team.tab === 'schedule' && (team.sched || []).some(g => g.state === 'in');
-    if (live) schedule(() => showTeam(league, id, team.tab), 30e3);
+    const sched = team.tab === 'schedule' ? team.sched || [] : [];
+    // Live: every 30 seconds. A game later today: refresh at its start (at most 30 minutes away) so it turns live.
+    const nextStart = Math.min(...sched.filter(g => g.state === 'pre' && isTodayGame(g)).map(g => g.date - Date.now()));
+    if (sched.some(g => g.state === 'in')) schedule(() => showTeam(league, id, team.tab), 30e3);
+    else if (nextStart < Infinity) schedule(() => showTeam(league, id, team.tab), Math.min(Math.max(nextStart, 30e3), 30*60e3));
   } catch (e) {
     if (!active()) return;
     $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="err">Couldn't load this team (${esc(e.message)}). Pull to refresh or tap ↻.</div>`;
@@ -2779,11 +2782,14 @@ function srow(g){
     <span class="sres">${res}</span>
     ${g.state === 'pre' ? `<span class="sbay">${bayPill(g.bay)}</span>` : ''}</a>`;
 }
+// Today: anything on today's date, in any state, plus a game still live after midnight
+const isTodayGame = (g, now = new Date()) => g.state === 'in' || sameDay(g.date, now);
 function renderTeamSchedule(){
   const gs = tview.sched || [];
-  const live = gs.filter(g => g.state === 'in');
-  const up = gs.filter(g => g.state === 'pre');
-  const past = gs.filter(g => g.state === 'post').reverse();
+  const today = gs.filter(g => isTodayGame(g));
+  const up = gs.filter(g => g.state === 'pre' && !isTodayGame(g));
+  const past = gs.filter(g => g.state === 'post').reverse(); // the record counts today's final too
+  const results = past.filter(g => !isTodayGame(g));
   const won = g => (String(g.home.id) === String(tview.info.id) ? g.home : g.away).winner;
   const w = past.filter(won).length;
   // NHL: overtime and shootout losses are their own column (W-L-OTL)
@@ -2798,8 +2804,8 @@ function renderTeamSchedule(){
       (list.length > SHOW ? `<button class="iconbtn more" data-showall="${key}">${all ? 'Show fewer' : `Show all ${list.length}`}</button>` : '') + `</section>`;
   };
   return `<div class="toolbar">${seasonSelect(tview.schedCurrent, tview.season)}${past.length ? `<span class="small">${recText} in completed games</span>` : ''}</div>
-    ${live.length ? sec('live', 'Live now', live, '') : ''}
-    <div class="schedcols">${sec('up', 'Upcoming', up, 'No upcoming games this season.')}${sec('past', 'Results', past, 'No completed games this season yet.')}</div>`;
+    ${today.length ? sec('today', 'Today', today, '') : ''}
+    <div class="schedcols">${sec('up', 'Upcoming', up, 'No upcoming games this season.')}${sec('past', 'Results', results, 'No completed games this season yet.')}</div>`;
 }
 
 /* Team stats */
