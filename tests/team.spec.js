@@ -27,7 +27,7 @@ for (const t of TEAMS) {
       await expect(page).toHaveURL(new RegExp(`#/g/${t.league}/\\d+`));
       await ready(page, '.score-hero');
       // finished game: box score with player rows for both teams, plus team stats and play-by-play
-      await expect(page.locator('.tab')).toHaveText(['Box Score', 'Team Stats', 'Summary', 'Play-by-Play']);
+      await expect(page.locator('.tab')).toHaveText(['Box Score', 'Team Stats', 'Summary', 'Play-by-Play', 'Pregame']);
       expect(await page.locator('.panel .box').count()).toBeGreaterThanOrEqual(2);
       expect(await page.locator('.panel tbody tr').count()).toBeGreaterThan(10);
       await page.locator('[data-tab="team"]').click();

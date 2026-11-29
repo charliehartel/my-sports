@@ -731,3 +731,14 @@ test('NHL gamecast: last play marks the stat it changed; penalty box lists only 
   expect(r.teamHeads).toBe(0);
   expect(r.special).toContain('Tonight 0/0');
 });
+
+test('game page: Pregame tab during and after games', async ({ page }) => {
+  const r = await page.evaluate(() => ({
+    pre: tabList({ league: 'nhl', state: 'pre' }).map(t => t.label),
+    live: tabList({ league: 'nhl', state: 'in' }).map(t => t.label),
+    post: tabList({ league: 'nba', state: 'post' }).map(t => t.label),
+  }));
+  expect(r.pre).toEqual(['Preview']);
+  expect(r.live).toEqual(['Gamecast', 'Box Score', 'Team Stats', 'Play-by-Play', 'Pregame']);
+  expect(r.post).toEqual(['Box Score', 'Team Stats', 'Summary', 'Play-by-Play', 'Pregame']);
+});
