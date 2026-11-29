@@ -555,6 +555,22 @@ plain('ESPN endpoints without browser access are reported, as a phone would bloc
   plainExpect(problems).toEqual([expect.stringContaining('/basketball/nba/teams/5 (no Access-Control-Allow-Origin header)')]);
 });
 
+test('MLS standings: each conference table shows the playoff and wild-card cutoff lines', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const team = i => ({ team: { id: String(i), abbreviation: `T${i}`, displayName: `Team ${i}` },
+      stats: [{ name: 'points', value: 60 - i }, { name: 'wins', value: 20 - i }, { name: 'losses', value: i }, { name: 'gamesPlayed', value: 34 }] });
+    const conf = (name, from) => ({ name, children: [{ name, standings: { entries: Array.from({ length: 12 }, (_, k) => team(from + k)) } }] });
+    const saved = tview;
+    tview = { ...tview, league: 'usa.1', id: '1', sview: 'division', stand: { name: 'MLS', children: [conf('Western Conference', 1), conf('Eastern Conference', 21)] } };
+    const el = document.createElement('div');
+    el.innerHTML = renderStandings();
+    tview = saved;
+    return { cuts: el.querySelectorAll('table.stand tr.cut').length, note: el.querySelector('.panel .note')?.textContent || '' };
+  });
+  expect(r.cuts).toBe(4); // after 7th (playoffs) and 9th (wild card), in both conferences
+  expect(r.note).toContain('Line after 7th: playoffs cutoff');
+});
+
 test('MLS: key events as plays, lineups, team stats, standings order, draws and records', async ({ page }) => {
   const r = await page.evaluate(() => {
     const out = {};
@@ -676,6 +692,32 @@ test('football field: score banner, who has the ball, the drive on the field, an
     '|BAL · 1st & 10 at BAL 25|', 'scoring goal-opp|BAL · 1st & Goal at CLE 4|', '|BAL|',
     '|BAL|', '|CLE · 1st & 10 at CLE 25|', '|CLE · 1st & 10 at CLE 40|', 'scoring goal-mine|CLE|Browns touchdown!',
   ]);
+});
+
+test('football field: a field-goal drive ends at the kick, a pick-six drive at the interception', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const BAL = { id: '33', abbreviation: 'BAL', displayName: 'Baltimore Ravens' }, CLE = { id: '5', abbreviation: 'CLE', displayName: 'Cleveland Browns' };
+    const play = (id, team, yte, endTeam, endYte, extra = {}) => ({ id, type: { text: extra.type || 'Rush' }, text: extra.text || `play ${id}`, period: { number: 1 }, clock: { displayValue: '10:00' },
+      start: { team: { id: team }, yardsToEndzone: yte, downDistanceText: '1st & 10' }, end: { team: { id: endTeam }, yardsToEndzone: endYte },
+      scoringPlay: !!extra.scoring, statYardage: yte - endYte, scoringType: extra.scoring ? { name: extra.scoring } : undefined });
+    const band = drive => {
+      const x = { league: 'nfl', state: 'in', ac: '#241773', hc: '#ff3c00', away: { team: BAL }, home: { team: CLE }, s: { drives: { previous: [drive] } } };
+      x.byId = id => [x.away, x.home].find(c => String(c.team.id) === String(id));
+      view.sit = {};
+      const el = document.createElement('div'); el.innerHTML = nflField(x);
+      const b = el.querySelector('svg rect.drive-band');
+      return b && [Number(b.getAttribute('x')), Number(b.getAttribute('width'))];
+    };
+    // Browns (home, attacking left) from their 25 to a field goal from the BAL 10; ESPN's drive end yard line is in other units
+    const fg = { id: 'f', team: CLE, isScore: true, displayResult: 'Field Goal', end: { yardLine: 90 },
+      plays: [play('1', '5', 75, '5', 40), play('2', '5', 10, '5', 0, { scoring: 'field-goal', type: 'Field Goal Good' })] };
+    // Ravens (away, attacking right) from their 25; picked off on a snap from the BAL 40 and returned for a Browns touchdown
+    const pick = { id: 'p', team: BAL, isScore: true, displayResult: 'Interception Touchdown', end: { yardLine: 0 },
+      plays: [play('3', '33', 75, '33', 60), play('4', '33', 60, '5', 0, { scoring: 'touchdown', type: 'Interception Return Touchdown' })] };
+    return { fg: band(fg), pick: band(pick) };
+  });
+  expect(r.fg).toEqual([120, 390]); // the BAL 10 (x=120) to the CLE 25 (x=510)
+  expect(r.pick).toEqual([210, 90]); // the BAL 25 (x=210) to the BAL 40 (x=300), not on to the wrong goal line
 });
 
 test('football field shows the receiving spot after a kickoff without live situation data', async ({ page }) => {
