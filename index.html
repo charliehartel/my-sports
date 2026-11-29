@@ -1853,6 +1853,12 @@ function fbDriveResult(g, dr){
     const tag = fbPlayLabel(g, plays[i]);
     if (tag) return tag;
   }
+  // Turnover on downs: where the ball went over, and the down it failed on: "Downs at SMU 49 · 4th & 1"
+  if (/downs/i.test(dr.displayResult || dr.result || '') && dr.end?.text) {
+    const last = [...plays].reverse().find(p => p.start?.downDistanceText && !/timeout|end of|penalty/i.test(p.type?.text || ''));
+    const down = (last?.start.downDistanceText || '').replace(/\s+at\s+.*$/i, '');
+    return `Downs at ${dr.end.text}${/^4th/i.test(down) ? ' · ' + down : ''}`;
+  }
   return '';
 }
 const FB_SCORE_WORD = { touchdown:'Touchdown', 'field-goal':'Field goal', safety:'Safety' };
