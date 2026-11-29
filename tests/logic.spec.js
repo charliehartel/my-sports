@@ -104,6 +104,40 @@ test('NHL penalties: power play, matching penalties and a power-play goal', asyn
   expect(r.d).toBe('SJ');
 });
 
+test('NHL gamecast: last play marks the stat it changed; penalty box lists only who is in it', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const st = (sog, fo) => [{ name: 'shotsTotal', displayValue: String(sog) }, { name: 'faceoffsWon', displayValue: String(fo) }];
+    const away = { homeAway: 'away', team: { id: '18', abbreviation: 'SJ', displayName: 'San Jose Sharks', logo: 'https://a.espncdn.com/sj.png' } };
+    const home = { homeAway: 'home', team: { id: '17', abbreviation: 'COL', displayName: 'Colorado Avalanche', logo: 'https://a.espncdn.com/col.png' } };
+    const pen = { id: 1, team: { id: '17' }, period: { number: 1 }, clock: { displayValue: '5:00' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' }, participants: [{ athlete: { displayName: 'Sam Malinski' } }], text: 'Sam Malinski Interference' };
+    const g = plays => ({ league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)),
+      comp: { status: { period: 1, displayClock: '14:00' } },
+      s: { plays, header: { season: { type: 2 } }, boxscore: { teams: [{ team: away.team, statistics: st(3, 4) }, { team: home.team, statistics: st(1, 5) }] } } });
+    view.s = { header: { season: { type: 2 } } };
+    const html = (fn, x) => { const el = document.createElement('div'); el.innerHTML = fn(x); return el; };
+    const faceoff = html(nhlLive, g([{ type: { text: 'Face Off' }, team: { id: '18' }, period: { number: 1 }, clock: { displayValue: '6:06' }, text: 'Macklin Celebrini faceoff won against Brock Nelson' }]));
+    const shot = html(nhlLive, g([{ type: { text: 'Shot' }, team: { id: '17' }, period: { number: 1 }, clock: { displayValue: '5:26' }, text: 'Nazem Kadri Wrist Shot saved by Alex Nedeljkovic' }]));
+    const box = html(nhlPenaltyBox, g([pen]));
+    view.s = null;
+    return {
+      foLine: faceoff.querySelector('.small').textContent, foHit: faceoff.querySelector('.stathit')?.closest('b').textContent,
+      layout: !!faceoff.querySelector('.lpline .logo + div'),
+      shotLine: shot.querySelector('.small').textContent, shotHit: shot.querySelector('.stathit')?.closest('b').textContent,
+      boxHead: box.querySelector('h3').textContent, boxRows: [...box.querySelectorAll('.penbox li .nm')].map(x => x.textContent),
+      teamHeads: box.querySelectorAll('.teamhead').length, special: box.querySelector('.meta')?.textContent || '',
+    };
+  });
+  expect(r.foLine).toBe('SOG SJ 3 · COL 1|FO won SJ 4 · COL 5');
+  expect(r.foHit).toBe('SJ 4');
+  expect(r.layout).toBe(true);
+  expect(r.shotLine).toBe('SOG SJ 3 · COL 1');
+  expect(r.shotHit).toBe('COL 1');
+  expect(r.boxHead).toContain('SJ PP · 5-on-4');
+  expect(r.boxRows).toEqual(['Sam Malinski']);
+  expect(r.teamHeads).toBe(0);
+  expect(r.special).toContain('Tonight 0/0');
+});
+
 test('NHL empty net: a team on the ice without a goalie', async ({ page }) => {
   const r = await page.evaluate(() => {
     const g = { league: 'nhl', state: 'in', away: { team: { id: '18', abbreviation: 'SJ' } }, home: { team: { id: '37', abbreviation: 'VGK' } }, s: {
@@ -698,38 +732,59 @@ test('football drive headers carry the scoring play or takeaway detail', async (
   expect(r).toEqual(['Touchdown · 13-yd pass', 'Interception at STAN 47 · no return', 'Touchdown · 12-yd pass', 'Touchdown · 12-yd pass', 'Downs at SMU 49 · 4th & 1', '']);
 });
 
-test('NHL gamecast: last play marks the stat it changed; penalty box lists only who is in it', async ({ page }) => {
+test('timeouts left: basketball and hockey from the plays, football from the live situation', async ({ page }) => {
   const r = await page.evaluate(() => {
-    const st = (sog, fo) => [{ name: 'shotsTotal', displayValue: String(sog) }, { name: 'faceoffsWon', displayValue: String(fo) }];
-    const away = { homeAway: 'away', team: { id: '18', abbreviation: 'SJ', displayName: 'San Jose Sharks', logo: 'https://a.espncdn.com/sj.png' } };
-    const home = { homeAway: 'home', team: { id: '17', abbreviation: 'COL', displayName: 'Colorado Avalanche', logo: 'https://a.espncdn.com/col.png' } };
-    const pen = { id: 1, team: { id: '17' }, period: { number: 1 }, clock: { displayValue: '5:00' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' }, participants: [{ athlete: { displayName: 'Sam Malinski' } }], text: 'Sam Malinski Interference' };
-    const g = plays => ({ league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)),
-      comp: { status: { period: 1, displayClock: '14:00' } },
-      s: { plays, header: { season: { type: 2 } }, boxscore: { teams: [{ team: away.team, statistics: st(3, 4) }, { team: home.team, statistics: st(1, 5) }] } } });
-    view.s = { header: { season: { type: 2 } } };
-    const html = (fn, x) => { const el = document.createElement('div'); el.innerHTML = fn(x); return el; };
-    const faceoff = html(nhlLive, g([{ type: { text: 'Face Off' }, team: { id: '18' }, period: { number: 1 }, clock: { displayValue: '6:06' }, text: 'Macklin Celebrini faceoff won against Brock Nelson' }]));
-    const shot = html(nhlLive, g([{ type: { text: 'Shot' }, team: { id: '17' }, period: { number: 1 }, clock: { displayValue: '5:26' }, text: 'Nazem Kadri Wrist Shot saved by Alex Nedeljkovic' }]));
-    const box = html(nhlPenaltyBox, g([pen]));
-    view.s = null;
-    return {
-      foLine: faceoff.querySelector('.small').textContent, foHit: faceoff.querySelector('.stathit')?.closest('b').textContent,
-      layout: !!faceoff.querySelector('.lpline .logo + div'),
-      shotLine: shot.querySelector('.small').textContent, shotHit: shot.querySelector('.stathit')?.closest('b').textContent,
-      boxHead: box.querySelector('h3').textContent, boxRows: [...box.querySelectorAll('.penbox li .nm')].map(x => x.textContent),
-      teamHeads: box.querySelectorAll('.teamhead').length, special: box.querySelector('.meta')?.textContent || '',
+    const to = (team, period) => ({ type: { text: 'Full Timeout' }, team: { id: team }, period: { number: period } });
+    const home = { homeAway: 'home', team: { id: 'H' } }, away = { homeAway: 'away', team: { id: 'A' } };
+    const g = (league, period, plays) => ({ league, state: 'in', comp: { status: { period } }, s: { plays } });
+    const nbaPlays = [to('H', 1), to('H', 2), to('H', 4), to('H', 4), to('H', 4), to('A', 1)];
+    view.sit = { homeTimeouts: 1, awayTimeouts: 3 };
+    const out = {
+      nbaQ3: timeoutsLeft(g('nba', 3, nbaPlays.slice(0, 2)), home),
+      nbaQ4: timeoutsLeft(g('nba', 4, nbaPlays), home),
+      nbaAway: timeoutsLeft(g('nba', 4, nbaPlays), away),
+      nbaOT: timeoutsLeft(g('nba', 5, [...nbaPlays, to('H', 5)]), home),
+      wnba: timeoutsLeft(g('wnba', 2, [to('H', 1)]), home),
+      nhlUsed: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Home' }]), home),
+      nhlLeft: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Home' }]), away),
+      nhlVisitor: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Visitor' }]), away),
+      nfl: timeoutsLeft(g('nfl', 2, []), home),
+      mlb: timeoutsLeft(g('mlb', 5, []), home),
+      final: timeoutsLeft({ league: 'nba', state: 'post', comp: { status: {} }, s: { plays: [] } }, home),
+      dots: tolDots({ left: 2, max: 3 }),
     };
+    view.sit = null;
+    return out;
   });
-  expect(r.foLine).toBe('SOG SJ 3 · COL 1|FO won SJ 4 · COL 5');
-  expect(r.foHit).toBe('SJ 4');
-  expect(r.layout).toBe(true);
-  expect(r.shotLine).toBe('SOG SJ 3 · COL 1');
-  expect(r.shotHit).toBe('COL 1');
-  expect(r.boxHead).toContain('SJ PP · 5-on-4');
-  expect(r.boxRows).toEqual(['Sam Malinski']);
-  expect(r.teamHeads).toBe(0);
-  expect(r.special).toContain('Tonight 0/0');
+  expect(r.nbaQ3).toEqual({ left: 5, max: 7 });
+  expect(r.nbaQ4).toEqual({ left: 1, max: 7 }); // 5 used in all, 3 of them in the 4th: at most 4 in the 4th
+  expect(r.nbaAway).toEqual({ left: 4, max: 7 }); // 6 left in all, but only 4 can be used in the 4th
+  expect(r.nbaOT).toEqual({ left: 1, max: 2 });
+  expect(r.wnba).toEqual({ left: 4, max: 5 });
+  expect(r.nhlUsed).toEqual({ left: 0, max: 1 });
+  expect(r.nhlLeft).toEqual({ left: 1, max: 1 });
+  expect(r.nhlVisitor).toEqual({ left: 0, max: 1 });
+  expect(r.nfl).toEqual({ left: 1, max: 3 });
+  expect(r.mlb).toBeNull();
+  expect(r.final).toBeNull();
+  expect(r.dots).toContain('Timeouts left: 2 of 3');
+  expect((r.dots.match(/<i class="on">/g) || []).length).toBe(2);
+});
+
+test('hockey shots table shows every regulation period like the line score', async ({ page }) => {
+  const cells = await page.evaluate(() => {
+    const shot = (team, period) => ({ type: { text: 'Shot' }, team: { id: team }, period: { number: period } });
+    const side = (id, abbr) => ({ team: { id, abbreviation: abbr }, linescores: [{ value: 0 }] });
+    view.s = { header: { season: { type: 2 } } };
+    const g = { league: 'nhl', state: 'in', comp: { status: { period: 1 } }, away: side('A', 'SJ'), home: side('H', 'COL'),
+      s: { plays: [shot('A', 1), shot('H', 1), shot('H', 1)] } };
+    const el = document.createElement('div');
+    el.innerHTML = nhlShotTable(g);
+    view.s = null;
+    return { head: [...el.querySelectorAll('th')].map(t => t.textContent), away: [...el.querySelectorAll('tbody tr')[0].querySelectorAll('td')].map(t => t.textContent) };
+  });
+  expect(cells.head).toEqual(['Shots', '1', '2', '3', 'T']);
+  expect(cells.away).toEqual(['SJ', '1', '', '', '1']);
 });
 
 test('game page: Pregame tab during and after games', async ({ page }) => {
