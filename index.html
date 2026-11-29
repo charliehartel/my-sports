@@ -2237,8 +2237,18 @@ function fbDriveResult(g, dr){
     const tag = fbPlayLabel(g, plays[i]);
     if (tag) return tag;
   }
+  const result = dr.displayResult || dr.result || '';
+  if (/^punt$/i.test(result)) {
+    // The punt's start is the line of scrimmage. The drive end also gives that spot when the play is missing it.
+    const punt = [...plays].reverse().find(p => {
+      const type = p.type?.text || '';
+      return /\bpunt\b/i.test(type) && !/\bno play\b/i.test(`${type} ${p.text || ''}`);
+    });
+    const spot = punt?.start?.possessionText || punt?.start?.downDistanceText?.match(/\s+at\s+(.+)$/i)?.[1] || dr.end?.text;
+    if (spot) return `Punt from ${spot}`;
+  }
   // Turnover on downs: where the ball went over, and the down it failed on: "Downs at SMU 49 · 4th & 1"
-  if (/downs/i.test(dr.displayResult || dr.result || '') && dr.end?.text) {
+  if (/downs/i.test(result) && dr.end?.text) {
     const last = [...plays].reverse().find(p => p.start?.downDistanceText && !/timeout|end of|penalty/i.test(p.type?.text || ''));
     const down = (last?.start.downDistanceText || '').replace(/\s+at\s+.*$/i, '');
     return `Downs at ${dr.end.text}${/^4th/i.test(down) ? ' · ' + down : ''}`;
