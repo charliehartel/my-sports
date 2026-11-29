@@ -340,6 +340,13 @@ details.acc .tablewrap{max-width:620px}
 .outlbl{font-weight:700}
 .outnote div+div{margin-top:2px}
 .lgf{color:var(--good);font-weight:700}
+.lnrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:baseline}
+.lnrow .lnames span{white-space:nowrap}
+.lnrow .lrk{white-space:nowrap;text-align:right}
+@media (max-width:480px){ /* phones: the stats drop under the names instead of squeezing them */
+  .lnrow{grid-template-columns:auto minmax(0,1fr)}
+  .lnrow .lrk{grid-column:2;text-align:left}
+}
 .lga{color:var(--live);font-weight:700}
 .lrk{font-size:12px;color:var(--muted);white-space:nowrap}
 </style>
@@ -3186,32 +3193,42 @@ function nhlLines(tid){
   // special-teams units can share a player or two between the first and second unit
   return { fwd:pick(F, 4), def:pick(D, 3), pp:pick(PP, 2, 2), pk:pick(PK, 2, 2), n };
 }
-/* Goals scored and allowed while all of these players were on the ice, at the unit's own strength:
-   lines and pairs at even strength, power-play units with more skaters, penalty-kill units with fewer. */
-function nhlUnitGoals(tid, ids, kind = 'ev'){
-  let gf = 0, ga = 0;
+/* Goals for and against by unit. Each goal goes to the one unit of each kind (forward line, defense pair,
+   power-play unit, penalty-kill unit) with most of its players on the ice: a strict majority, and no tie, so a goal
+   scored mid-change still lands on the line that was mostly out there. Lines and pairs only take even-strength goals,
+   power-play units goals while their team had more skaters, penalty-kill units while it had fewer. */
+function nhlGoalCredit(tid, l){
+  const credit = new Map(), units = [[l.fwd, 'ev'], [l.def, 'ev'], [l.pp, 'pp'], [l.pk, 'pk']];
   for (const gl of Object.values(view.nx?.lines.goals || {})) {
     const on = gl.on[tid] || [], opp = Object.keys(gl.on).find(k => k !== tid);
-    if (!ids.every(i => on.includes(i))) continue;
     const diff = nhlSkaterCount(tid, on) - nhlSkaterCount(opp, gl.on[opp]);
-    if (kind === 'ev' ? diff !== 0 : kind === 'pp' ? diff <= 0 : diff >= 0) continue;
-    gl.team === tid ? gf++ : ga++;
+    const kind = diff === 0 ? 'ev' : diff > 0 ? 'pp' : 'pk';
+    for (const [list, k] of units) {
+      if (k !== kind || !list.length) continue;
+      const scored = list.map(u => [u, u.ids.filter(i => on.includes(i)).length]).sort((a, b) => b[1] - a[1]);
+      const [best, n] = scored[0];
+      if (n * 2 <= best.ids.length || scored[1]?.[1] === n) continue;
+      const c = credit.get(best) || { gf:0, ga:0 };
+      gl.team === tid ? c.gf++ : c.ga++;
+      credit.set(best, c);
+    }
   }
-  return { gf, ga };
+  return credit;
 }
 const nhlShort = (tid, id) => nhlPlayer(tid, id)?.p?.short || (view.nx?.roster[tid] || []).find(e => String(e.playerId) === String(id))?.displayName || '?';
 function nhlLinesBox(g){
   const sides = nhlSides(g).sort((a, b) => isMine(g.league, b.id) - isMine(g.league, a.id));
   const ls = sides.map(t => nhlLines(t.id));
   if (!ls.some(l => l && (l.fwd.length || l.def.length))) return view.nx?.linesBusy ? `<div class="note">Working out lines…</div>` : '';
-  const goals = (t, x, lab) => { const r = nhlUnitGoals(t.id, x.ids, /^PP/.test(lab) ? 'pp' : /^PK/.test(lab) ? 'pk' : 'ev');
+  const credits = new Map(sides.map((t, i) => [t.id, ls[i] ? nhlGoalCredit(t.id, ls[i]) : new Map()]));
+  const goals = (t, x) => { const r = credits.get(t.id).get(x) || { gf:0, ga:0 };
     return [r.gf ? `<span class="lgf">${r.gf} GF</span>` : '', r.ga ? `<span class="lga">${r.ga} GA</span>` : ''].filter(Boolean).join(' '); };
   const body = (t, l) => !l || !(l.fwd.length || l.def.length) ? `<div class="empty">Not enough faceoffs yet.</div>` : `<ul class="pvl">${[
     ...l.fwd.map((x, i) => [`L${i + 1}`, x]), ...l.def.map((x, i) => [`D${i + 1}`, x]),
     ...l.pp.map((x, i) => [`PP${i + 1}`, x]), ...l.pk.map((x, i) => [`PK${i + 1}`, x])].map(([lab, x]) =>
-    `<li><div class="top"><span class="tagx">${lab}</span><span>${esc(x.ids.map(i => nhlShort(t.id, i)).join(' – '))}</span><span class="lrk" style="margin-left:auto">${goals(t, x, lab)}${goals(t, x, lab) ? ' · ' : ''}${x.c} FO</span></div></li>`).join('')}</ul>`;
+    `<li class="lnrow"><span class="tagx">${lab}</span><span class="lnames">${x.ids.map(i => `<span>${esc(nhlShort(t.id, i))}</span>`).join(' – ')}</span><span class="lrk">${goals(t, x)}${goals(t, x) ? ' · ' : ''}${x.c} FO</span></li>`).join('')}</ul>`;
   const total = Math.max(...ls.map(l => l?.n || 0));
-  return `<div class="box"><h3>Lines tonight <span class="sub">from who was on the ice at faceoffs (${total} at five-on-five) · GF/GA: goals with that unit on the ice</span></h3>
+  return `<div class="box"><h3>Lines tonight <span class="sub">from who was on the ice at faceoffs (${total} at five-on-five) · GF/GA: goals with most of that unit on the ice</span></h3>
     <div class="two">${sides.map((t, i) => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.name)}</div>${body(t, ls[i])}</div>`).join('')}</div>
     <div class="note">Worked out from faceoff lineups, so lines that rarely take a faceoff together may be missing or mixed.</div></div>`;
 }
