@@ -2865,17 +2865,21 @@ function nhlElapsed(p){
 }
 const nhlRegPlays = g => (g.s.plays || []).filter(p => !isShootout(p));
 /* ---------- Expected goals and high-danger chances ----------
-   A simple public-style model on ESPN's shot coordinates (feet from center ice; goal lines at x = ±89). Each unblocked
-   attempt (shot on goal, goal or miss) gets the chance it goes in, from its distance and angle to the net, nudged for
-   rebounds, tips and deflections, and wraparounds. Blocked shots (ESPN logs them where they were blocked), empty-net
-   attempts and the shootout are left out. It is close to, not the same as, MoneyPuck or Natural Stat Trick.
-   High-danger chances: unblocked attempts from the inner slot (within 25 feet and 45° of the net) and all rebounds. */
-const NHL_XG = { base:-0.85, perFoot:-0.055, perDegree:-0.012, rebound:1.0, tip:0.3, wrap:-0.4 };
+   Each unblocked attempt (shot on goal, goal or miss) gets the chance it goes in, from ESPN's shot coordinates (feet
+   from center ice; goal lines at x = ±89) and the shot type in the play text. A logistic model fitted on 12,504
+   unblocked attempts (869 goals) from ESPN's NHL play-by-play, Nov 8–28, 2026; on held-out shots it predicted 215 goals
+   for 217 actual (AUC 0.75, about what public models get). In ESPN's data a quick follow-up shot doesn't score more often
+   than a fresh one from the same spot, so there's no rebound bonus. Blocked shots (ESPN places them where they were
+   blocked), empty-net attempts and the shootout are left out.
+   High-danger chances: unblocked attempts from the inner slot, within 25 feet and 45° of the net (13% of them scored in
+   that sample, against 5% from everywhere else; about 11 a team per game). */
+const NHL_XG = { base:-0.326, perFoot:-0.056, perDegree:-0.018, tip:-1.208, wrap:-0.947, backhand:-0.807, slap:0.455 };
 function nhlXgOf(dist, angle, kind = {}){
-  const z = NHL_XG.base + NHL_XG.perFoot * dist + NHL_XG.perDegree * angle + (kind.rebound ? NHL_XG.rebound : 0)
-    + (kind.tip ? NHL_XG.tip : 0) + (kind.wrap ? NHL_XG.wrap : 0);
+  const z = NHL_XG.base + NHL_XG.perFoot * dist + NHL_XG.perDegree * angle + (kind.tip ? NHL_XG.tip : 0)
+    + (kind.wrap ? NHL_XG.wrap : 0) + (kind.backhand ? NHL_XG.backhand : 0) + (kind.slap ? NHL_XG.slap : 0);
   return 1 / (1 + Math.exp(-z));
 }
+const nhlShotKind = text => ({ tip:/tip-in|deflect/i.test(text), wrap:/wrap-around|wraparound/i.test(text), backhand:/backhand/i.test(text), slap:/slap shot/i.test(text) });
 function nhlChances(g){
   const plays = nhlRegPlays(g), sides = nhlSides(g);
   const memo = g.s._chances;
@@ -2889,25 +2893,19 @@ function nhlChances(g){
   for (const p of plays) if (unblocked(p) && located(p)) { const k = `${team(p)}|${p.period?.number}`; side[k] = (side[k] || 0) + p.coordinate.x; }
   const by = Object.fromEntries(sides.map(t => [t.id, { xg:0, hd:0, att:0, shots:0 }]));
   const shot = new Map();
-  let prev = null; // the last attempt, for rebounds
   for (const p of plays) {
     const tid = shooter(p);
-    if (/stoppage|faceoff|face off|period/i.test(p.type?.text || '')) prev = null;
-    if (!tid) continue;
-    const rebound = !!prev && prev.tid === tid && prev.per === p.period?.number && nhlElapsed(p) - prev.t <= 3 / 60;
-    prev = { tid, per:p.period?.number, t:nhlElapsed(p) };
-    if (!by[tid]) continue;
+    if (!tid || !by[tid]) continue;
     by[tid].att++;
-    if (!unblocked(p) || !located(p) || /empty net/i.test(p.text || '')) continue;
+    if (!unblocked(p) || !located(p) || /empty net/i.test(`${p.strength?.text || ''} ${p.text || ''}`)) continue;
     const dir = (side[`${tid}|${p.period?.number}`] ?? p.coordinate.x) < 0 ? -1 : 1;
     const x = p.coordinate.x * dir, y = p.coordinate.y * dir;
     const dist = Math.hypot(89 - x, y), angle = Math.atan2(Math.abs(y), Math.max(89 - x, 0.1)) * 180 / Math.PI;
-    const t = String(p.text || '');
-    const xg = nhlXgOf(dist, angle, { rebound, tip:/tip-in|deflect/i.test(t), wrap:/wrap-around|wraparound/i.test(t) });
-    const hd = rebound || (dist <= 25 && angle <= 45);
+    const xg = nhlXgOf(dist, angle, nhlShotKind(String(p.text || '')));
+    const hd = dist <= 25 && angle <= 45;
     by[tid].xg += xg; by[tid].shots++;
     if (hd) by[tid].hd++;
-    shot.set(p, { xg, hd, rebound, dist });
+    shot.set(p, { xg, hd, dist, angle });
   }
   return (g.s._chances = { n:plays.length, by, shot });
 }
@@ -2923,7 +2921,7 @@ function nhlChancesBox(g){
     <div class="xgbar" role="img" aria-label="${esc(A.abbr)} ${Math.round(share * 100)}% of expected goals"><span style="width:${(share * 100).toFixed(1)}%;background:${A.col}"></span><span style="background:${H.col}"></span></div>
     <div class="tablewrap"><table class="stand xgt"><thead><tr><th></th><th class="num">G</th><th class="num">xG</th><th class="num" title="High-danger chances">HD</th><th class="num" title="Shot attempts, blocked included">Att</th></tr></thead>
     <tbody>${row(A, a)}${row(H, h)}</tbody></table></div>
-    <div class="note">xG adds up each unblocked shot's chance of scoring (distance, angle, rebounds, tips). HD: high-danger chances, from the inner slot or off a rebound. Empty-net shots aren't counted.</div></div>`;
+    <div class="note">xG adds up each unblocked shot's chance of scoring, from its distance, angle and type. HD: high-danger chances, from the inner slot. Empty-net shots aren't counted.</div></div>`;
 }
 // Shots on goal by period, counted from the play-by-play (saved shots plus goals).
 function nhlShotTable(g){
