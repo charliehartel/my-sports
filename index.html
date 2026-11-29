@@ -2018,8 +2018,12 @@ function nflField(g){
   const snap = plays.find(p => p.possTeam === driveTeam && isSnap(p));
   const showDrive = !!snap && (scoreTeam ? true : possId === driveTeam);
   const start = showDrive ? fbAbs(g, driveTeam, snap.start.yardsToEndzone) : null;
-  const tdEnd = scorePlay?.scoringType?.name === 'touchdown' ? (driveTeam === String(g.away?.team?.id) ? 100 : 0) : null;
-  const end = !showDrive ? null : tdEnd ?? (scoreTeam ? fbAbs(g, driveTeam, dr.end?.yardLine) : now);
+  // A drive that scored ends at the goal line for its own touchdown; otherwise (a field goal, or a turnover the defense
+  // returned for a score) at the spot of its last snap. ESPN's drive-level end yard line uses another coordinate system.
+  const lastSnap = [...plays].reverse().find(p => p.possTeam === driveTeam && isSnap(p));
+  const ownTd = scorePlay?.scoringType?.name === 'touchdown' && String(scoreTeam) === driveTeam;
+  const end = !showDrive ? null : ownTd ? (driveTeam === String(g.away?.team?.id) ? 100 : 0)
+    : scoreTeam ? fbAbs(g, driveTeam, lastSnap?.start?.yardsToEndzone) : now;
   const W = 120, U = 6, X = y => (10 + y) * U;
   let marks = '';
   if (start != null && end != null && driveTeam) {
@@ -4091,7 +4095,8 @@ function renderStandings(){
     const mine = divs.find(has);
     // my division first, then the rest of my conference, then the other conference
     const order = [mine, ...(myConf.children || []).filter(x => x !== mine), ...confs.filter(c => c !== myConf).flatMap(c => c.children || [])].filter(Boolean);
-    for (const dv of order) { const rows = standRows(dv.standings?.entries || []); out += standTable(dv.name, keepOrder ? rows : rows.sort(rankOrder(tview.league))); }
+    // In a league without divisions (MLS), each of these tables is a whole conference, so it gets the playoff cutoff lines
+    for (const dv of order) { const rows = standRows(dv.standings?.entries || []); out += standTable(dv.name, keepOrder ? rows : rows.sort(rankOrder(tview.league)), { lines:noDivs && !keepOrder }); }
   }
   const marks = new Set(confs.flatMap(c => (c.children || []).flatMap(dv => dv.standings?.entries || []))
     .map(e => (e.stats || []).find(x => x.name === 'clincher')?.displayValue).filter(Boolean));
