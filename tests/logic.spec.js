@@ -406,7 +406,7 @@ test('break clock: halftime, intermissions, quarter and inning breaks, and timeo
     view.breakSeen = {};
     const g = (league, name, period, plays, extra = {}) => {
       const s = { header: { season: { type: extra.playoffs ? 3 : 2 } }, ...(extra.drives ? { drives: { previous: [{ plays }] } } : { plays }) };
-      return { league, state: 'in', s, st: { name, shortDetail: extra.detail || '' }, comp: { status: { period } } };
+      return { league, state: 'in', s, st: { name, shortDetail: extra.detail || '' }, comp: { status: { period } }, home: { score: '2' }, away: { score: '2' } };
     };
     const show = league => { const b = breakInfo(league); return b && `${b.kind} ${breakText(b, now)}`; };
     return {

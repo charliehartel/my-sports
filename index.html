@@ -920,6 +920,21 @@ function nhlLikelyTvTimeout(g, plays, last){
   if (earlier.length) return false;
   return !uneven(last);
 }
+function endOfPeriod(g){
+  const { st } = g, detail = st.shortDetail || st.detail || '';
+  // ESPN sometimes leaves the status in progress and describes the break in the status text.
+  return st.name === 'STATUS_END_PERIOD' || (st.name === 'STATUS_IN_PROGRESS' &&
+    (/^end of \d/i.test(detail) || g.league === 'nhl' && /^end (?:of )?(?:regulation|ot|overtime|shootout)\b/i.test(detail)));
+}
+function nhlIntermissionLabel(g){
+  if (!endOfPeriod(g)) return '';
+  const period = periodNumber(g.comp.status?.period);
+  if (period == null) return '';
+  if (period <= 2) return ordinal(period) + ' Intermission';
+  if (period === 3) return 'End of Regulation';
+  if (period === 4) return 'End of OT';
+  return g.s.header?.season?.type === 3 ? 'End of ' + (period - 3) + 'OT' : 'End of Shootout';
+}
 function breakInfo(g){
   if (g.state !== 'in') return null;
   const st = g.st, L = BREAK_SECS[g.league] || (SPORT[g.league] === 'soccer' ? BREAK_SECS.soccer : null);
@@ -929,10 +944,12 @@ function breakInfo(g){
   let last = plays[plays.length - 1];
   let kind = null, secs = 0;
   if (st.name === 'STATUS_HALFTIME' && L.half) [kind, secs] = ['Halftime', L.half];
-  // College football reports the end of a quarter as in progress, with "End of 1st" as its status
-  else if (st.name === 'STATUS_END_PERIOD' || (st.name === 'STATUS_IN_PROGRESS' && /^end of (1st|2nd|3rd|4th|\d)/i.test(st.shortDetail || ''))) {
+  else if (endOfPeriod(g)) {
     if (g.league === 'nhl') {
       const ot = period >= 3, playoffs = g.s.header?.season?.type === 3;
+      const away = num(scoreOf(g.away?.score)), home = num(scoreOf(g.home?.score));
+      // A tied game can continue after regulation or overtime. The shootout ends a regular-season game.
+      if (ot && (away == null || away !== home || !playoffs && period >= 5)) return null;
       [kind, secs] = ['Intermission', !ot ? L.period : playoffs ? L.playoffOt : L.ot];
     } else if (L.period) [kind, secs] = ['Break', fam(g.league) === 'nba' && period === 2 ? L.half : L.period];
   } else if (g.league === 'mlb' && /^(mid|middle|end)\b/i.test(st.shortDetail || '')) [kind, secs] = ['Between innings', L.inning];
@@ -1161,9 +1178,10 @@ function hero(g){
       ${state !== 'pre' ? `<div class="ts num">${esc(scoreOf(c.score) ?? 0)}</div>` : ''}</div>`;
   };
   const date = new Date(comp.date);
+  const intermission = g.league === 'nhl' && state === 'in' ? nhlIntermissionLabel(g) : '';
   const mid = state === 'pre'
     ? `<div class="st">${esc(fmtTime(date))}</div><div>${esc(fmtDay(date))}</div>`
-    : state === 'in' ? `${liveStatus(st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
+    : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
   const venue = view.s.gameInfo?.venue?.fullName;
   const bc = bcOf(comp);
   return `<div class="score-hero"><div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>
@@ -1213,8 +1231,10 @@ function wireGame(){
   const game = view;
   $('#app').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
     game.fresh.clear(); game.tab = b.dataset.tab; renderGame();
-    // The Pregame tab during or after a basketball or football game loads its player data on first open
-    if (game.tab === 'preview' && game.s && (fam(game.league) === 'nba' || fam(game.league) === 'nfl')) pxLoad(gameCtx()).catch(e => console.warn(e.message));
+    // Load preview details when the Pregame tab first opens.
+    if (game.tab !== 'preview' || !game.s) return;
+    if (game.league === 'nhl') loadNhlLeaderRanks(gameCtx()).catch(e => console.warn(e.message));
+    else if (fam(game.league) === 'nba' || fam(game.league) === 'nfl') pxLoad(gameCtx()).catch(e => console.warn(e.message));
   });
   $('#app').querySelectorAll('details[data-id]').forEach(d => d.addEventListener('toggle', () => {
     const id = d.dataset.id;
@@ -2253,6 +2273,7 @@ async function loadNhlExtra(g, state){
     redraw();
   }
   if (!x.playersDone) return;
+  if (game.tab === 'preview') loadNhlLeaderRanks(g).catch(e => console.warn(e.message));
   // Career totals for upcoming milestones: everyone who has played this season
   if (state !== 'post' && !x.careerStarted) {
     x.careerStarted = true;
@@ -2266,22 +2287,11 @@ async function loadNhlExtra(g, state){
   }
   if (x.started) return;
   x.started = true;
-  const leaderIds = state === 'pre' ? [...new Set((g.s.leaders || []).flatMap(t => (t.leaders || []).map(c => c.leaders?.[0]?.athlete?.id)).filter(Boolean))] : [];
   const goalieIds = sides.flatMap(t => nhlStreakGoalies(g, t).map(a => a.id));
   const scorers = sides.flatMap(t => nhlSkaters(t.id).slice(0, 8).map(p => p.id));
-  await Promise.all([
-    ...leaderIds.map(async aid => {
-      try {
-        const d = await getJSON(`${NHL_CORE}/seasons/${season}/types/${stype}/athletes/${aid}/statistics`);
-        const r = {};
-        for (const c of d.splits?.categories || []) for (const st of c.stats || []) if (st.rankDisplayValue && !(st.name in r)) r[st.name] = st.rankDisplayValue;
-        x.ranks[aid] = r;
-      } catch {}
-    }),
-    ...[...new Set([...scorers, ...goalieIds])].map(async aid => {
-      try { x.logs[aid] = nhlGameLog(await getJSON(`${NHL_WEB}/athletes/${aid}/gamelog`), new Date(g.comp.date)); } catch {}
-    }),
-  ]);
+  await Promise.all([...new Set([...scorers, ...goalieIds])].map(async aid => {
+    try { x.logs[aid] = nhlGameLog(await getJSON(`${NHL_WEB}/athletes/${aid}/gamelog`), new Date(g.comp.date)); } catch {}
+  }));
   x.done = true;
   redraw();
 }
@@ -2383,21 +2393,45 @@ function nhlOutTonight(g){
   };
   return `<div class="box"><h3>Out tonight <span class="sub">injuries and scratches, with season stats</span></h3>${twoCols(g, body)}</div>`;
 }
+// The game summary switches to game leaders at puck drop. Team season stats work in all game states.
+function nhlTeamLeaders(tid){
+  const skaters = nhlSkaters(tid);
+  return [['goals', 'Goals'], ['assists', 'Assists'], ['points', 'Points']].flatMap(([key, label]) => {
+    const value = p => Number(p?.vals[key]?.value ?? -Infinity);
+    const player = skaters.reduce((best, p) => value(p) > value(best) ? p : best, null);
+    return player ? [{ key, label, player }] : [];
+  });
+}
+async function loadNhlLeaderRanks(g){
+  const game = view, x = game.nx, season = g.s.header?.season?.year;
+  if (!x?.playersDone || x.rankRequest || !season) return;
+  const stype = g.s.header?.season?.type || 2;
+  const ids = new Set(nhlSides(g).flatMap(t => nhlTeamLeaders(t.id).map(({ player }) => player.id)));
+  const missing = [...ids].filter(id => id && !Object.hasOwn(x.ranks, id));
+  if (!missing.length) return;
+  x.rankRequest = runPool(missing, 4, async aid => {
+    const d = await getJSON(`${NHL_CORE}/seasons/${season}/types/${stype}/athletes/${aid}/statistics`);
+    const ranks = {};
+    for (const c of d.splits?.categories || []) for (const st of c.stats || []) if (st.rankDisplayValue && !(st.name in ranks)) ranks[st.name] = st.rankDisplayValue;
+    x.ranks[aid] = ranks;
+  }).finally(() => { x.rankRequest = null; });
+  await x.rankRequest;
+  if (isCurrentGame(game) && game.tab === 'preview') renderGame();
+}
 function nhlLeaders(g){
-  const L = g.s.leaders || [];
-  if (!L.length) return '';
   const x = view.nx;
   const body = t => {
-    const tl = L.find(z => String(z.team?.id) === t.id);
+    const leaders = nhlTeamLeaders(t.id);
+    if (!leaders.length) return `<div class="empty">${x?.playersDone ? 'Season stats unavailable.' : 'Loading season stats…'}</div>`;
     const out = nhlOutIds(t.id);
-    return `<ul class="pvl">${(tl?.leaders || []).map(c => {
-      const top = c.leaders?.[0]; if (!top) return '';
-      const aid = String(top.athlete?.id), rk = x?.ranks[aid]?.[c.name];
-      return `<li><div class="top"><span class="small">${esc(c.displayName)}</span></div>
-        <div class="top"><span class="nm">${esc(top.athlete?.displayName)}</span>${out.has(aid) ? '<span class="tagx out">Out</span>' : ''}<span style="margin-left:auto" class="num"><b>${esc(top.displayValue)}</b></span><span class="lrk">${esc(rankText(rk) || (x?.done ? '' : '…'))}</span></div></li>`;
+    return `<ul class="pvl">${leaders.map(({ key, label, player }) => {
+      const aid = String(player.id), rank = rankText(x?.ranks[aid]?.[key]);
+      return `<li><div class="top"><span class="small">${esc(label)}</span></div>
+        <div class="top"><span class="nm">${esc(player.name)}</span>${out.has(aid) ? '<span class="tagx out">Out</span>' : ''}<span style="margin-left:auto" class="num"><b>${esc(player.vals[key].displayValue ?? player.vals[key].value)}</b></span>${rank ? `<span class="lrk">${esc(rank)}</span>` : ''}</div></li>`;
     }).join('')}</ul>`;
   };
-  return `<div class="box"><h3>Season leaders <span class="sub">with league rank</span></h3>${twoCols(g, body)}</div>`;
+  const context = g.state === 'pre' ? '' : ' <span class="sub">latest season totals</span>';
+  return `<div class="box"><h3>Season leaders${context}</h3>${twoCols(g, body)}</div>`;
 }
 function nhlStreaksFor(tid, aid, goalie, teamRank){
   const evs = view.nx?.logs[aid];
