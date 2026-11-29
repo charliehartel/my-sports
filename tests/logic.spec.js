@@ -1010,6 +1010,12 @@ test('NHL goalies against expected, even-strength share adjusted for score, and 
       play('Interference', '17', 40, 10, { type: { text: 'Interference', penaltyMinutes: '2' } }),
       play('Face Off', '18', 0, 0, { coordinate: null }),                                    // after a COL penalty: in COL's end
       play('Missed', '18', 60, 20, { strength: { abbreviation: 'power-play' }, participants: [{ type: 'shooter' }, { athlete: { id: 'g17', displayName: 'Wedge Goalie' } }] }),
+      play('Stoppage', '', 30, 30, { text: 'Off-side' }),
+      play('Face Off', '18', 0, 0, { coordinate: null }),                                    // offside: neutral zone, even past the blue line
+      play('Stoppage', '', -10, 20, { text: 'Icing' }),
+      play('Face Off', '18', 0, 0, { coordinate: null }),                                    // SJ iced it from its own half: SJ's end
+      play('Stoppage', '', -80, 3, { text: 'Goalie Stopped' }), play('Stoppage', '', 0, -39, { text: 'TV Timeout' }),
+      play('Face Off', '18', 0, 0, { coordinate: null }),                                    // the TV timeout's spot doesn't count
     ];
     const g = { league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 1 } }, s: { plays, boxscore: { players: [] } } };
     view.s = { header: { season: { type: 2 } } };
@@ -1024,7 +1030,7 @@ test('NHL goalies against expected, even-strength share adjusted for score, and 
   });
   expect(r.weights).toEqual([1, 1.087, 0.926, 1.22]); // leading by one counts a bit more, trailing a bit less; capped at three
   expect(r.gk).toEqual({ 'Wedge Goalie': { ga: 0, faced: 2 }, 'Ned Goalie': { ga: 1, faced: 2 } });
-  expect(r.zones).toEqual(['nz', '17', 'nz', '17']); // '17': the faceoff was in COL's end
+  expect(r.zones).toEqual(['nz', '17', 'nz', '17', 'nz', '18', '18']); // '17': the faceoff was in COL's end
   expect(r.evSJ).toEqual([1, 1]);                    // the power-play miss isn't even strength
   expect(r.evCOL).toEqual([2, 2]);                   // both before COL led
 });

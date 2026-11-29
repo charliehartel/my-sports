@@ -3296,33 +3296,37 @@ function nhlUnitSkaters(team, ids){
   return skaters.length >= 3 && skaters.length <= 5 ? skaters : [];
 }
 /* Where each faceoff was: ESPN doesn't record it, so it comes from why play stopped. After a goal or the start of a
-   period it's at center ice; after offside, in the neutral zone; after a penalty, in the penalized team's end; otherwise
-   where play stopped, from the last event with a location before the faceoff (inside a blue line, 25 feet from center,
-   means that end). Returns the id of the team defending that end, or 'nz'. */
+   period it's at center ice; after offside, in the neutral zone; after a penalty, in the penalized team's end; after an
+   icing, in the icing team's end; otherwise where play stopped (ESPN gives stoppages a location; past a blue line, 25 feet
+   from center, means that end). Returns the id of the team defending that end, or 'nz'. */
 function nhlFaceoffZones(g){
   const plays = nhlRegPlays(g);
   if (g.s._zones?.n === plays.length) return g.s._zones.map;
   const dirs = nhlChances(g).dir, sides = nhlSides(g), map = new Map();
-  let loc = null, center = true, offside = false, penalized = null;
+  let loc = null, center = true, offside = false, penalized = null, icing = false;
+  const defender = (x, per) => { // the team defending the end at x's side of center
+    const attacker = sides.find(s2 => (dirs[`${s2.id}|${per}`] || 0) === Math.sign(x));
+    return attacker ? sides.find(s2 => s2.id !== attacker.id)?.id || null : null;
+  };
   for (const p of plays) {
     const t = p.type?.text || '';
     if (/^face ?off$/i.test(t)) {
       let zone = 'nz';
       if (center || offside) zone = 'nz';
       else if (penalized) zone = penalized;
-      else if (loc && Math.abs(loc.x) > 25) {
-        // the team attacking toward that end is on offense; the other team defends it
-        const attacker = sides.find(s2 => (dirs[`${s2.id}|${loc.per}`] || 0) === Math.sign(loc.x));
-        zone = attacker ? sides.find(s2 => s2.id !== attacker.id)?.id || 'nz' : 'nz';
-      }
+      // icing: always back in the icing team's end, the half it shot from, even from the neutral zone
+      else if (loc && (icing ? loc.x !== 0 : Math.abs(loc.x) > 25)) zone = defender(loc.x, loc.per) || 'nz';
       map.set(String(p.id), zone);
-      loc = null; center = false; offside = false; penalized = null;
+      loc = null; center = false; offside = false; penalized = null; icing = false;
       continue;
     }
+    const why = `${t} ${p.text || ''}`;
     if (t === 'Goal' || /period start/i.test(t)) center = true;
-    if (/offside/i.test(`${t} ${p.text || ''}`)) offside = true;
+    if (/off-?side/i.test(why)) offside = true;
+    if (/icing/i.test(why)) icing = true;
     if (p.type?.penaltyMinutes != null || p.isPenalty) penalized = String(p.team?.id || '') || penalized;
-    if (p.coordinate && Math.abs(p.coordinate.x) <= 100) loc = { x:p.coordinate.x, per:p.period?.number };
+    // a TV timeout is logged with its own spot (by the benches): where play stopped is the stoppage before it
+    if (p.coordinate && Math.abs(p.coordinate.x) <= 100 && !/tv timeout/i.test(why)) loc = { x:p.coordinate.x, per:p.period?.number };
   }
   g.s._zones = { n:plays.length, map };
   return map;
