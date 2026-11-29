@@ -1299,6 +1299,45 @@ test('win probability: a play ESPN logged late doesn\'t split a period in two', 
   expect(r.dividers).toBe(2);
 });
 
+test('local bias: on by default, saved per region, and it gates every bias', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];
+    const team = (id, name) => ({ team: { id, displayName: name, shortDisplayName: name } });
+    const lead = id => ({ team: { id }, leaders: [{ displayName: 'Passing Yards', leaders: [{ athlete: { displayName: 'X' }, displayValue: '1' }] }] });
+    const order = () => { const el = document.createElement('div');
+      el.innerHTML = leaders({ league: mine.league, away: team('9991', 'Visitors'), home: team(mine.id, 'Mine'), s: { leaders: [lead('9991'), lead(mine.id)] } });
+      return [...el.querySelectorAll('.teamhead')].map(x => x.textContent.trim()); };
+    const play = { scoringPlay: true, team: { id: mine.id } };
+    const gk = () => goalKind({ league: 'nhl', away: { team: { id: '9991' } }, home: { team: { id: mine.id } } }, play);
+    const out = { start: localBias, button: document.getElementById('bias').getAttribute('aria-pressed'), on: { order: order(), mine: isMine(mine.league, mine.id) } };
+    setLocalBias(false);
+    out.off = { order: order(), mine: isMine(mine.league, mine.id), local: isLocal(mine.league, mine.id), stored: localStorage.getItem(`localBias:${VIEW_KEY}`),
+      button: document.getElementById('bias').getAttribute('aria-pressed') };
+    setLocalBias(true);
+    return out;
+  });
+  expect(r.start).toBe(true);
+  expect(r.button).toBe('true');
+  expect(r.on).toEqual({ order: ['Mine', 'Visitors'], mine: true });
+  expect(r.off).toEqual({ order: ['Visitors', 'Mine'], mine: false, local: true, stored: 'false', button: 'false' });
+});
+
+test('local bias celebrates wins: game banner, home-card badge, hot streak', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const mine = TEAMS.find(t => t.league === 'nhl') || TEAMS[0];
+    const c = (id, winner, extra = {}) => ({ winner, score: winner ? '4' : '2', team: { id, name: 'Locals', location: 'Town', color: '123456', ...extra } });
+    const g = (win, state = 'post') => ({ league: mine.league, state, home: c(mine.id, win), away: c('9991', !win, { name: 'Others' }) });
+    const card = (win, state = 'post') => localWin({ league: mine.league, state, home: { id: mine.id, winner: win }, away: { id: '9991', winner: !win } });
+    const out = { banner: winBanner(g(true)), lossBanner: winBanner(g(false)), liveBanner: winBanner(g(true, 'in')), card: card(true), lossCard: card(false), liveCard: card(true, 'in') };
+    setLocalBias(false); out.offBanner = winBanner(g(true)); out.offCard = card(true); setLocalBias(true);
+    return out;
+  });
+  expect(r.banner).toContain('Locals win!');
+  expect(r.banner).toContain('class="confetti"');
+  expect([r.lossBanner, r.liveBanner, r.offBanner]).toEqual(['', '', '']);
+  expect([r.card, r.lossCard, r.liveCard, r.offCard]).toEqual([true, false, false, false]);
+});
+
 test('top performers list my team first', async ({ page }) => {
   const r = await page.evaluate(() => {
     const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];
