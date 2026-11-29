@@ -1322,6 +1322,21 @@ test('local bias: on by default, saved per region, and it gates every bias', asy
   expect(r.off).toEqual({ order: ['Visitors', 'Mine'], mine: false, local: true, stored: 'false', button: 'false' });
 });
 
+test('local bias toggle redraws at once, without waiting on ESPN', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    let fetched = 0; const realFetch = window.fetch; window.fetch = () => { fetched++; return new Promise(() => {}); };
+    let drawn = 0; const realHome = renderHome; renderHome = () => { drawn++; };
+    location.hash = '#/';
+    const before = localBias;
+    document.getElementById('bias').click();
+    const out = { flipped: localBias !== before, drawn, fetched };
+    document.getElementById('bias').click();
+    renderHome = realHome; window.fetch = realFetch;
+    return out;
+  });
+  expect(r).toEqual({ flipped: true, drawn: 1, fetched: 0 });
+});
+
 test('local bias celebrates wins: game banner, home-card badge, hot streak', async ({ page }) => {
   const r = await page.evaluate(() => {
     const mine = TEAMS.find(t => t.league === 'nhl') || TEAMS[0];

@@ -4879,7 +4879,14 @@ function route(){
 }
 window.addEventListener('hashchange', route);
 setLocalBias(localBias);
-$('#bias').onclick = () => { setLocalBias(!localBias); $('#refresh').click(); };
+// Redraw from the data already loaded, so the change shows at once even when ESPN is slow or unreachable
+$('#bias').onclick = () => {
+  setLocalBias(!localBias);
+  const r = currentRoute();
+  if (r.name === 'game') renderGame();
+  else if (r.name === 'team') { if (tview.info) renderTeam(); }
+  else renderHome();
+};
 $('#refresh').onclick = () => {
   const r = currentRoute(); clearTimeout(timer);
   if (r.name === 'game') showGame(r.league, r.id);
