@@ -3170,7 +3170,8 @@ function pxStreaks(g){
   const who = pxBall(g) ? 'top scorers' : pxBase(g) ? 'regular hitters and starting pitchers' : 'quarterback, top rushers, receivers and pass rushers';
   return `<div class="box"><h3>Streaks <span class="sub">${pre ? `${who}, games played${latest ? `, through ${shortDate(latest)}` : ''}` : 'coming into tonight, and what this game has done to them'}</span></h3>${pxCols(g, body)}</div>`;
 }
-// Career milestones within about 5 games at this season's pace
+// Career milestones within about MILESTONE_GAMES games at this season's pace
+const MILESTONE_GAMES = 2;
 const PX_MS = {
   ball:[['points', 'points', 1000, 'avgPoints'], ['rebounds', 'rebounds', 500, 'avgRebounds'], ['assists', 'assists', 500, 'avgAssists'],
         ['threePointFieldGoalsMade', 'threes', 100, 'avgThreePointFieldGoalsMade'], ['gamesPlayed', 'games', 100, null]],
@@ -3191,7 +3192,8 @@ function pxMilestones(g){
       if (!car) continue;
       const P = view.px.players[t.id] || {};
       // season pace: basketball rows carry per-game averages; football totals are divided by games played
-      const rowsFor = k => pxBall(g) ? [p] : Object.values(P).flat().filter(r => String(r.id) === String(p.id) && r.vals[k]);
+      // a quarterback's "sacks" are sacks he took: sack milestones are defenders' only
+      const rowsFor = k => pxBall(g) ? [p] : (k === 'sacks' ? P.defensive || [] : Object.values(P).flat()).filter(r => String(r.id) === String(p.id) && r.vals[k]);
       for (const [k, label, step, rateKey] of PX_MS[pxBall(g) ? 'ball' : 'fb']) {
         const have = Number(car[k] ?? (k === 'rebounds' ? car.totalRebounds : undefined));
         if (!isFinite(have) || have <= 0) continue;
@@ -3207,16 +3209,16 @@ function pxMilestones(g){
           if (!(rate > 0)) continue; // e.g. a quarterback's negative rushing yards from kneel-downs
           games = Math.ceil(need / rate);
         }
-        if (games > 5 || games < 0) continue;
+        if (games > MILESTONE_GAMES || games < 0) continue;
         const fmtN = n => n.toLocaleString();
         const one = { threes:'three', 'TD passes':'TD pass', 'rushing TDs':'rushing TD', 'receiving TDs':'receiving TD' }[label] || label.replace(/s$/, '');
         out.push({ t, p, games, text:rateKey ? `${fmtN(need)} ${need === 1 ? one : label} from ${fmtN(next)} career ${label} · about ${games} game${games === 1 ? '' : 's'} at this season's pace` : `${need} games from ${fmtN(next)} career games` });
       }
     }
   }
-  if (!out.length) return x.careerDone ? `<div class="box"><h3>Milestones</h3><div class="empty">No career milestones within 5 games.</div></div>` : `<div class="box"><h3>Milestones</h3><div class="empty">Checking career totals…</div></div>`;
+  if (!out.length) return x.careerDone ? `<div class="box"><h3>Milestones</h3><div class="empty">No career milestones within ${MILESTONE_GAMES} games.</div></div>` : `<div class="box"><h3>Milestones</h3><div class="empty">Checking career totals…</div></div>`;
   out.sort((a, b) => isMine(g.league, b.t.id) - isMine(g.league, a.t.id) || (b.now ? 1 : 0) - (a.now ? 1 : 0) || a.games - b.games);
-  return `<div class="box"><h3>Milestones <span class="sub">within about 5 games</span></h3><ul class="pvl">${out.map(m =>
+  return `<div class="box"><h3>Milestones <span class="sub">within about ${MILESTONE_GAMES} games</span></h3><ul class="pvl">${out.map(m =>
     `<li><div class="top">${img(logoOf(m.t.team), 'logo', '')}<span class="nm">${esc(m.p.name)}</span><span class="small">${esc(m.p.pos || '')}</span>${m.now ? '<span class="tagx hot">This game</span>' : ''}</div><div class="meta">${esc(m.text)}</div></li>`).join('')}</ul></div>`;
 }
 function pxPreview(g){
@@ -3818,7 +3820,7 @@ function nhlMilestoneList(g){
           const nth = base + 1; // tonight's game number for someone playing
           if (playing && nth % step === 0) { out.push({ team:t, p, mine, now:true, games:0, text:pre ? `Would play his ${ordinal(nth)} career game tonight` : `${post ? 'Played' : 'Playing'} his ${ordinal(nth)} career game tonight` }); continue; }
           const from = playing && !pre ? nth : base, next = (Math.floor(from / step) + 1) * step, need = next - from;
-          if (need > 5) continue;
+          if (need > MILESTONE_GAMES) continue;
           out.push({ team:t, p, mine, games:need, text:playing && !pre
             ? `${post ? 'Played' : 'Playing'} his ${ordinal(nth)} career game tonight · ${need} more to ${next}`
             : `${need} game${need === 1 ? '' : 's'} from ${next} career games` });
@@ -3834,7 +3836,7 @@ function nhlMilestoneList(g){
         const rate = gp >= 5 ? (Number(p.vals[k]?.value) || 0) / gp : 0;
         if (!rate) continue;
         const games = Math.ceil(need / rate);
-        if (games > 5) continue;
+        if (games > MILESTONE_GAMES) continue;
         out.push({ team:t, p, mine, games, text:`${need} ${need === 1 ? one : label} from ${next} career ${label}${add ? ` (${add} tonight)` : ''} · about ${games} game${games === 1 ? '' : 's'} at this season's pace` });
       }
     }
@@ -3846,9 +3848,9 @@ function nhlMilestones(g){
   const x = view.nx;
   if (g.state === 'post' && !Object.keys(x?.career || {}).length) return ''; // after the game, only if career totals came in before it ended
   const list = nhlMilestoneList(g);
-  if (!list.length) return x?.careerDone ? `<div class="box"><h3>Milestones</h3><div class="empty">No career milestones within 5 games.</div></div>`
+  if (!list.length) return x?.careerDone ? `<div class="box"><h3>Milestones</h3><div class="empty">No career milestones within ${MILESTONE_GAMES} games.</div></div>`
     : g.state === 'pre' ? `<div class="box"><h3>Milestones</h3><div class="empty">Checking career totals…</div></div>` : '';
-  return `<div class="box"><h3>Milestones <span class="sub">${g.state === 'pre' ? 'within about 5 games' : "counting tonight's game"}</span></h3><ul class="pvl">${list.map(m =>
+  return `<div class="box"><h3>Milestones <span class="sub">${g.state === 'pre' ? `within about ${MILESTONE_GAMES} games` : "counting tonight's game"}</span></h3><ul class="pvl">${list.map(m =>
     `<li><div class="top">${img(logoOf(m.team.team), 'logo', '')}<span class="nm">${esc(m.name)}</span><span class="small">${esc(m.pos || '')}</span>${m.now ? '<span class="tagx hot">Tonight</span>' : ''}</div><div class="meta">${esc(m.text)}</div></li>`).join('')}</ul></div>`;
 }
 
