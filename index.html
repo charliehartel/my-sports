@@ -106,6 +106,9 @@ h2.sec .count{color:var(--faint);font-weight:500}
 .hteam{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;min-width:0}
 .hteam img{width:44px;height:44px;object-fit:contain}
 .hteam .tn{font-weight:700;font-size:15px}
+.hteam .tol{font-size:10px;font-weight:700;letter-spacing:.04em;color:var(--faint);margin-top:2px;white-space:nowrap}
+.hteam .tol i{display:inline-block;width:6px;height:6px;margin-left:3px;border-radius:50%;border:1px solid var(--faint);vertical-align:1px}
+.hteam .tol i.on{background:var(--text);border-color:var(--text)}
 .hteam .tr{font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .hteam .ts{font-size:38px;font-weight:800;line-height:1;letter-spacing:-.02em;margin-top:2px}
 .hteam.lose .ts{color:var(--muted)}
@@ -1093,6 +1096,36 @@ function liveStatus(text){
   const m = String(text || '').match(/^(\d{1,2}:\d{2}(?:\.\d)?)\s+-\s+(.+)$/);
   return m ? `<div class="st status-live clockst">${esc(m[1])}</div><div class="per">${esc(m[2])}</div>` : `<div class="st status-live">${esc(text)}</div>`;
 }
+/* Timeouts left, for the game header while a game is on. Football from ESPN's live situation; basketball and hockey
+   counted from the play-by-play against each league's allowance. Baseball and soccer have no team timeouts. */
+function timeoutsLeft(g, c){
+  if (g.state !== 'in' || !c) return null;
+  const side = c.homeAway === 'home' ? 'home' : 'away', per = Number(g.comp.status?.period) || 1;
+  if (fam(g.league) === 'nfl') {
+    const n = view.sit?.[side + 'Timeouts'];
+    return n == null || n < 0 ? null : { left:Math.min(n, 3), max:3 };
+  }
+  const plays = g.s?.plays || [];
+  if (fam(g.league) === 'nba') {
+    // NBA: 7 a game, at most 4 in the 4th quarter; WNBA: 5 a game. Each overtime: 2 more; unused ones don't carry over.
+    const mine = plays.filter(p => /^(full |20 sec\.? |short )?timeout$/i.test(p.type?.text || '') && String(p.team?.id) === String(c.team?.id));
+    const used = f => mine.filter(p => f(Number(p.period?.number) || 0)).length;
+    if (per > 4) return { left:Math.max(0, 2 - used(n => n === per)), max:2 };
+    const max = g.league === 'wnba' ? 5 : 7;
+    let left = Math.max(0, max - used(n => n <= 4));
+    if (per === 4 && g.league === 'nba') left = Math.min(left, Math.max(0, 4 - used(n => n === 4)));
+    return { left, max };
+  }
+  if (g.league === 'nhl') { // one a game; ESPN logs it as a stoppage: "Timeout - Home"
+    const re = new RegExp(`^timeout\\s*-\\s*(${side === 'away' ? 'away|visitor' : 'home'})$`, 'i'); // ESPN writes the away side as Away or Visitor
+    return { left:plays.some(p => re.test(String(p.text || '').trim())) ? 0 : 1, max:1 };
+  }
+  return null;
+}
+function tolDots(t){
+  if (!t) return '';
+  return `<div class="tol" title="Timeouts left: ${t.left} of ${t.max}" aria-label="Timeouts left: ${t.left} of ${t.max}">TOL ${Array.from({ length:t.max }, (_, i) => `<i class="${i < t.left ? 'on' : ''}"></i>`).join('')}</div>`;
+}
 function hero(g){
   const { comp, home, away, state } = g;
   const st = comp.status?.type || {};
@@ -1108,7 +1141,7 @@ function hero(g){
     const nameHtml = twoLine ? `${esc(c.team.location)}<br>${esc(c.team.name)}` : esc(name);
     const sub = [rec, divRank(c.team?.id)].filter(Boolean).join(' · ');
     return `<div class="hteam ${cls}">${teamLink(g.league, c.team, img(logoOf(c.team), '', c.team?.abbreviation))}
-      <div class="tn">${teamLink(g.league, c.team, nameHtml)}${poss ? `<span class="pball" title="Has the ball" aria-label="Has the ball">${FOOTBALL_ICON}</span>` : ''}</div>${sub ? `<div class="tr">${esc(sub)}</div>` : ''}
+      <div class="tn">${teamLink(g.league, c.team, nameHtml)}${poss ? `<span class="pball" title="Has the ball" aria-label="Has the ball">${FOOTBALL_ICON}</span>` : ''}</div>${sub ? `<div class="tr">${esc(sub)}</div>` : ''}${tolDots(timeoutsLeft(g, c))}
       ${state !== 'pre' ? `<div class="ts num">${esc(scoreOf(c.score) ?? 0)}</div>` : ''}</div>`;
   };
   const date = new Date(comp.date);
@@ -2721,12 +2754,12 @@ function nhlShotTable(g){
   if (g.state === 'pre') return '';
   const plays = nhlRegPlays(g).filter(p => /^(Shot|Goal)$/.test(p.type?.text || ''));
   if (!plays.length) return '';
-  // same periods as the line score: those played so far (OT only if it happened)
-  const n = Math.max(g.state === 'in' ? Math.min(g.comp.status?.period || 1, nhlPlayoffs() ? 99 : 4) : 3, ...plays.map(p => p.period?.number || 0));
-  const cols = Array.from({ length:n }, (_, i) => nhlPerLabel(i + 1));
+  // same periods as the line score: all three regulation periods (blank until played), then OT only if it happened
+  const played = Math.max(g.away?.linescores?.length || 0, g.home?.linescores?.length || 0, ...plays.map(p => p.period?.number || 0));
+  const cols = Array.from({ length:Math.max(3, played) }, (_, i) => nhlPerLabel(i + 1));
   const row = c => {
     const mine = plays.filter(p => String(p.team?.id) === String(c?.team?.id));
-    const by = cols.map((_, i) => mine.filter(p => p.period?.number === i + 1).length);
+    const by = cols.map((_, i) => i < played ? mine.filter(p => p.period?.number === i + 1).length : '');
     return `<tr><td>${esc(c?.team?.abbreviation)}</td>${by.map(v => `<td>${v}</td>`).join('')}<td><b>${mine.length}</b></td></tr>`;
   };
   return `<div class="tablewrap line"><table><thead><tr><th>Shots</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}<th>T</th></tr></thead><tbody>${row(g.away)}${row(g.home)}</tbody></table></div>`;

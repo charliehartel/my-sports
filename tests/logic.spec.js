@@ -332,6 +332,33 @@ test('break clock uses NHL team timeout length and keeps TV timeouts separate', 
   expect(clocks).toEqual({ home: '~0:20 left', visitor: '~0:20 left', tv: '~1:50 left', expired: 'Back any moment', other: null });
 });
 
+test('NHL: a likely TV timeout at the first stoppage past 6, 10 or 14 minutes, even when ESPN logs none', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const play = (type, clock, text, period = 1) => ({ id: `${type}${clock}${text}`, type: { text: type }, period: { number: period }, clock: { displayValue: clock }, text, wallclock: new Date(Date.now() - 5000).toISOString() });
+    const g = plays => ({ league: 'nhl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: plays[plays.length - 1].period.number, displayClock: '8:45' } },
+      s: { plays, header: { season: { type: 2 } } }, away: { team: { id: '18', abbreviation: 'SJ' } }, home: { team: { id: '17', abbreviation: 'COL' } } });
+    view.s = { header: { season: { type: 2 } } };
+    const kind = plays => breakInfo(g(plays))?.kind || null;
+    const out = {
+      // first stoppage after 10:00: the TV timeout ESPN didn't log
+      first: kind([play('Stoppage', '9:40', 'Offside'), play('Face Off', '9:40', 'faceoff'), play('Stoppage', '11:15', 'Puck in Crowd')]),
+      // a stoppage at 10:20 already took the 10-minute TV timeout
+      second: kind([play('Stoppage', '10:20', 'Offside'), play('Face Off', '10:20', 'faceoff'), play('Stoppage', '11:15', 'Puck in Crowd')]),
+      icing: kind([play('Stoppage', '11:15', 'Icing')]),
+      beforeMark: kind([play('Stoppage', '5:30', 'Offside')]),
+      playing: kind([play('Stoppage', '11:15', 'Puck in Crowd'), play('Face Off', '11:15', 'faceoff')]),
+      // a minor at 5:00: the 6:10 stoppage is on the power play, so the TV timeout waits for 7:10, at even strength
+      afterPP: kind([{ ...play('Interference', '5:00', 'Interference'), team: { id: '17' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' } },
+        play('Stoppage', '6:10', 'Offside'), play('Face Off', '6:10', 'faceoff'), play('Stoppage', '7:10', 'Puck in Crowd')]),
+      duringPP: kind([{ ...play('Interference', '5:00', 'Interference'), team: { id: '17' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' } },
+        play('Stoppage', '6:10', 'Offside')]),
+    };
+    view.s = null;
+    return out;
+  });
+  expect(r).toEqual({ first: 'TV timeout', second: null, icing: null, beforeMark: null, playing: null, afterPP: 'TV timeout', duringPP: null });
+});
+
 test('break clock distinguishes NBA mandatory and additional timeouts within a period', async ({ page }) => {
   const clocks = await page.evaluate(() => {
     const now = Date.now();
@@ -698,31 +725,59 @@ test('football drive headers carry the scoring play or takeaway detail', async (
   expect(r).toEqual(['Touchdown · 13-yd pass', 'Interception at STAN 47 · no return', 'Touchdown · 12-yd pass', 'Touchdown · 12-yd pass', 'Downs at SMU 49 · 4th & 1', '']);
 });
 
-test('NHL: a likely TV timeout at the first stoppage past 6, 10 or 14 minutes, even when ESPN logs none', async ({ page }) => {
+test('timeouts left: basketball and hockey from the plays, football from the live situation', async ({ page }) => {
   const r = await page.evaluate(() => {
-    const play = (type, clock, text, period = 1) => ({ id: `${type}${clock}${text}`, type: { text: type }, period: { number: period }, clock: { displayValue: clock }, text, wallclock: new Date(Date.now() - 5000).toISOString() });
-    const g = plays => ({ league: 'nhl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: plays[plays.length - 1].period.number, displayClock: '8:45' } },
-      s: { plays, header: { season: { type: 2 } } }, away: { team: { id: '18', abbreviation: 'SJ' } }, home: { team: { id: '17', abbreviation: 'COL' } } });
-    view.s = { header: { season: { type: 2 } } };
-    const kind = plays => breakInfo(g(plays))?.kind || null;
+    const to = (team, period) => ({ type: { text: 'Full Timeout' }, team: { id: team }, period: { number: period } });
+    const home = { homeAway: 'home', team: { id: 'H' } }, away = { homeAway: 'away', team: { id: 'A' } };
+    const g = (league, period, plays) => ({ league, state: 'in', comp: { status: { period } }, s: { plays } });
+    const nbaPlays = [to('H', 1), to('H', 2), to('H', 4), to('H', 4), to('H', 4), to('A', 1)];
+    view.sit = { homeTimeouts: 1, awayTimeouts: 3 };
     const out = {
-      // first stoppage after 10:00: the TV timeout ESPN didn't log
-      first: kind([play('Stoppage', '9:40', 'Offside'), play('Face Off', '9:40', 'faceoff'), play('Stoppage', '11:15', 'Puck in Crowd')]),
-      // a stoppage at 10:20 already took the 10-minute TV timeout
-      second: kind([play('Stoppage', '10:20', 'Offside'), play('Face Off', '10:20', 'faceoff'), play('Stoppage', '11:15', 'Puck in Crowd')]),
-      icing: kind([play('Stoppage', '11:15', 'Icing')]),
-      beforeMark: kind([play('Stoppage', '5:30', 'Offside')]),
-      playing: kind([play('Stoppage', '11:15', 'Puck in Crowd'), play('Face Off', '11:15', 'faceoff')]),
-      // a minor at 5:00: the 6:10 stoppage is on the power play, so the TV timeout waits for 7:10, at even strength
-      afterPP: kind([{ ...play('Interference', '5:00', 'Interference'), team: { id: '17' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' } },
-        play('Stoppage', '6:10', 'Offside'), play('Face Off', '6:10', 'faceoff'), play('Stoppage', '7:10', 'Puck in Crowd')]),
-      duringPP: kind([{ ...play('Interference', '5:00', 'Interference'), team: { id: '17' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' } },
-        play('Stoppage', '6:10', 'Offside')]),
+      nbaQ3: timeoutsLeft(g('nba', 3, nbaPlays.slice(0, 2)), home),
+      nbaQ4: timeoutsLeft(g('nba', 4, nbaPlays), home),
+      nbaAway: timeoutsLeft(g('nba', 4, nbaPlays), away),
+      nbaOT: timeoutsLeft(g('nba', 5, [...nbaPlays, to('H', 5)]), home),
+      wnba: timeoutsLeft(g('wnba', 2, [to('H', 1)]), home),
+      nhlUsed: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Home' }]), home),
+      nhlLeft: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Home' }]), away),
+      nhlVisitor: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Visitor' }]), away),
+      nfl: timeoutsLeft(g('nfl', 2, []), home),
+      mlb: timeoutsLeft(g('mlb', 5, []), home),
+      final: timeoutsLeft({ league: 'nba', state: 'post', comp: { status: {} }, s: { plays: [] } }, home),
+      dots: tolDots({ left: 2, max: 3 }),
     };
-    view.s = null;
+    view.sit = null;
     return out;
   });
-  expect(r).toEqual({ first: 'TV timeout', second: null, icing: null, beforeMark: null, playing: null, afterPP: 'TV timeout', duringPP: null });
+  expect(r.nbaQ3).toEqual({ left: 5, max: 7 });
+  expect(r.nbaQ4).toEqual({ left: 1, max: 7 }); // 5 used in all, 3 of them in the 4th: at most 4 in the 4th
+  expect(r.nbaAway).toEqual({ left: 4, max: 7 }); // 6 left in all, but only 4 can be used in the 4th
+  expect(r.nbaOT).toEqual({ left: 1, max: 2 });
+  expect(r.wnba).toEqual({ left: 4, max: 5 });
+  expect(r.nhlUsed).toEqual({ left: 0, max: 1 });
+  expect(r.nhlLeft).toEqual({ left: 1, max: 1 });
+  expect(r.nhlVisitor).toEqual({ left: 0, max: 1 });
+  expect(r.nfl).toEqual({ left: 1, max: 3 });
+  expect(r.mlb).toBeNull();
+  expect(r.final).toBeNull();
+  expect(r.dots).toContain('Timeouts left: 2 of 3');
+  expect((r.dots.match(/<i class="on">/g) || []).length).toBe(2);
+});
+
+test('hockey shots table shows every regulation period like the line score', async ({ page }) => {
+  const cells = await page.evaluate(() => {
+    const shot = (team, period) => ({ type: { text: 'Shot' }, team: { id: team }, period: { number: period } });
+    const side = (id, abbr) => ({ team: { id, abbreviation: abbr }, linescores: [{ value: 0 }] });
+    view.s = { header: { season: { type: 2 } } };
+    const g = { league: 'nhl', state: 'in', comp: { status: { period: 1 } }, away: side('A', 'SJ'), home: side('H', 'COL'),
+      s: { plays: [shot('A', 1), shot('H', 1), shot('H', 1)] } };
+    const el = document.createElement('div');
+    el.innerHTML = nhlShotTable(g);
+    view.s = null;
+    return { head: [...el.querySelectorAll('th')].map(t => t.textContent), away: [...el.querySelectorAll('tbody tr')[0].querySelectorAll('td')].map(t => t.textContent) };
+  });
+  expect(cells.head).toEqual(['Shots', '1', '2', '3', 'T']);
+  expect(cells.away).toEqual(['SJ', '1', '', '', '1']);
 });
 
 test('game page: Pregame tab during and after games', async ({ page }) => {
