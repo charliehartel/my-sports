@@ -106,9 +106,9 @@ h2.sec .count{color:var(--faint);font-weight:500}
 .hteam{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;min-width:0}
 .hteam img{width:44px;height:44px;object-fit:contain}
 .hteam .tn{font-weight:700;font-size:15px}
-.hteam .tol{font-size:10px;font-weight:700;letter-spacing:.04em;color:var(--faint);margin-top:2px;white-space:nowrap}
-.hteam .tol i{display:inline-block;width:6px;height:6px;margin-left:3px;border-radius:50%;border:1px solid var(--faint);vertical-align:1px}
-.hteam .tol i.on{background:var(--text);border-color:var(--text)}
+.hmid .tol{display:flex;justify-content:center;align-items:baseline;gap:10px;margin-top:1.2em;white-space:nowrap}
+.hmid .tol span{font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--faint)}
+.hmid .tol b{font-size:15px}
 .hteam .tr{font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .hteam .ts{font-size:38px;font-weight:800;line-height:1;letter-spacing:-.02em;margin-top:2px}
 .hteam.lose .ts{color:var(--muted)}
@@ -1126,9 +1126,12 @@ function timeoutsLeft(g, c){
   }
   return null;
 }
-function tolDots(t){
-  if (!t) return '';
-  return `<div class="tol" title="Timeouts left: ${t.left} of ${t.max}" aria-label="Timeouts left: ${t.left} of ${t.max}">TOL ${Array.from({ length:t.max }, (_, i) => `<i class="${i < t.left ? 'on' : ''}"></i>`).join('')}</div>`;
+// Timeouts left as numbers in the middle of the header, under the clock: away (left) · TOL · home (right), like the teams
+function tolMid(g){
+  const a = timeoutsLeft(g, g.away), h = timeoutsLeft(g, g.home);
+  if (!a || !h) return '';
+  const label = `Timeouts left: ${g.away?.team?.abbreviation} ${a.left} of ${a.max}, ${g.home?.team?.abbreviation} ${h.left} of ${h.max}`;
+  return `<div class="tol" title="${esc(label)}" aria-label="${esc(label)}"><b class="num">${a.left}</b><span>TOL</span><b class="num">${h.left}</b></div>`;
 }
 function hero(g){
   const { comp, home, away, state } = g;
@@ -1145,13 +1148,13 @@ function hero(g){
     const nameHtml = twoLine ? `${esc(c.team.location)}<br>${esc(c.team.name)}` : esc(name);
     const sub = [rec, divRank(c.team?.id)].filter(Boolean).join(' · ');
     return `<div class="hteam ${cls}">${teamLink(g.league, c.team, img(logoOf(c.team), '', c.team?.abbreviation))}
-      <div class="tn">${teamLink(g.league, c.team, nameHtml)}${poss ? `<span class="pball" title="Has the ball" aria-label="Has the ball">${FOOTBALL_ICON}</span>` : ''}</div>${sub ? `<div class="tr">${esc(sub)}</div>` : ''}${tolDots(timeoutsLeft(g, c))}
+      <div class="tn">${teamLink(g.league, c.team, nameHtml)}${poss ? `<span class="pball" title="Has the ball" aria-label="Has the ball">${FOOTBALL_ICON}</span>` : ''}</div>${sub ? `<div class="tr">${esc(sub)}</div>` : ''}
       ${state !== 'pre' ? `<div class="ts num">${esc(scoreOf(c.score) ?? 0)}</div>` : ''}</div>`;
   };
   const date = new Date(comp.date);
   const mid = state === 'pre'
     ? `<div class="st">${esc(fmtTime(date))}</div><div>${esc(fmtDay(date))}</div>`
-    : state === 'in' ? `${liveStatus(st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
+    : state === 'in' ? `${liveStatus(st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
   const venue = view.s.gameInfo?.venue?.fullName;
   const bc = bcOf(comp);
   return `<div class="score-hero"><div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>

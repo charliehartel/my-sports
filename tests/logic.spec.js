@@ -778,7 +778,7 @@ test('timeouts left: basketball and hockey from the plays, football from the liv
       nfl: timeoutsLeft(g('nfl', 2, []), home),
       mlb: timeoutsLeft(g('mlb', 5, []), home),
       final: timeoutsLeft({ league: 'nba', state: 'post', comp: { status: {} }, s: { plays: [] } }, home),
-      dots: tolDots({ left: 2, max: 3 }),
+      mid: tolMid({ ...g('nba', 4, nbaPlays), away: { ...away, team: { id: 'A', abbreviation: 'AW' } }, home: { ...home, team: { id: 'H', abbreviation: 'HM' } } }),
     };
     view.sit = null;
     return out;
@@ -794,8 +794,8 @@ test('timeouts left: basketball and hockey from the plays, football from the liv
   expect(r.nfl).toEqual({ left: 1, max: 3 });
   expect(r.mlb).toBeNull();
   expect(r.final).toBeNull();
-  expect(r.dots).toContain('Timeouts left: 2 of 3');
-  expect((r.dots.match(/<i class="on">/g) || []).length).toBe(2);
+  expect(r.mid).toContain('Timeouts left: AW 4 of 7, HM 1 of 7');
+  expect(r.mid.replace(/<[^>]+>/g, '')).toBe('4TOL1'); // away on the left, home on the right, like the teams
 });
 
 test('hockey shots table shows every regulation period like the line score', async ({ page }) => {
