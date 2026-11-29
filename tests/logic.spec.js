@@ -1299,6 +1299,41 @@ test('win probability: a play ESPN logged late doesn\'t split a period in two', 
   expect(r.dividers).toBe(2);
 });
 
+test('a game ESPN hasn\'t made official yet shows final once it can\'t continue', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const st = (period, detail, name = 'STATUS_IN_PROGRESS') => ({ period, type: { state: 'in', name, shortDetail: detail } });
+    const f = (league, status, a, h, type = 2) => decidedFinal(league, status, a, h, type);
+    return [
+      f('nba', st(4, 'End of 4th'), '124', '119'),             // the Heat game: over
+      f('nba', st(4, 'End of 4th'), '110', '110'),             // tied: overtime is coming
+      f('nba', st(3, 'End of 3rd'), '90', '80'),               // not the last period
+      f('nba', st(4, '1:38 - 4th'), '124', '119'),             // still playing
+      f('nba', st(6, 'End of 2OT'), '130', '127'),
+      f('nfl', st(4, 'End of 4th', 'STATUS_END_PERIOD'), '24', '17'),
+      f('nfl', st(5, 'End of OT'), '20', '20'),                // a regular-season tie
+      f('nfl', st(5, 'End of OT'), '20', '20', 3),             // the playoffs keep going
+      f('nhl', st(3, 'End of 3rd'), '3', '2'),
+      f('nhl', st(3, 'End of 3rd'), '2', '2'),
+      f('nhl', st(5, 'End of Shootout'), '3', '3'),            // regular season: the shootout decides it
+      f('mlb', st(9, 'Mid 9th'), '3', '5'),                    // home team ahead: no bottom of the 9th
+      f('mlb', st(9, 'Mid 9th'), '5', '3'),                    // visitors ahead: the home team bats
+      f('mlb', st(10, 'End 10th'), '4', '6'),
+      f('usa.1', st(2, 'End of 2nd Half'), '1', '0'),          // soccer: ESPN posts FT itself
+    ];
+  });
+  expect(r).toEqual(['Final', '', '', '', 'Final/2OT', 'Final', 'Final/OT', '', 'Final', '', 'Final/SO', 'Final', '', 'Final/10', '']);
+});
+
+test('scoreboard cards: a decided game that ESPN still lists as live is final, with a winner', async ({ page }) => {
+  const g = await page.evaluate(() => {
+    const e = { id: '1', date: '2026-11-29T20:00Z', competitions: [{ status: { period: 4, type: { state: 'in', name: 'STATUS_IN_PROGRESS', shortDetail: 'End of 4th' } },
+      competitors: [{ homeAway: 'home', score: '119', team: { id: '5', abbreviation: 'CLE' } }, { homeAway: 'away', score: '124', team: { id: '14', abbreviation: 'MIA' } }] }] };
+    const x = norm(e, { league: 'nba' });
+    return { state: x.state, detail: x.detail, homeWin: x.home.winner, awayWin: x.away.winner };
+  });
+  expect(g).toEqual({ state: 'post', detail: 'Final', homeWin: false, awayWin: true });
+});
+
 test('top performers list my team first', async ({ page }) => {
   const r = await page.evaluate(() => {
     const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];

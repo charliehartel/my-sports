@@ -549,15 +549,50 @@ function side(x){
   return { id:x.team?.id, abbr:x.team?.abbreviation, name:x.team?.displayName, short:x.team?.shortDisplayName || x.team?.name,
            logo:logoOf(x.team), score:scoreOf(x.score), winner:!!x.winner, record:recOf(x) };
 }
+/* ESPN keeps a game "in progress" for a minute or two after it ends, until the result is official, describing it as
+   "End of 4th". If a period that can end the game is over and it isn't tied, the game is over: no break clock, no
+   timeouts, it's final. Returns 'Final', 'Final/OT' (and so on), or '' while the game is really still going. */
+function decidedFinal(league, status, awayScore, homeScore, seasonType){
+  const t = status?.type || {}, detail = t.shortDetail || t.detail || '', period = Number(status?.period) || 0;
+  if (t.state !== 'in') return '';
+  const a = Number(scoreOf(awayScore)), h = Number(scoreOf(homeScore));
+  if (!isFinite(a) || !isFinite(h)) return '';
+  const ended = t.name === 'STATUS_END_PERIOD' || /^end\b/i.test(detail);
+  const fin = reg => period > reg ? (period - reg > 1 && league !== 'nhl' ? `Final/${period - reg}OT` : league === 'nhl' && period >= 5 && seasonType !== 3 ? 'Final/SO' : 'Final/OT') : 'Final';
+  if (fam(league) === 'nba' || fam(league) === 'nfl') {
+    if (!ended || period < 4) return '';
+    if (a !== h) return fin(4);
+    return league === 'nfl' && period >= 5 && seasonType !== 3 ? 'Final/OT' : ''; // an NFL regular-season overtime can end tied
+  }
+  if (league === 'nhl') {
+    if (!ended || period < 3) return '';
+    return a !== h || (period >= 5 && seasonType !== 3) ? fin(3) : '';
+  }
+  if (league === 'mlb') {
+    const inning = Number(detail.match(/(\d+)(?:st|nd|rd|th)/)?.[1]) || period;
+    if (inning < 9 || a === h) return '';
+    if (/^end\b/i.test(detail)) return inning > 9 ? `Final/${inning}` : 'Final';
+    if (/^mid/i.test(detail) && h > a) return inning > 9 ? `Final/${inning}` : 'Final';
+  }
+  return '';
+}
+// Competitors with winner flags from the score, for a game decidedFinal promoted to final
+function withWinners(home, away){
+  const h = Number(scoreOf(home?.score)), a = Number(scoreOf(away?.score));
+  if (!home || !away || !isFinite(h) || !isFinite(a) || h === a) return [home, away];
+  return [{ ...home, winner:h > a }, { ...away, winner:a > h }];
+}
 function norm(e, t){
   const c = e.competitions?.[0] || {};
   const st = (c.status || e.status || {}).type || {};
   const comps = c.competitors || [];
+  let hc = comps.find(x => x.homeAway==='home'), ac = comps.find(x => x.homeAway==='away');
+  const done = decidedFinal(t.league, c.status || e.status, ac?.score, hc?.score, e.seasonType?.type ?? e.season?.type);
+  if (done) [hc, ac] = withWinners(hc, ac);
   const g = {
-    id:e.id, team:t, league:t.league, date:new Date(e.date), state:st.state || 'pre', completed:!!st.completed,
+    id:e.id, team:t, league:t.league, date:new Date(e.date), state:done ? 'post' : st.state || 'pre', completed:!!st.completed || !!done,
     season:e.season?.year, seasonType:e.seasonType?.type ?? e.season?.type,
-    detail:st.shortDetail || st.detail || '', home:side(comps.find(x => x.homeAway==='home')),
-    away:side(comps.find(x => x.homeAway==='away')), broadcast:bcOf(c), venue:c.venue?.fullName || '',
+    detail:done || st.shortDetail || st.detail || '', home:side(hc), away:side(ac), broadcast:bcOf(c), venue:c.venue?.fullName || '',
   };
   g.bay = bayArea(g.league, g.date, bcList(c), g.home, g.away);
   return g;
@@ -1202,9 +1237,13 @@ function teamColors(awayTeam, homeTeam){
 function gameCtx(){
   const s = view.s, comp = s.header.competitions[0];
   const cs = comp.competitors || [];
-  const home = cs.find(c => c.homeAway === 'home') || cs[0];
-  const away = cs.find(c => c.homeAway === 'away') || cs[1];
-  const st = comp.status?.type || {};
+  let home = cs.find(c => c.homeAway === 'home') || cs[0];
+  let away = cs.find(c => c.homeAway === 'away') || cs[1];
+  // a game ESPN hasn't made official yet but that's over shows as final (see decidedFinal)
+  const done = decidedFinal(view.league, comp.status, away?.score, home?.score, s.header?.season?.type);
+  const st = done ? { ...(comp.status?.type || {}), state:'post', completed:true, name:'STATUS_FINAL', shortDetail:done, detail:done, description:'Final' } : comp.status?.type || {};
+  // ESPN may not have marked the winner yet: the higher score wins (a tie stays a tie)
+  if (done) [home, away] = withWinners(home, away);
   const { ac, hc } = teamColors(away?.team, home?.team);
   return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, ac, hc,
     byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
@@ -1316,7 +1355,7 @@ function tolMid(g){
 }
 function hero(g){
   const { comp, home, away, state } = g;
-  const st = comp.status?.type || {};
+  const st = g.st || comp.status?.type || {}; // the normalized status: a decided game reads Final (see decidedFinal)
   const t = (c) => {
     if (!c) return '<div></div>';
     const cls = state === 'post' ? (c.winner ? 'win' : 'lose') : '';
@@ -2428,7 +2467,7 @@ function mlbDiamond(g){
     <rect x="${zx(85)}" y="${zy(145)}" width="${66}" height="${60.5}" fill="none" stroke="var(--zone)" stroke-width="2"/>${pts}</svg>`;
   const list = abPitches.map((p, i) => `<li>${i+1}. ${esc(p.type?.text)}${p.pitchType?.text ? ` · ${esc(p.pitchType.text)}` : ''}${p.pitchVelocity ? ` ${esc(p.pitchVelocity)} mph` : ''}</li>`).join('');
   const lp = [...plays].reverse().find(p => p.type?.type === 'play-result');
-  return `<div class="box"><h3>${esc(g.comp.status?.type?.detail || '')}</h3>
+  return `<div class="box"><h3>${esc(g.st?.detail || g.comp.status?.type?.detail || '')}</h3>
     <div class="situ">${diamond}
       <div><div class="count"><span>B ${dots(balls, 4)}</span><span>S ${dots(strikes, 3)}</span><span>O ${dots(outs, 3)}</span></div>
       <div style="margin-top:8px;font-weight:600">${esc(matchup)}</div>
