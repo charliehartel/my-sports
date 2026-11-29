@@ -752,3 +752,14 @@ test('hockey shots table shows every regulation period like the line score', asy
   expect(cells.head).toEqual(['Shots', '1', '2', '3', 'T']);
   expect(cells.away).toEqual(['SJ', '1', '', '', '1']);
 });
+
+test('game page: Pregame tab during and after games', async ({ page }) => {
+  const r = await page.evaluate(() => ({
+    pre: tabList({ league: 'nhl', state: 'pre' }).map(t => t.label),
+    live: tabList({ league: 'nhl', state: 'in' }).map(t => t.label),
+    post: tabList({ league: 'nba', state: 'post' }).map(t => t.label),
+  }));
+  expect(r.pre).toEqual(['Preview']);
+  expect(r.live).toEqual(['Gamecast', 'Box Score', 'Team Stats', 'Play-by-Play', 'Pregame']);
+  expect(r.post).toEqual(['Box Score', 'Team Stats', 'Summary', 'Play-by-Play', 'Pregame']);
+});
