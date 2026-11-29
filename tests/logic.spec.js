@@ -1299,6 +1299,20 @@ test('win probability: a play ESPN logged late doesn\'t split a period in two', 
   expect(r.dividers).toBe(2);
 });
 
+test('top performers list my team first', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];
+    const team = (id, name) => ({ team: { id, displayName: name, shortDisplayName: name } });
+    const lead = (id, who) => ({ team: { id }, leaders: [{ displayName: 'Passing Yards', leaders: [{ athlete: { displayName: who }, displayValue: '100 YDS' }] }] });
+    const order = (away, home) => { const el = document.createElement('div');
+      el.innerHTML = leaders({ league: mine.league, away, home, s: { leaders: [lead(away.team.id, 'A'), lead(home.team.id, 'H')] } });
+      return [...el.querySelectorAll('.teamhead')].map(x => x.textContent.trim()); };
+    return { mineHome: order(team('9991', 'Visitors'), team(mine.id, 'Mine')), neither: order(team('9991', 'Visitors'), team('9992', 'Hosts')) };
+  });
+  expect(r.mineHome).toEqual(['Mine', 'Visitors']);   // my team is at home but still comes first
+  expect(r.neither).toEqual(['Visitors', 'Hosts']);
+});
+
 test('game pages end with stat definitions for their sport', async ({ page }) => {
   const r = await page.evaluate(() => {
     const terms = league => { const el = document.createElement('div'); el.innerHTML = statGlossary({ league }); return [...el.querySelectorAll('dt')].map(x => x.textContent); };
