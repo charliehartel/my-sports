@@ -979,7 +979,7 @@ test('NHL expected goals and high-danger chances', async ({ page }) => {
   expect(r.sj.xg).toBeGreaterThan(0.3);
   expect(r.col).toEqual({ att: 4, shots: 2, hd: 1 });                       // the empty-net goals are attempts but not chances
   expect(r.goalHd).toBe(true);                                             // 9 feet out in the 2nd, toward the other net
-  expect(r.rows.map(x => [x[0], x[1], x[3], x[4]])).toEqual([['SJ', '1', '3', '6'], ['COL', '2', '1', '3']]);
+  expect(r.rows.map(x => [x[0], x[1], x[3], x[4]])).toEqual([['SJ', '1', '3', '6'], ['COL', '2', '1', '4']]);
 });
 
 test('hockey shots table shows every regulation period like the line score', async ({ page }) => {
