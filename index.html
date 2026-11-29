@@ -207,6 +207,12 @@ details.ab>summary::-webkit-details-marker{display:none}
 .lastplay{font-size:15px}
 .penbox .top .logo{width:20px;height:20px}
 .lastplay .lpline{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center}
+.glossary{margin:28px 0 8px;padding-top:14px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
+.glossary h4{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
+.glossary dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0}
+.glossary dt{font-weight:700;color:var(--text)}
+.glossary dd{margin:0}
+@media (max-width:480px){ .glossary dl{grid-template-columns:1fr} .glossary dd{margin-bottom:6px} }
 .stathit{text-decoration:underline;text-underline-offset:2px}
 .small .sep{margin:0 8px;color:var(--faint)}
 .lastplay .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);display:block;margin-bottom:2px}
@@ -1095,6 +1101,34 @@ function gameCtx(){
     byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
 }
 
+/* Stat definitions, at the very bottom of every game page, for the abbreviations and derived stats this app shows */
+const GLOSSARY = {
+  nhl: [
+    ['SOG', 'Shots on goal: saved shots plus goals.'],
+    ['Att', 'Shot attempts: shots on goal, misses and blocked shots (Corsi).'],
+    ['Even-strength share', 'A team\'s share of shot attempts with equal skaters, adjusted for score: a trailing team piles up attempts, so a leader\'s count a little more and a trailer\'s a little less.'],
+    ['xG', 'Expected goals: each unblocked shot\'s chance of going in, from its distance, angle and type, added up. Fitted on ESPN shot data; leaves out blocked shots, empty-net shots and the shootout.'],
+    ['HD', 'High-danger chances: unblocked attempts from the inner slot, within 25 feet and 45° of the net.'],
+    ['GSAx', 'Goals saved above expected: the xG a goalie faced minus the goals he allowed. Positive is good.'],
+    ['L1–L4, D1–D3', 'Forward lines and defense pairs at five-on-five, from who was on the ice at faceoffs.'],
+    ['PP1, PK1', 'Power-play and penalty-kill units, from faceoffs with uneven numbers.'],
+    ['FO', 'Faceoffs the unit was on the ice for together (or faceoffs won, on the last play).'],
+    ['GF / GA', 'Goals for and against while most of that unit was on the ice, at its own strength.'],
+    ['OZ', 'Offensive-zone starts: the share of a unit\'s faceoffs in either end that were in the offensive zone. Worked out from why play stopped.'],
+    ['PP% / PK%', 'Power-play and penalty-kill percentage this season; "Tonight 1/3" is power-play goals on chances tonight.'],
+    ['PIM', 'Penalty minutes.'],
+    ['TOI', 'Time on ice.'],
+    ['SV% / GAA', 'Save percentage; goals against average per 60 minutes.'],
+    ['TOL', 'Timeouts left: away on the left, home on the right.'],
+  ],
+  nba: [['TOL', 'Timeouts left: away on the left, home on the right. NBA: 7 a game (at most 4 in the 4th quarter), 2 per overtime; WNBA: 5, 2 per overtime.']],
+  nfl: [['TOL', 'Timeouts left: away on the left, home on the right. 3 per half.']],
+};
+function statGlossary(g){
+  const list = GLOSSARY[g.league] || GLOSSARY[fam(g.league)] || [];
+  if (!list.length) return '';
+  return `<div class="glossary"><h4>Stat definitions</h4><dl>${list.map(([k, d]) => `<dt>${esc(k)}</dt><dd>${esc(d)}</dd>`).join('')}</dl></div>`;
+}
 function renderGame(){
   if (!view.s || !isCurrentGame(view)) return;
   const g = gameCtx();
@@ -1105,7 +1139,7 @@ function renderGame(){
   const html = `<a class="back" href="#/">← All games</a>
     ${hero(g)}
     <div class="tabs" role="tablist">${tabs.map(t => `<button class="tab" role="tab" data-tab="${t.key}" aria-selected="${t.key===view.tab}">${esc(t.label)}</button>`).join('')}</div>
-    <div class="panel" role="tabpanel">${panel}</div>`;
+    <div class="panel" role="tabpanel">${panel}</div>${statGlossary(g)}`;
   if (view.html !== html || !$('#app .score-hero')) {
     $('#app').innerHTML = html;
     view.html = html;

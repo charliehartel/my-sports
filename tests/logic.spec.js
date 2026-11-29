@@ -1087,3 +1087,14 @@ test('game page: Pregame tab during and after games', async ({ page }) => {
   expect(r.live).toEqual(['Gamecast', 'Box Score', 'Team Stats', 'Play-by-Play', 'Pregame']);
   expect(r.post).toEqual(['Box Score', 'Team Stats', 'Summary', 'Play-by-Play', 'Pregame']);
 });
+
+test('game pages end with stat definitions for their sport', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const terms = league => { const el = document.createElement('div'); el.innerHTML = statGlossary({ league }); return [...el.querySelectorAll('dt')].map(x => x.textContent); };
+    return { nhl: terms('nhl'), wnba: terms('wnba'), nfl: terms('college-football'), mlb: terms('mlb') };
+  });
+  expect(r.nhl).toEqual(expect.arrayContaining(['xG', 'HD', 'GSAx', 'OZ', 'GF / GA', 'TOL']));
+  expect(r.wnba).toEqual(['TOL']);
+  expect(r.nfl).toEqual(['TOL']);
+  expect(r.mlb).toEqual([]); // nothing of ours to define
+});
