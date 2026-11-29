@@ -115,6 +115,18 @@ h2.sec .count{color:var(--faint);font-weight:500}
 .hteam .tr{font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .hteam .ts{font-size:38px;font-weight:800;line-height:1;letter-spacing:-.02em;margin-top:2px}
 .hteam.lose .ts{color:var(--muted)}
+/* Local bias celebrations */
+.biasbtn{color:var(--muted)}
+.biasbtn[aria-pressed="true"]{color:#e00000;border-color:color-mix(in srgb,#e00000 45%,var(--border))}
+.winbanner{position:relative;overflow:hidden;margin:12px auto 0;max-width:420px;padding:8px 14px;border-radius:10px;background:var(--tc);color:#fff;text-align:center;font-weight:900;font-size:18px;text-transform:uppercase;letter-spacing:.05em;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.winbanner .confetti{position:absolute;inset:0;pointer-events:none}
+.winbanner .confetti i{position:absolute;top:-8px;left:var(--x);width:6px;height:10px;border-radius:1px;background:#fff;opacity:0;transform:rotate(var(--r))}
+.winbanner .confetti i:nth-child(3n){background:#ffd23f}
+.winbanner .confetti i:nth-child(3n+1){background:color-mix(in srgb,var(--tc) 40%,#fff)}
+@media (prefers-reduced-motion:no-preference){.winbanner .confetti i{animation:confetti 1.6s ease-in var(--d) 2 both}}
+@keyframes confetti{0%{opacity:1;transform:translateY(0) rotate(var(--r))}100%{opacity:0;transform:translateY(60px) rotate(calc(var(--r) + 360deg))}}
+.card.localwin{box-shadow:var(--shadow),0 0 0 2px color-mix(in srgb,var(--tc) 70%,transparent)}
+.wbadge{display:inline-block;margin-right:6px;padding:0 6px;border-radius:5px;background:var(--tc);color:#fff;font-size:11px;font-weight:900;line-height:17px}
 .hteam .tn .pball{display:inline-block;vertical-align:-2px;margin-left:5px}
 .hmid{text-align:center;font-size:13px;color:var(--muted);max-width:128px}
 .hmid .st{font-weight:700;color:var(--text);font-size:15px}
@@ -394,6 +406,7 @@ details.acc .tablewrap{max-width:620px}
     <label><span class="visually-hidden">Region</span><select id="view" aria-label="Region"></select></label></div>
   <span class="spacer"></span>
   <span class="updated" id="updated"></span>
+  <button class="iconbtn biasbtn" id="bias" aria-pressed="true">♥</button>
   <button class="iconbtn" id="refresh" title="Refresh now" aria-label="Refresh now">↻</button>
 </div></header>
 <main class="wrap" id="app"><div class="loading">Loading…</div></main>
@@ -477,6 +490,19 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
+// Local bias: favor and celebrate this region's teams (my team first, goal lights, win banners). On by default; one setting per region.
+const LOCAL_BIAS_KEY = `localBias:${VIEW_KEY}`;
+let localBias = store.get(LOCAL_BIAS_KEY, true) !== false;
+function setLocalBias(on){
+  localBias = !!on;
+  store.set(LOCAL_BIAS_KEY, localBias);
+  const b = document.getElementById('bias');
+  if (b) {
+    b.setAttribute('aria-pressed', String(localBias));
+    b.title = `Local bias ${localBias ? 'on' : 'off'}: ${localBias ? 'favoring and celebrating' : 'treating all teams the same, including'} ${VIEW.local} teams`;
+    b.setAttribute('aria-label', `Local bias for ${VIEW.local} teams`);
+  }
+}
 const FETCH_MS = 15000; // a request that hangs would otherwise stop the live refresh loop, which only reschedules once a request settles
 // Options object, not a plain number: getJSON is also used as a .map() callback, which passes the index as the second argument.
 async function getJSON(url, { timeout = FETCH_MS, cache } = {}){
@@ -895,10 +921,14 @@ function teamRow(s, g){
   const soccer = isSoccer(g.league);
   const sd = cardHasStandings(g) && s.id ? cardStandings.get(cardStandingsKey(g))?.value?.get(String(s.id)) : null;
   const streak = sd?.streak || (soccer && s.id ? cardSoccerForm.get(soccerFormKey(g, s.id))?.value : '');
-  const sub = [sd?.rank, streak].filter(Boolean).join(' · ');
+  // A local team on a winning run of 3 or more gets a flame
+  const hot = !soccer && isMine(g.league, s.id) && /^(?:W|Won )(\d+)( straight)?$/.exec(streak || '')?.[1] >= 3;
+  const sub = [sd?.rank, hot ? `🔥 ${streak}` : streak].filter(Boolean).join(' · ');
   const record = (g.state !== 'post' && (g.league === 'nhl' || soccer) ? sd?.record : '') || s.record || sd?.record || '';
   return `<div class="trow ${cls}">${teamLink(g.team.league, { id:s.id, displayName:s.name, abbreviation:s.abbr }, img(s.logo, '', s.abbr), true)}<span class="nm">${esc(s.short || s.name)}<span class="rec">${esc(record)}</span>${sub ? `<span class="tsub" title="Latest standings and streak for this season">${esc(sub)}</span>` : ''}</span>${showScore ? `<span class="sc">${esc(s.score)}</span>` : ''}</div>`;
 }
+// A finished home-card game that one of my teams won (only with Local bias on)
+const localWin = g => g.state === 'post' && [g.home, g.away].some(s => s?.winner && isMine(g.league, s.id));
 function card(g){
   let status;
   if (g.state === 'in' && g.staleAt != null) status = `<span class="status-stale" title="ESPN hasn't answered since then">${esc(g.detail || 'Live')} · score as of ${esc(fmtTime(new Date(g.staleAt)))}</span>`;
@@ -906,8 +936,9 @@ function card(g){
   else if (g.state === 'post') status = `<span>${esc(g.detail || 'Final')} · ${esc(fmtDay(g.date))}</span>`;
   else status = `<span>${esc(sameDay(g.date, new Date()) ? 'Today' : fmtDay(g.date))} · ${esc(fmtTime(g.date))}</span>`;
   const foot = [g.broadcast, g.venue].filter(Boolean).join(' · ');
-  return `<a class="card" style="--tc:${g.team.color}" href="#/g/${g.team.league}/${esc(g.id)}">
-    <div class="meta"><span class="lg">${esc(leagueLabel(g.team.league))}</span>${status}</div>
+  const won = localWin(g);
+  return `<a class="card${won ? ' localwin' : ''}" style="--tc:${g.team.color}" href="#/g/${g.team.league}/${esc(g.id)}">
+    <div class="meta"><span class="lg">${won ? '<span class="wbadge" title="Win">W</span>' : ''}${esc(leagueLabel(g.team.league))}</span>${status}</div>
     ${teamRow(g.away, g)}${teamRow(g.home, g)}
     ${foot ? `<div class="foot">${esc(foot)}</div>` : ''}
     ${bayPill(g.bay)}</a>`;
@@ -1353,6 +1384,16 @@ function tolMid(g){
   const label = `Timeouts left: ${g.away?.team?.abbreviation} ${a.left} of ${a.max}, ${g.home?.team?.abbreviation} ${h.left} of ${h.max}`;
   return `<div class="tol" title="${esc(label)}" aria-label="${esc(label)}"><b class="num">${a.left}</b><span>TOL</span><b class="num">${h.left}</b></div>`;
 }
+// My team won: a banner in its color with a burst of confetti (only with Local bias on)
+function winBanner(g){
+  if (g.state !== 'post') return '';
+  const c = [g.away, g.home].find(x => x?.winner && isMine(g.league, x.team?.id));
+  if (!c) return '';
+  const color = hexColor(c.team?.color) || TEAMS.find(t => t.league === g.league && String(t.id) === String(c.team?.id))?.color || 'var(--live)';
+  const name = g.league === 'college-football' ? c.team?.location || c.team?.shortDisplayName : c.team?.name || c.team?.shortDisplayName;
+  const bits = Array.from({ length:14 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${(i % 5) * .12}s;--r:${(i * 53) % 360}deg"></i>`).join('');
+  return `<div class="winbanner" style="--tc:${color}"><span class="confetti" aria-hidden="true">${bits}</span>${esc(name)} win!</div>`;
+}
 function hero(g){
   const { comp, home, away, state } = g;
   const st = g.st || comp.status?.type || {}; // the normalized status: a decided game reads Final (see decidedFinal)
@@ -1378,7 +1419,7 @@ function hero(g){
     : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
   const venue = view.s.gameInfo?.venue?.fullName;
   const bc = bcOf(comp);
-  return `<div class="score-hero"><div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>
+  return `<div class="score-hero"><div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>${winBanner(g)}
     ${linescore(g)}${g.league === 'nhl' ? nhlShotTable(g) : ''}
     ${state === 'in' ? `<div class="livebar" id="livebar" role="status" aria-live="off"></div>` : ''}
     <div class="hero-foot">${esc([venue, bc].filter(Boolean).join(' · '))}<br>${bayPill(view.bay)}
@@ -1527,7 +1568,10 @@ function soccerTeamStats(g, a, h, vars){
 
 /* ---------- Box score ---------- */
 // My team (one on this view's home screen) first, whether home or away; otherwise the away team first.
-const isMine = (league, id) => TEAMS.some(t => t.league === league && String(t.id) === String(id));
+// One of this region's teams, whatever the setting
+const isLocal = (league, id) => TEAMS.some(t => t.league === league && String(t.id) === String(id));
+// Every bias (my team first, goal lights, celebrations) goes through here, so the Local bias setting turns them all off
+const isMine = (league, id) => localBias && isLocal(league, id);
 function orderedPlayers(g){
   const ps = g.s.boxscore?.players || [];
   const rank = p => isMine(g.league, p.team?.id) ? 0 : String(p.team?.id) === String(g.away?.team?.id) ? 1 : 2;
@@ -4873,6 +4917,15 @@ function route(){
   else { view = {}; showHome(false); }
 }
 window.addEventListener('hashchange', route);
+setLocalBias(localBias);
+// Redraw from the data already loaded, so the change shows at once even when ESPN is slow or unreachable
+$('#bias').onclick = () => {
+  setLocalBias(!localBias);
+  const r = currentRoute();
+  if (r.name === 'game') renderGame();
+  else if (r.name === 'team') { if (tview.info) renderTeam(); }
+  else renderHome();
+};
 $('#refresh').onclick = () => {
   const r = currentRoute(); clearTimeout(timer);
   if (r.name === 'game') showGame(r.league, r.id);
