@@ -109,17 +109,19 @@ test('NHL lines: five-on-five lines, power play and penalty kill units, goals wi
     const posRef = n => ({ $ref: `http://x/positions/${n}` });
     const entry = (id, n, name) => ({ playerId: id, displayName: name || id, position: posRef(n) });
     // SJ: forwards a1–a4 (1 = C), defense d1–d2 (4), goalie g1 (5); COL: skaters c1–c5 and goalie g2
-    const sj = [...['a1', 'a2', 'a3', 'a4'].map(i => entry(i, 1)), entry('d1', 4), entry('d2', 4), entry('g1', 5)];
+    const sj = [...['a1', 'a2', 'a3', 'a4', 'a3x'].map(i => entry(i, 1)), entry('d1', 4), entry('d2', 4), entry('g1', 5)];
     const col = [...['c1', 'c2', 'c3', 'c4', 'c5'].map(i => entry(i, 1)), entry('g2', 5)];
     const even = { 18: ['a1', 'a2', 'a3', 'd1', 'd2', 'g1'], 17: ['c1', 'c2', 'c3', 'c4', 'c5', 'g2'] };
     const pp = { 18: ['a1', 'a2', 'a3', 'a4', 'd1', 'g1'], 17: ['c1', 'c2', 'c3', 'c4', 'g2'] };
     const pk = { 18: ['a1', 'a2', 'd1', 'd2', 'g1'], 17: ['c1', 'c2', 'c3', 'c4', 'c5', 'g2'] };
     view.nx = { playersDone: true, players: {}, roster: { 18: sj, 17: col },
       lines: { seen: {}, samples: [even, even, even, pp, pp, pk, pk],
-        goals: { g1: { team: '18', on: even }, g2: { team: '17', on: pk } } } };
+        goals: { g1: { team: '18', on: even }, g2: { team: '17', on: pk },
+          // mid-change: two of L1 (a1, a2), a4, and one of the pair (d1) with a spare forward
+          g3: { team: '18', on: { 18: ['a1', 'a2', 'a4', 'd1', 'a3x', 'g1'], 17: even[17] } } } } };
     const l = nhlLines('18');
     const out = { fwd: l.fwd.map(x => x.ids.join(',')), def: l.def.map(x => x.ids.join(',')), pp: l.pp.map(x => x.ids.join(',')), pk: l.pk.map(x => x.ids.join(',')), n: l.n,
-      line1: nhlUnitGoals('18', l.fwd[0].ids), pk1: nhlUnitGoals('18', l.pk[0].ids, 'pk'), pp1: nhlUnitGoals('18', l.pp[0].ids, 'pp') };
+      credit: (() => { const c = nhlGoalCredit('18', l); return { line1: c.get(l.fwd[0]), pair1: c.get(l.def[0]), pk1: c.get(l.pk[0]), pp1: c.get(l.pp[0]) || null }; })() };
     view.nx = null;
     return out;
   });
@@ -128,9 +130,10 @@ test('NHL lines: five-on-five lines, power play and penalty kill units, goals wi
   expect(r.pp).toEqual(['a1,a2,a3,a4,d1']);
   expect(r.pk).toEqual(['a1,a2,d1,d2']);
   expect(r.n).toBe(3); // the special-teams faceoffs aren't counted as lines
-  expect(r.line1).toEqual({ gf: 1, ga: 0 }); // the goal against came on the penalty kill, so it isn't the line's
-  expect(r.pk1).toEqual({ gf: 0, ga: 1 }); // the even-strength goal for isn't the penalty-kill unit's
-  expect(r.pp1).toEqual({ gf: 0, ga: 0 });
+  expect(r.credit.line1).toEqual({ gf: 2, ga: 0 }); // the even-strength goal, and the mid-change one with two of its three
+  expect(r.credit.pair1).toEqual({ gf: 1, ga: 0 }); // the mid-change goal had only one of the pair: not theirs
+  expect(r.credit.pk1).toEqual({ gf: 0, ga: 1 }); // the goal against came shorthanded: the penalty kill's, not the line's
+  expect(r.credit.pp1).toBeNull();
 });
 
 test('NHL lines reload: live every 30 seconds, and once after the final for a late goal', async ({ page }) => {
