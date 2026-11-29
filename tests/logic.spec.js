@@ -1088,6 +1088,25 @@ test('game page: Pregame tab during and after games', async ({ page }) => {
   expect(r.post).toEqual(['Box Score', 'Team Stats', 'Summary', 'Play-by-Play', 'Pregame']);
 });
 
+test('win probability: a play ESPN logged late doesn\'t split a period in two', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const plays = [], wp = [];
+    const add = (id, per) => { plays.push({ id, period: { number: per } }); wp.push({ playId: id, homeWinPercentage: .5 }); };
+    for (let i = 0; i < 10; i++) add(`a${i}`, 1);
+    for (let i = 0; i < 5; i++) add(`b${i}`, 2);
+    add('late', 1);                                  // a 1st-quarter turnover logged among 2nd-quarter plays
+    for (let i = 0; i < 5; i++) add(`c${i}`, 2);
+    add('blip', 4);                                  // and a one-point jump ahead
+    for (let i = 0; i < 5; i++) add(`d${i}`, 2);
+    for (let i = 0; i < 6; i++) add(`e${i}`, 3);
+    const g = { league: 'nba', hc: '#000', ac: '#fff', home: { team: { abbreviation: 'CLE' } }, away: { team: { abbreviation: 'MIA' } }, s: { winprobability: wp, plays } };
+    const el = document.createElement('div'); el.innerHTML = winProb(g);
+    return { labels: [...el.querySelectorAll('.wpper span')].map(x => x.textContent), dividers: el.querySelectorAll('svg line').length - 1 };
+  });
+  expect(r.labels).toEqual(['Q1', 'Q2', 'Q3']);
+  expect(r.dividers).toBe(2);
+});
+
 test('game pages end with stat definitions for their sport', async ({ page }) => {
   const r = await page.evaluate(() => {
     const terms = league => { const el = document.createElement('div'); el.innerHTML = statGlossary({ league }); return [...el.querySelectorAll('dt')].map(x => x.textContent); };

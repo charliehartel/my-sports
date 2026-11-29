@@ -1620,6 +1620,14 @@ function winProb(g){
   const perOf = new Map(allPlays.map(p => [String(p.id), periodNumber(p.period?.number)]));
   const pers = wp.map(p => perOf.get(String(p.playId)) ?? null);
   for (let i = 1; i < n; i++) if (pers[i] == null) pers[i] = pers[i - 1];
+  // Periods only move forward. ESPN sometimes logs a play late (a 1st-quarter turnover among 2nd-quarter points), and
+  // one stray point would split a period in two: ignore a step back, and a jump ahead that the next points don't keep.
+  for (let i = 1; i < n; i++) {
+    const prev = pers[i - 1];
+    if (prev == null || pers[i] == null) continue;
+    if (pers[i] < prev) pers[i] = prev;
+    else if (pers[i] > prev && pers.slice(i + 1, i + 3).some(v => v != null && v < pers[i])) pers[i] = prev;
+  }
   const label = fam(g.league) === 'nba' ? nbaPer : g.league === 'nhl' ? (x => x <= 3 ? `P${x}` : nhlPerLabel(x)) : g.league === 'mlb' ? (x => ordinal(x)) : (x => x <= 4 ? `Q${x}` : 'OT');
   const segs = [];
   pers.forEach((p, i) => { if (p != null && (!segs.length || segs[segs.length - 1].p !== p)) segs.push({ p, i }); });
