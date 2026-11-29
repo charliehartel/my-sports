@@ -133,6 +133,22 @@ test('NHL lines: five-on-five lines, power play and penalty kill units, goals wi
   expect(r.pp1).toEqual({ gf: 0, ga: 0 });
 });
 
+test('NHL lines reload: live every 30 seconds, and once after the final for a late goal', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const now = 1e6, x = (o = {}) => ({ linesBusy: false, linesAt: now - 10e3, lines: { samples: [], goals: { a: {}, b: {} } }, ...o });
+    return {
+      pre: nhlLinesDue(x({ linesAt: 0 }), 'pre', 0, now),
+      first: nhlLinesDue(x({ linesAt: 0 }), 'in', 0, now),
+      tooSoon: nhlLinesDue(x(), 'in', 2, now),
+      thirtySec: nhlLinesDue(x({ linesAt: now - 31e3 }), 'in', 2, now),
+      finalAllIn: nhlLinesDue(x(), 'post', 2, now),
+      finalLateGoal: nhlLinesDue(x(), 'post', 3, now),
+      busy: nhlLinesDue(x({ linesBusy: true }), 'post', 3, now),
+    };
+  });
+  expect(r).toEqual({ pre: false, first: true, tooSoon: false, thirtySec: true, finalAllIn: false, finalLateGoal: true, busy: false });
+});
+
 test('NHL out tonight: grouped as injured reserve, out and scratched, with positions in the box score footer', async ({ page }) => {
   const r = await page.evaluate(() => {
     const away = { team: { id: '18', abbreviation: 'SJ', displayName: 'San Jose Sharks' } }, home = { team: { id: '17', abbreviation: 'COL', displayName: 'Colorado Avalanche' } };

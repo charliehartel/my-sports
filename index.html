@@ -2221,7 +2221,7 @@ async function loadNhlExtra(g, state){
     redraw();
   }
   // Lines: who was on the ice at even-strength faceoffs (live: new faceoffs every 30 seconds)
-  if (state !== 'pre' && !x.linesBusy && (x.lines.samples.length < 90 || state === 'in') && (!x.linesAt || (state === 'in' && Date.now() - x.linesAt > 30e3))) {
+  if (nhlLinesDue(x, state, (g.s.plays || []).filter(p => p.scoringPlay && !isShootout(p)).length)) {
     x.linesBusy = true;
     nhlLoadLines(id).catch(() => {}).finally(() => { x.linesBusy = false; redraw(); });
   }
@@ -3069,6 +3069,14 @@ function nhlToiOutliers(g, elapsed){
     `<li><div class="top"><span class="tagx ${r.up ? 'hot' : 'cold'}">${r.up ? 'More' : 'Less'}</span><span>${esc(r.text)}</span></div></li>`).join('')}</ul>`;
 }
 // Lines: sample who is on the ice at faceoffs (ESPN's core play-by-play has each play's personnel).
+// Whether to look at the play-by-play for lines again: the first time after puck drop; every 30 seconds while live
+// (past the faceoff cap, still for new goals); and once more after the final if a goal (an overtime winner, say)
+// came after the last live look.
+function nhlLinesDue(x, state, goalsSoFar, now = Date.now()){
+  if (state === 'pre' || x.linesBusy) return false;
+  if (state === 'post' && x.linesAt && Object.keys(x.lines.goals || {}).length < goalsSoFar) return true;
+  return (x.lines.samples.length < 90 || state === 'in') && (!x.linesAt || (state === 'in' && now - x.linesAt > 30e3));
+}
 // Who was on the ice: { teamId: [athlete ids] } from a core play's personnel
 async function nhlPersonnel(p){
   const pj = await getJSON(String(p.personnel.$ref).replace(/^http:/, 'https:'));
