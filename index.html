@@ -340,9 +340,13 @@ details.acc .tablewrap{max-width:620px}
 .outlbl{font-weight:700}
 .outnote div+div{margin-top:2px}
 .lgf{color:var(--good);font-weight:700}
-.lnrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:baseline}
+.lnrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:baseline}
 .lnrow .lnames span{white-space:nowrap}
 .lnrow .lrk{white-space:nowrap;text-align:right}
+@media (max-width:480px){ /* phones: the stats drop under the names instead of squeezing them */
+  .lnrow{grid-template-columns:auto minmax(0,1fr)}
+  .lnrow .lrk{grid-column:2;text-align:left}
+}
 .lga{color:var(--live);font-weight:700}
 .lrk{font-size:12px;color:var(--muted);white-space:nowrap}
 </style>
