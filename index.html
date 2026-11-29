@@ -1546,7 +1546,7 @@ function renderPlays(g){
       let plays = fbPlays(dr);
       if (live) plays.reverse();
       return `<details class="drive ${dr.isScore ? 'score' : ''}" data-id="${esc(id)}" ${open ? 'open' : ''}>
-        <summary>${img(logoOf(dr.team), 'logo', dr.team?.abbreviation)}<div><div class="res">${esc(dr.displayResult || dr.result || (dr.id === d.current?.id ? 'In progress' : ''))}</div>
+        <summary>${img(logoOf(dr.team), 'logo', dr.team?.abbreviation)}<div><div class="res">${esc(fbDriveResult(g, dr) || dr.displayResult || dr.result || (dr.id === d.current?.id ? 'In progress' : ''))}</div>
         <div class="ds">${esc(dr.description)}${dr.start?.text ? ' · from ' + esc(dr.start.text) : ''}</div></div><span class="small">${esc(dr.plays?.[0]?.period?.number ? 'Q' + dr.plays[0].period.number : '')}</span></summary>
         <ul class="plays">${plays.map(p => playRow(g, p, `Q${p.period?.number} ${p.clock?.displayValue || ''}`)).join('')}</ul></details>`;
     }).join('')}</div>`;
@@ -1810,14 +1810,18 @@ function fbReturnYds(after){
   return /for no gain|\bEnd Of Play\b|^\W*$|^\s*\(/i.test(after) ? 0 : null;
 }
 const fbRetText = y => y == null ? '' : y === 'touchback' ? ' · touchback' : y > 0 ? ` · ${fbYd(y)} return` : y < 0 ? ` · ${fbYd(-y)} loss on return` : ' · no return';
-function fbPlayTag(g, p){
+function fbPlayLabel(g, p){
   const type = p.type?.text || '', text = fbCleanText(p.text).replace(/#\d+\s+/g, '');
-  if (/no play/i.test(type) || /\bNO PLAY\b/.test(text)) return '';
+  // On a scoring play, a "NO PLAY" after the TOUCHDOWN belongs to a re-run conversion try, not to the touchdown
+  const ruled = p.scoringPlay ? text.split(/\bTOUCHDOWN\b/)[0] : text;
+  if (/no play/i.test(type) || /\bNO PLAY\b/.test(ruled)) return '';
+  if (/two-point|2pt|extra point|conversion|pat\b/i.test(type)) return ''; // a conversion try, not a score or takeaway of its own
   const yds = Number(p.statYardage) || 0, abbr = id => g.byId(id)?.team?.abbreviation || '';
   const kickYds = () => Number((text.match(/(\d+)[ -]yards?\s+field goal|field goal attempt from\s+(\d+)\s+yards?/i) || []).slice(1).find(Boolean)) || yds;
   let tag = '';
-  if (/touchdown/i.test(type)) {
-    const kind = /passing/i.test(type) ? 'pass' : /rushing/i.test(type) ? 'run' : /interception/i.test(type) ? 'INT return'
+  // ESPN sometimes files a touchdown as a plain "Pass Reception" or "Rush" with only the play text saying so
+  if (/touchdown/i.test(type) || (p.scoringPlay && /\bTOUCHDOWN\b/.test(text) && !/field goal|safety/i.test(type))) {
+    const kind = /passing|pass reception|pass completion/i.test(type) ? 'pass' : /rushing|^rush$/i.test(type) ? 'run' : /interception/i.test(type) ? 'INT return'
       : /fumble/i.test(type) ? 'fumble return' : /punt/i.test(type) ? (/blocked/i.test(type) ? 'blocked punt return' : 'punt return')
       : /kickoff/i.test(type) ? 'kickoff return' : /field goal/i.test(type) ? 'blocked FG return' : '';
     const ret = /return/.test(kind) ? fbReturnYds(text.replace(/^.*?(?:intercepted|INTERCEPTED|RECOVERED|recovered|punts?|kicks?|blocked)\b/, '')) : null;
@@ -1835,7 +1839,21 @@ function fbPlayTag(g, p){
     const who = abbr(p.end?.team?.id), own = /\(own\)/i.test(type), spot = fbSpot(m);
     tag = `Fumble${who ? ` · ${who} recovers` : own ? ' · recovered' : ' lost'}${spot ? ' at ' + spot : ''}${!own && m ? fbRetText(fbReturnYds(text.slice(m.index + m[0].length))) : ''}`;
   }
+  return tag;
+}
+function fbPlayTag(g, p){
+  const tag = fbPlayLabel(g, p);
   return tag ? `<span class="gstr fbtag">${esc(tag)}</span>` : '';
+}
+// The drive's result with its detail, from the last scoring play or takeaway: "Touchdown · 13-yd pass", "Missed FG · 47 yd"
+function fbDriveResult(g, dr){
+  const plays = dr.plays || [];
+  for (let i = plays.length - 1; i >= 0; i--) {
+    if (/\(own\)/i.test(plays[i].type?.text || '')) continue; // the offense kept the ball: not how the drive ended
+    const tag = fbPlayLabel(g, plays[i]);
+    if (tag) return tag;
+  }
+  return '';
 }
 const FB_SCORE_WORD = { touchdown:'Touchdown', 'field-goal':'Field goal', safety:'Safety' };
 function nflField(g){

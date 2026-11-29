@@ -676,3 +676,22 @@ test('football play tags describe scores and takeaways', async ({ page }) => {
     'Interception at STAN 47 · no return', 'Interception at CHI 2 · touchback', 'Fumble · DET recovers at CHI 28 · 18-yd return',
     'Touchdown · 35-yd INT return', 'Interception at CHI 30 · 2-yd loss on return', '']);
 });
+
+test('football drive headers carry the scoring play or takeaway detail', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const g = { byId: id => ({ team: { abbreviation: { 24: 'STAN', 2567: 'SMU' }[id] } }) };
+    const play = (type, text, statYardage, end) => ({ type: { text: type }, text, statYardage, end: { team: { id: end } } });
+    return [
+      fbDriveResult(g, { plays: [play('Rush', 'D.Green rush left for 9 yards', 9, 2567),
+        play('Passing Touchdown', '(01:33) #7 K.Jennings pass complete short middle to #2 J.Hale caught at STAN03, for 13 yards to the STAN00 TOUCHDOWN', 13, 2567),
+        play('Extra Point Good', 'B.Baird kick attempt good', 0, 2567)] }),
+      fbDriveResult(g, { plays: [play('Fumble Recovery (Own)', 'M.Ford rush middle for 2 yards. FUMBLES, and recovers at STAN 30', 2, 24),
+        play('Interception', '(06:21) Shotgun #8 D.Warren pass intercepted by #8 M.Barnes Jr. at STAN47, End Of Play', 0, 2567)] }),
+      fbDriveResult(g, { plays: [{ ...play('Pass Reception', '(13:05) Shotgun #8 D.Warren pass complete short right to #0 C.High caught at SMU16, for 12 yards to the SMU00 QB hurried by #16 M.White TOUCHDOWN, clock 12:59, 1ST DOWN #8 D.Warren pass attempt failed PENALTY STAN Ineligible Downfield on Pass offsetting SMU Face Mask offsetting. NO PLAY #20 M.Ford rush attempt Successful', 12, 24), scoringPlay: true }] }),
+      fbDriveResult(g, { plays: [{ ...play('Passing Touchdown', 'D.Warren pass complete to C.High for 12 yards TOUCHDOWN', 12, 24), scoringPlay: true },
+        play('Two-Point Pass', 'D.Warren pass intercepted by M.Barnes Jr. at SMU02', 0, 2567)] }),
+      fbDriveResult(g, { plays: [play('Fumble Recovery (Own)', 'M.Ford rush middle for 2 yards. FUMBLES, and recovers at STAN 30', 2, 24), play('Punt', 'R.Smith punts 40 yards', 40, 24)] }),
+    ];
+  });
+  expect(r).toEqual(['Touchdown · 13-yd pass', 'Interception at STAN 47 · no return', 'Touchdown · 12-yd pass', 'Touchdown · 12-yd pass', '']);
+});
