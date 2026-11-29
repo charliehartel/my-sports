@@ -359,8 +359,14 @@ details.acc .tablewrap{max-width:620px}
 .tagx.hot{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
 .tagx.cold{background:color-mix(in srgb,var(--focus) 14%,transparent);color:var(--focus)}
 .tagx.ok{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good)}
-.outgrp{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 2px}
-.outgrp:first-child{margin-top:4px}
+.outgrp{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin:0 0 2px}
+/* each group: a thin bar in its color down the left, players spaced instead of ruled */
+.outblock{border-left:2px solid currentColor;padding:2px 0 2px 12px;margin-top:14px}
+.outblock:first-child{margin-top:4px}
+.outblock .pvl li{border-top:0;padding:5px 0}
+.outblock.ir{border-color:var(--live)}
+.outblock.out{border-color:var(--warn)}
+.outblock.scr{border-color:var(--focus)}
 .outgrp.ir,.outlbl.ir{color:var(--live)}
 .outgrp.out,.outlbl.out{color:var(--warn)}
 .outgrp.scr,.outlbl.scr{color:var(--focus)}
@@ -2680,7 +2686,7 @@ function nhlOutTonight(g){
     };
     return NHL_OUT_GROUPS.map(([k, label]) => {
       const list = all.filter(r => r.grp === k).sort((a, b) => weight(b) - weight(a));
-      return list.length ? `<div class="outgrp ${k}">${esc(label)}</div><ul class="pvl">${list.map(row).join('')}</ul>` : '';
+      return list.length ? `<div class="outblock ${k}"><div class="outgrp ${k}">${esc(label)}</div><ul class="pvl">${list.map(row).join('')}</ul></div>` : '';
     }).join('') + note;
   };
   return `<div class="box"><h3>Out tonight <span class="sub">injuries and scratches, with season stats</span></h3>${twoCols(g, body)}</div>`;
