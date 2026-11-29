@@ -305,7 +305,54 @@ test('preview streaks: games he sat out are skipped and a miss ends the streak',
     return out;
   });
   expect(r.ball.map(x => x.text)).toEqual(['20+ points in 3 straight games']);
-  expect(r.qb).toEqual([{ hot: true, text: '300+ passing yards in 2 straight games' }, { hot: false, text: 'an interception in 3 straight games' }]);
+  expect(r.qb).toEqual([{ hot: true, kind: 'pass300', n: 2, text: '300+ passing yards in 2 straight games' }, { hot: false, kind: 'int', n: 3, text: 'an interception in 3 straight games' }]);
+});
+
+test('streaks for every sport track tonight: basketball, football and baseball', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const log = st => ({ st, date: new Date() });
+    view.px = { logs: {
+      h1: Array.from({ length: 8 }, (_, i) => log({ atBats: '4', hits: i < 7 ? '1' : '0', walks: '0', homeRuns: i < 2 ? '1' : '0' })),
+      h2: Array.from({ length: 7 }, () => log({ atBats: '4', hits: '0', walks: '1' })),
+      sp: [log({ innings: '7.0', earnedRuns: '0' }), log({ innings: '6.1', earnedRuns: '1' }), log({ innings: '8.0', earnedRuns: '1' })],
+    } };
+    const p = id => ({ id, vals: {} });
+    const bat = pxStreaksFor({ league: 'mlb' }, { p: p('h1'), role: 'bat', rank: 1 });
+    const cold = pxStreaksFor({ league: 'mlb' }, { p: p('h2'), role: 'bat', rank: 2 });
+    const sp = pxStreaksFor({ league: 'mlb' }, { p: p('sp'), role: 'sp', rank: 1 });
+    view.px = null;
+    // tonight, from box scores
+    const box = (cats) => ({ s: { boxscore: { players: [{ team: { id: '1' }, statistics: cats }] } } });
+    const nba = pxTonight(box([{ keys: ['minutes', 'points', 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'rebounds', 'assists'], athletes: [{ athlete: { id: 'b1' }, stats: ['30', '24', '4-9', '11', '3'] }] }]));
+    const mlb = pxTonight(box([
+      { type: 'batting', keys: ['hits-atBats', 'atBats', 'runs', 'hits', 'RBIs', 'homeRuns', 'walks'], athletes: [{ athlete: { id: 'h1' }, stats: ['0-2', '2', '0', '0', '0', '0', '0'] }] },
+      { type: 'pitching', keys: ['fullInnings.partInnings', 'hits', 'runs', 'earnedRuns'], athletes: [{ athlete: { id: 'sp' }, stats: ['6.1', '5', '2', '2'] }, { athlete: { id: 'h1' }, stats: ['1.0', '3', '1', '1'] }] }]));
+    const fb = pxTonight(box([
+      { name: 'passing', keys: ['completions/passingAttempts', 'passingYards', 'passingTouchdowns', 'interceptions', 'sacks-sackYardsLost'], athletes: [{ athlete: { id: 'q1' }, stats: ['20/30', '310', '1', '0', '2-14'] }] },
+      { name: 'interceptions', keys: ['interceptions', 'interceptionYards'], athletes: [{ athlete: { id: 'q1' }, stats: ['1', '20'] }] }]));
+    const live = { state: 'in' }, final = { state: 'post' };
+    const tn = (g, kind, n, t) => pxStreakTonight(g, '1', { kind, n }, t)?.text ?? null;
+    return {
+      bat: bat.map(x => [x.kind, x.n]), cold: cold.map(x => [x.kind, x.n]), sp: sp.map(x => x.kind),
+      nbaPts: tn(live, 'pts20', 3, nba.b1), nbaDd: tn(live, 'dd', 3, nba.b1), nbaThrees: tn(final, 'threes', 4, nba.b1),
+      hitsLive: tn(live, 'hits', 7, mlb.h1), hitsFinal: tn(final, 'hits', 7, mlb.h1), mlbHits: mlb.h1.hits, mlbPitchHits: mlb.h1.p_hits,
+      era: tn(live, 'era', 0, mlb.sp),
+      noInt: tn(final, 'noInt', 4, fb.q1), pass300: tn(live, 'pass300', 2, fb.q1), defInts: fb.q1.def_interceptions,
+    };
+  });
+  expect(r.bat).toEqual([['hits', 7], ['hr', 2]]);
+  expect(r.cold).toEqual([['noHits', 7]]);
+  expect(r.sp).toEqual(['era']);
+  expect(r.nbaPts).toBe('extended to 4 tonight');
+  expect(r.nbaDd).toBe('extended to 4 tonight');      // 24 points and 11 rebounds
+  expect(r.nbaThrees).toBe('extended to 5 tonight');
+  expect(r.hitsLive).toBe('0 hits so far tonight');
+  expect(r.hitsFinal).toBe('ended at 7 tonight');
+  expect(r.mlbHits).toBe(0); expect(r.mlbPitchHits).toBe(3); // a two-way player's hits allowed don't count as his hits
+  expect(r.era).toBe('2 ER in 6.1 IP tonight');
+  expect(r.noInt).toBe('extended to 5 tonight');       // the defensive interception isn't one he threw
+  expect(r.defInts).toBe(1);
+  expect(r.pass300).toBe('extended to 3 tonight');
 });
 
 test('preview milestones: skips out players and negative paces, counts this game, singular units', async ({ page }) => {
