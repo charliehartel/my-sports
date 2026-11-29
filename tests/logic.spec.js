@@ -44,6 +44,60 @@ test('a regional Browns game is "not on Bay Area TV" when the 49ers have the sam
   expect(label).toBe('Not on Bay Area TV / KPIX 5 has the 49ers');
 });
 
+test('season leaders align values at the right edge with or without ranks', async ({ page }) => {
+  for (const width of [1000, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const layouts = await page.evaluate(() => {
+      const away = { team: { id: '101', abbreviation: 'A', displayName: 'Away Team' } };
+      const home = { team: { id: '102', abbreviation: 'H', displayName: 'Home Team' } };
+      const categories = stats => stats.map(([name, displayValue], i) => ({
+        name, displayName: name,
+        leaders: [{ athlete: { id: String(i + 1), displayName: 'A Long Player Surname' }, displayValue }],
+      }));
+      const preview = (league, stats) => pxLeaders({ league, away, home, s: {
+        leaders: [away, home].map(c => ({ team: c.team, leaders: categories(stats) })),
+      } });
+      const skater = (id, goals, assists) => ({
+        id, name: 'A Long Player Surname',
+        vals: Object.fromEntries(Object.entries({ goals, assists, points: goals + assists }).map(([k, value]) => [k, { value }])),
+      });
+      view.s = {};
+      view.px = { done: true, ranks: { 1: { avgPoints: '8th', passingYards: 'Tied-15th' }, 2: { avgAssists: 'Tied-103rd' } } };
+      const players = { team: [skater('1', 12, 4), skater('2', 7, 18)] };
+      view.nx = { players: { 101: players, 102: players }, roster: {}, ranks: { 1: { goals: '8th' }, 2: { assists: 'Tied-103rd' } } };
+      const host = document.createElement('div');
+      host.className = 'wrap';
+      document.body.append(host);
+      const measure = html => {
+        host.innerHTML = html;
+        return [...host.querySelectorAll('.two > div')].map(col => {
+          const rows = [...col.querySelectorAll('li')];
+          const edges = rows.map(row => row.querySelector('.num').getBoundingClientRect().right);
+          const ranks = [...col.querySelectorAll('.lrk')].filter(rank => rank.textContent);
+          return {
+            ranks: ranks.length,
+            rankBeforeValue: ranks.every(rank => rank.getBoundingClientRect().right < rank.closest('li').querySelector('.num').getBoundingClientRect().left),
+            aligned: edges.length > 1 && edges.every(edge => Math.abs(edge - col.getBoundingClientRect().right) < 1),
+            fits: col.scrollWidth <= col.clientWidth + 1,
+          };
+        });
+      };
+      const result = {
+        nba: measure(preview('nba', [['pointsPerGame', '22'], ['assistsPerGame', '7'], ['reboundsPerGame', '10.2']])),
+        nfl: measure(preview('nfl', [['passingYards', '250/368, 3,029 YDS, 21 TD, 5 INT'], ['sacks', '7.5']])),
+        nhl: measure(nhlLeaders({ league: 'nhl', state: 'pre', away, home })),
+      };
+      host.remove();
+      view.s = null;
+      view.px = null;
+      view.nx = null;
+      return result;
+    });
+    const aligned = ranks => Array(2).fill({ ranks, rankBeforeValue: true, aligned: true, fits: true });
+    expect(layouts).toEqual({ nba: aligned(2), nfl: aligned(1), nhl: aligned(2) });
+  }
+});
+
 test('NBA rating formulas', async ({ page }) => {
   const m = await page.evaluate(() => nbaMetrics({ gp: 19, pts: 2230, pa: 2223, fga: 1692, fgm: 797, fta: 461, tpm: 278, tpa: 770, oreb: 214, tov: 256, ast: 506, reb: 858, astTo: 1.98 }));
   expect(m.ortg).toBeCloseTo(115.1, 1);
