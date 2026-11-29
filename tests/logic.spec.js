@@ -724,3 +724,14 @@ test('NHL: a likely TV timeout at the first stoppage past 6, 10 or 14 minutes, e
   });
   expect(r).toEqual({ first: 'TV timeout', second: null, icing: null, beforeMark: null, playing: null, afterPP: 'TV timeout', duringPP: null });
 });
+
+test('game page: Pregame tab during and after games', async ({ page }) => {
+  const r = await page.evaluate(() => ({
+    pre: tabList({ league: 'nhl', state: 'pre' }).map(t => t.label),
+    live: tabList({ league: 'nhl', state: 'in' }).map(t => t.label),
+    post: tabList({ league: 'nba', state: 'post' }).map(t => t.label),
+  }));
+  expect(r.pre).toEqual(['Preview']);
+  expect(r.live).toEqual(['Gamecast', 'Box Score', 'Team Stats', 'Play-by-Play', 'Pregame']);
+  expect(r.post).toEqual(['Box Score', 'Team Stats', 'Summary', 'Play-by-Play', 'Pregame']);
+});
