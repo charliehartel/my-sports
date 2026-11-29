@@ -23,6 +23,12 @@ export const TEAMS = {
   valkyries: { league: 'wnba', sport: 'basketball', espnId: '129689', words: ['valkyries'], paths: ['valkyries', 'golden-state-valkyries'] },
   stanford:  { league: 'college-football', sport: 'football', espnId: '24', words: ['stanford'], paths: ['stanford', 'stanford-cardinal'] },
   earthquakes: { league: 'usa.1', sport: 'soccer', espnId: '191', words: ['earthquakes', 'quakes'], paths: ['earthquakes', 'san-jose-earthquakes'] },
+  // Chicago
+  bulls:     { league: 'nba', sport: 'basketball', espnId: '4',  words: ['bulls'], paths: ['bulls', 'chicago-bulls'] },
+  bears:     { league: 'nfl', sport: 'football',   espnId: '3',  words: ['bears'], paths: ['bears', 'chicago-bears'] },
+  whitesox:  { league: 'mlb', sport: 'baseball',   espnId: '4',  words: ['white sox'], paths: ['white-sox', 'chicago-white-sox'] },
+  cubs:      { league: 'mlb', sport: 'baseball',   espnId: '16', words: ['cubs'], paths: ['cubs', 'chicago-cubs'] },
+  blackhawks: { league: 'nhl', sport: 'hockey',    espnId: '4',  words: ['blackhawks'], paths: ['blackhawks', 'chicago-blackhawks'] },
   // New York
   mets:      { league: 'mlb', sport: 'baseball',   espnId: '21', words: ['mets'], paths: ['mets', 'new-york-mets'] },
   nygiants:  { league: 'nfl', sport: 'football',   espnId: '19', words: ['ny giants', 'new york giants', 'giants'], not: ['sf giants', 'san francisco giants'], paths: ['new-york-giants', 'ny-giants'] },
@@ -61,18 +67,24 @@ export const RSS_SOURCES = [
       knicks:    ['https://www.nytimes.com/athletic/rss/nba/knicks/'],
       yankees:   ['https://www.nytimes.com/athletic/rss/mlb/yankees/'],
       jets:      ['https://www.nytimes.com/athletic/rss/nfl/jets/'],
+      bulls:     ['https://www.nytimes.com/athletic/rss/nba/bulls/'],
+      bears:     ['https://www.nytimes.com/athletic/rss/nfl/bears/'],
+      whitesox:  ['https://www.nytimes.com/athletic/rss/mlb/white-sox/', 'https://www.nytimes.com/athletic/rss/mlb/whitesox/'],
+      cubs:      ['https://www.nytimes.com/athletic/rss/mlb/cubs/'],
+      blackhawks: ['https://www.nytimes.com/athletic/rss/nhl/blackhawks/'],
     },
   },
   {
     // Official team news: everything is about the team, so only promos are dropped.
-    id: 'team', name: 'Team site', domains: ['clevelandbrowns.com', '49ers.com', 'giants.com', 'newyorkjets.com'], scope: 'official',
-    names: { browns: 'ClevelandBrowns.com', niners: '49ers.com', nygiants: 'Giants.com', jets: 'NewYorkJets.com' },
+    id: 'team', name: 'Team site', domains: ['clevelandbrowns.com', '49ers.com', 'giants.com', 'newyorkjets.com', 'chicagobears.com'], scope: 'official',
+    names: { browns: 'ClevelandBrowns.com', niners: '49ers.com', nygiants: 'Giants.com', jets: 'NewYorkJets.com', bears: 'ChicagoBears.com' },
     // NBA.com (Cavs) refuses these requests (HTTP 403), so there's no Cavs team-site feed.
     feeds: {
       browns:    ['https://www.clevelandbrowns.com/rss/news', 'https://www.clevelandbrowns.com/news/rss'],
       niners:    ['https://www.49ers.com/rss/news'],
       nygiants:  ['https://www.giants.com/rss/news'],
       jets:      ['https://www.newyorkjets.com/rss/news'],
+      bears:     ['https://www.chicagobears.com/rss/news'],
     },
   },
   {
@@ -83,6 +95,8 @@ export const RSS_SOURCES = [
       giants:    ['https://www.mlb.com/giants/feeds/news/rss.xml'],
       mets:      ['https://www.mlb.com/mets/feeds/news/rss.xml'],
       yankees:   ['https://www.mlb.com/yankees/feeds/news/rss.xml'],
+      whitesox:  ['https://www.mlb.com/whitesox/feeds/news/rss.xml'],
+      cubs:      ['https://www.mlb.com/cubs/feeds/news/rss.xml'],
     },
   },
   {
@@ -135,6 +149,27 @@ export const RSS_SOURCES = [
     // Stanford Athletics (official). One feed covers every sport; each item names its sport, so keep football.
     id: 'gostanford', name: 'GoStanford', domains: ['gostanford.com'], scope: 'official',
     feeds: { stanford: [{ url: 'https://gostanford.com/rss?path=football', sport: 'Football' }] },
+  },
+  // ---- Chicago outlets ----
+  {
+    id: 'suntimes', name: 'Chicago Sun-Times', domains: ['suntimes.com'], scope: 'team-feed',
+    feeds: {
+      bulls:      ['https://chicago.suntimes.com/rss/bulls/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
+      bears:      ['https://chicago.suntimes.com/rss/bears/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
+      whitesox:   ['https://chicago.suntimes.com/rss/white-sox/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
+      cubs:       ['https://chicago.suntimes.com/rss/cubs/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
+      blackhawks: ['https://chicago.suntimes.com/rss/blackhawks/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
+    },
+  },
+  {
+    id: 'tribune', name: 'Chicago Tribune', domains: ['chicagotribune.com'], scope: 'team-feed',
+    feeds: {
+      bulls:      ['https://www.chicagotribune.com/sports/chicago-bulls/feed/', 'https://www.chicagotribune.com/sports/bulls/feed/'],
+      bears:      ['https://www.chicagotribune.com/sports/chicago-bears/feed/', 'https://www.chicagotribune.com/sports/bears/feed/'],
+      whitesox:   ['https://www.chicagotribune.com/sports/white-sox/feed/', 'https://www.chicagotribune.com/sports/chicago-white-sox/feed/'],
+      cubs:       ['https://www.chicagotribune.com/sports/cubs/feed/', 'https://www.chicagotribune.com/sports/chicago-cubs/feed/'],
+      blackhawks: ['https://www.chicagotribune.com/sports/blackhawks/feed/', 'https://www.chicagotribune.com/sports/chicago-blackhawks/feed/'],
+    },
   },
   // ---- New York outlets ----
   // Tried and not usable: NY Daily News (refuses these requests, HTTP 403), SNY (no feeds) and the

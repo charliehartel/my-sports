@@ -26,7 +26,7 @@ test('the header title switches views', async ({ page }) => {
   await page.goto('/#/');
   await ready(page, '.qteam');
   await expect(page.locator('#view')).toHaveValue('cleveland');
-  await expect(page.locator('#view option')).toHaveText(['Cleveland', 'Bay Area', 'NYC Cool', 'NYC Lame']);
+  await expect(page.locator('#view option')).toHaveText(['Cleveland', 'Bay Area', 'Chicago', 'NYC Cool', 'NYC Lame']);
   await page.selectOption('#view', 'bayarea');
   await expect(page).toHaveURL(/\?view=bayarea#\/$/);
   await ready(page, '.qteam');
@@ -97,6 +97,20 @@ test('box score lists my team first, even when it is the home team', async ({ pa
   await page.locator('.srow').filter({ has: page.locator('.wl') }).filter({ has: page.locator('.vs', { hasText: /^vs$/ }) }).first().click();
   await ready(page, '.score-hero');
   await expect(page.locator('.panel .box .teamhead').first()).toContainText('San Jose Sharks');
+});
+
+test('Chicago group', async ({ page }) => {
+  await page.goto('/#/');
+  await ready(page, '.qteam');
+  await page.selectOption('#view', 'chicago');
+  await expect(page).toHaveURL(/\?view=chicago#\/$/);
+  await ready(page, '.qteam');
+  await expect(page).toHaveTitle('My Sports · Chicago');
+  await expect(page.locator('.qteam .qname')).toHaveText(['Bulls', 'Bears', 'White Sox', 'Cubs', 'Blackhawks']);
+  // two Chicago baseball teams: each opens its own page
+  await page.locator('.qteam', { hasText: 'White Sox' }).click();
+  await ready(page, '.team-hero');
+  await expect(page.locator('.team-hero')).toContainText('Chicago White Sox');
 });
 
 test('NYC Cool and NYC Lame groups', async ({ page }) => {
