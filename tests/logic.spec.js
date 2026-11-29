@@ -143,11 +143,14 @@ test('NHL lines: five-on-five lines, power play and penalty kill units, goals wi
           g7: { team: '18', strength: 'short-handed', on: pk },
           g8: { team: '18', strength: 'power-play', on: pp } } } };
     const l = nhlLines('18');
+    const lz = nhlLines('18', () => '17'); // every faceoff in COL's end: SJ's offensive zone
     const out = { fwd: l.fwd.map(x => x.ids.join(',')), def: l.def.map(x => x.ids.join(',')), pp: l.pp.map(x => x.ids.join(',')), pk: l.pk.map(x => x.ids.join(',')), n: l.n, ppSamples: l.pp[0].c,
       credit: (() => { const c = nhlGoalCredit('18', l); return { line1: c.get(l.fwd[0]), pair1: c.get(l.def[0]), pk1: c.get(l.pk[0]), pp1: c.get(l.pp[0]) || null }; })() };
+    out.zones = [lz.fwd[0].zones, lz.def[0].zones, lz.pp[0]?.zones ?? null];
     view.nx = null;
     return out;
   });
+  expect(r.zones).toEqual([{ oz: 3, dz: 0, nz: 0 }, { oz: 3, dz: 0, nz: 0 }, null]); // five-on-five faceoffs only
   expect(r.fwd).toEqual(['a1,a2,a3']);
   expect(r.def).toEqual(['d1,d2']);
   expect(r.pp).toEqual(['a1,a2,a3,a4,d1']);
@@ -985,6 +988,77 @@ test('NHL expected goals and high-danger chances', async ({ page }) => {
   expect(r.col).toEqual({ att: 4, shots: 2, hd: 1 });                       // the empty-net goals are attempts but not chances
   expect(r.goalHd).toBe(true);                                             // 9 feet out in the 2nd, toward the other net
   expect(r.rows.map(x => [x[0], x[1], x[3], x[4]])).toEqual([['SJ', '1', '3', '6'], ['COL', '2', '1', '4']]);
+});
+
+test('NHL goalies against expected, even-strength share adjusted for score, and faceoff zones', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const away = { homeAway: 'away', score: '1', team: { id: '18', abbreviation: 'SJ' } }, home = { homeAway: 'home', score: '2', team: { id: '17', abbreviation: 'COL' } };
+    const ev = { abbreviation: 'even-strength' };
+    let n = 0;
+    const play = (type, team, x, y, extra = {}) => ({ id: String(++n), type: { text: type }, team: { id: team }, period: { number: 1 }, clock: { displayValue: `${n}:00` }, coordinate: { x, y }, strength: ev, text: type, ...extra });
+    const saver = (id, name) => ({ type: 'saver', athlete: { id, displayName: name } });
+    const plays = [
+      { id: String(++n), type: { text: 'Period Start' }, period: { number: 1 }, clock: { displayValue: '0:00' } },
+      play('Face Off', '18', 0, 0),                                                         // after the period start: center ice
+      play('Shot', '18', 80, 5, { participants: [{ type: 'shooter' }, saver('g17', 'Wedge Goalie')] }), // SJ attacks +x
+      play('Stoppage', '', 0, 0, { coordinate: null, text: 'Goalie Stopped' }),
+      play('Face Off', '17', 0, 0, { coordinate: null }),                                    // where the save was: SJ's offensive zone
+      play('Shot', '17', -70, 0, { participants: [{ type: 'shooter' }, saver('g18', 'Ned Goalie')] }),
+      play('Goal', '17', -82, 0, { participants: [{ type: 'scorer' }] }),                    // goes to the goalie last in net: Ned
+      play('Face Off', '18', 0, 0, { coordinate: null }),                                    // after a goal: center ice
+      play('Hit', '17', 40, 10),
+      play('Interference', '17', 40, 10, { type: { text: 'Interference', penaltyMinutes: '2' } }),
+      play('Face Off', '18', 0, 0, { coordinate: null }),                                    // after a COL penalty: in COL's end
+      play('Missed', '18', 60, 20, { strength: { abbreviation: 'power-play' }, participants: [{ type: 'shooter' }, { athlete: { id: 'g17', displayName: 'Wedge Goalie' } }] }),
+      play('Stoppage', '', 30, 30, { text: 'Off-side' }),
+      play('Face Off', '18', 0, 0, { coordinate: null }),                                    // offside: neutral zone, even past the blue line
+      play('Stoppage', '', -10, 20, { text: 'Icing' }),
+      play('Face Off', '18', 0, 0, { coordinate: null }),                                    // SJ iced it from its own half: SJ's end
+      play('Stoppage', '', -80, 3, { text: 'Goalie Stopped' }), play('Stoppage', '', 0, -39, { text: 'TV Timeout' }),
+      play('Face Off', '18', 0, 0, { coordinate: null }),                                    // the TV timeout's spot doesn't count
+    ];
+    const g = { league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 1 } }, s: { plays, boxscore: { players: [] } } };
+    view.s = { header: { season: { type: 2 } } };
+    const ch = nhlChances(g), zones = nhlFaceoffZones(g);
+    view.s = null;
+    const gk = Object.fromEntries(ch.goalies.map(x => [x.name, { ga: x.ga, faced: x.faced }]));
+    return {
+      weights: [NHL_SCORE_WEIGHT(0), +NHL_SCORE_WEIGHT(1).toFixed(3), +NHL_SCORE_WEIGHT(-1).toFixed(3), +NHL_SCORE_WEIGHT(5).toFixed(3)],
+      gk, zones: [...zones.values()],
+      evSJ: [ch.by['18'].evAtt, +ch.by['18'].evAdj.toFixed(3)], evCOL: [ch.by['17'].evAtt, +ch.by['17'].evAdj.toFixed(3)],
+    };
+  });
+  expect(r.weights).toEqual([1, 1.087, 0.926, 1.22]); // leading by one counts a bit more, trailing a bit less; capped at three
+  expect(r.gk).toEqual({ 'Wedge Goalie': { ga: 0, faced: 2 }, 'Ned Goalie': { ga: 1, faced: 2 } });
+  expect(r.zones).toEqual(['nz', '17', 'nz', '17', 'nz', '18', '18']); // '17': the faceoff was in COL's end
+  expect(r.evSJ).toEqual([1, 1]);                    // the power-play miss isn't even strength
+  expect(r.evCOL).toEqual([2, 2]);                   // both before COL led
+});
+
+test('NHL goalies: a relief goalie charged with a goal before his first save; one team\'s direction gives the other\'s', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const away = { homeAway: 'away', score: '0', team: { id: '18', abbreviation: 'SJ' } }, home = { homeAway: 'home', score: '1', team: { id: '17', abbreviation: 'COL' } };
+    const play = (id, type, team, x, extra = {}) => ({ id, type: { text: type }, team: { id: team }, period: { number: 1 }, clock: { displayValue: '5:00' }, coordinate: { x, y: 0 }, strength: { abbreviation: 'even-strength' }, text: type, ...extra });
+    const save = (id, name) => ({ participants: [{ type: 'shooter' }, { type: 'saver', athlete: { id, displayName: name } }] });
+    const plays = [
+      play('0', 'Face Off', '18', 0, { coordinate: null }),        // the opening faceoff, at center
+      play('1', 'Shot', '17', -70, save('start', 'Starter')),     // COL shoots at SJ's starter
+      play('2', 'Goal', '17', -80, { participants: [{ type: 'scorer' }] }), // the relief goalie was already in
+      play('2f', 'Face Off', '18', 0, { coordinate: null }),       // after the goal, at center
+      play('3', 'Shot', '17', -70, save('relief', 'Reliever')),
+      play('4', 'Stoppage', '', 80, { text: 'Puck in Netting' }),
+      play('5', 'Face Off', '18', 0, { coordinate: null }),        // at x = +80: COL's end, though COL attacks −x and SJ hasn't shot
+    ];
+    const g = { league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 1 } }, s: { plays, boxscore: { players: [] } } };
+    view.s = { header: { season: { type: 2 } } };
+    view.nx = { players: {}, roster: { 18: [{ playerId: 'relief', displayName: 'Reliever', position: { $ref: 'x/positions/5' } }, { playerId: 'start', displayName: 'Starter', position: { $ref: 'x/positions/5' } }], 17: [] },
+      lines: { samples: [], seen: {}, goals: { 2: { team: '17', on: { 18: ['relief', 'a1'], 17: ['c1'] } } } } };
+    const ch = nhlChances(g), zones = [...nhlFaceoffZones(g).values()];
+    view.s = null; view.nx = null;
+    return { gk: Object.fromEntries(ch.goalies.map(x => [x.id, x.ga])), zones };
+  });
+  expect(r.gk).toEqual({ start: 0, relief: 1 });
+  expect(r.zones).toEqual(['nz', 'nz', '17']);
 });
 
 test('hockey shots table shows every regulation period like the line score', async ({ page }) => {
