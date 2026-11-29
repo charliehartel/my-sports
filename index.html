@@ -332,6 +332,15 @@ details.acc .tablewrap{max-width:620px}
 .tagx.hot{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
 .tagx.cold{background:color-mix(in srgb,var(--focus) 14%,transparent);color:var(--focus)}
 .tagx.ok{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good)}
+.outgrp{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 2px}
+.outgrp:first-child{margin-top:4px}
+.outgrp.ir,.outlbl.ir{color:var(--live)}
+.outgrp.out,.outlbl.out{color:var(--warn)}
+.outgrp.scr,.outlbl.scr{color:var(--focus)}
+.outlbl{font-weight:700}
+.outnote div+div{margin-top:2px}
+.lgf{color:var(--good);font-weight:700}
+.lga{color:var(--live);font-weight:700}
 .lrk{font-size:12px;color:var(--muted);white-space:nowrap}
 </style>
 </head>
@@ -2212,7 +2221,7 @@ async function loadNhlExtra(g, state){
     redraw();
   }
   // Lines: who was on the ice at even-strength faceoffs (live: new faceoffs every 30 seconds)
-  if (state !== 'pre' && !x.linesBusy && x.lines.samples.length < 90 && (!x.linesAt || (state === 'in' && Date.now() - x.linesAt > 30e3))) {
+  if (nhlLinesDue(x, state, (g.s.plays || []).filter(p => p.scoringPlay && !isShootout(p)).length)) {
     x.linesBusy = true;
     nhlLoadLines(id).catch(() => {}).finally(() => { x.linesBusy = false; redraw(); });
   }
@@ -2302,6 +2311,21 @@ function nhlStatLine(tid, aid){
 const rankText = r => r ? r.replace(/^Tied-/, 'T-') + ' in NHL' : '';
 const nhlInjuries = tid => ((view.s.injuries || []).find(t => String(t.team?.id) === tid)?.injuries || []);
 const nhlScratches = tid => (view.nx?.roster[tid] || []).filter(e => e.scratched);
+const NHL_POS_ID = { 1:'C', 2:'LW', 3:'RW', 4:'D', 5:'G', 8:'W' };
+// A roster entry's position: from season stats, else ESPN's position id ("…/positions/4" is D)
+const nhlRosterPos = (tid, e) => nhlPos(tid, e.playerId) || NHL_POS_ID[String(e.position?.$ref || '').match(/positions\/(\d+)/)?.[1]] || '';
+/* Everyone out tonight in three groups: injured reserve, other injuries (out, day-to-day), and healthy scratches.
+   Injured players ESPN also marks scratched stay in their injury group. */
+const NHL_OUT_GROUPS = [['ir', 'Injured reserve'], ['out', 'Out'], ['scr', 'Scratched']];
+function nhlOutList(tid){
+  const inj = nhlInjuries(tid).map(i => ({ id:String(i.athlete?.id), name:i.athlete?.displayName, short:i.athlete?.shortName || i.athlete?.displayName,
+    pos:i.athlete?.position?.abbreviation, tag:i.status || 'Injured', grp:/injured reserve|^ir\b/i.test(i.status || '') ? 'ir' : 'out',
+    why:[i.details?.type, i.details?.detail].filter(Boolean).join(', '), back:i.details?.returnDate }));
+  const injIds = new Set(inj.map(i => i.id));
+  const scr = nhlScratches(tid).filter(e => !injIds.has(String(e.playerId))).map(e => ({ id:String(e.playerId), name:nhlName(tid, e.playerId, e.displayName),
+    short:e.displayName, pos:nhlRosterPos(tid, e), tag:'Scratched', grp:'scr', why:'' }));
+  return [...inj, ...scr];
+}
 function nhlOutIds(tid){ return new Set([...nhlInjuries(tid).map(i => String(i.athlete?.id)), ...nhlScratches(tid).map(e => String(e.playerId))]); }
 const nhlName = (tid, aid, fallback) => nhlPlayer(tid, aid)?.p?.name || fallback || '';
 const nhlPos = (tid, aid, fallback) => fallback || nhlPlayer(tid, aid)?.p?.pos || '';
@@ -2336,21 +2360,23 @@ function nhlGoalies(g){
 function nhlOutTonight(g){
   const x = view.nx;
   const body = t => {
-    const inj = nhlInjuries(t.id).map(i => ({ id:String(i.athlete?.id), name:i.athlete?.displayName, pos:i.athlete?.position?.abbreviation,
-      tag:i.status || 'Injured', why:[i.details?.type, i.details?.detail].filter(Boolean).join(', '), back:i.details?.returnDate }));
-    const injIds = new Set(inj.map(i => i.id));
-    const scr = nhlScratches(t.id).filter(e => !injIds.has(String(e.playerId))).map(e => ({ id:String(e.playerId), name:nhlName(t.id, e.playerId, e.displayName), pos:nhlPos(t.id, e.playerId), tag:'Scratched', why:'' }));
-    // most important first: goalies, then by points
+    // most important first within each group: goalies, then by points
     const weight = r => { const f = nhlPlayer(t.id, r.id); return f ? (f.goalie ? 1000 + (Number(sv(f.p, 'games')) || 0) : Number(sv(f.p, 'points')) || 0) : -1; };
-    const all = [...inj, ...scr].sort((a, b) => weight(b) - weight(a));
+    const all = nhlOutList(t.id);
     const note = x?.rosterAt && !nhlScratches(t.id).length ? `<div class="meta" style="margin-top:6px">Scratches not announced yet.</div>` : '';
     if (!all.length) return `<div class="empty">Nobody listed.</div>${note}`;
-    return `<ul class="pvl">${all.map(r => {
+    const row = r => {
       const back = r.back ? new Date(r.back + 'T12:00:00') : null;
       const meta = [r.why, back && !isNaN(back) ? `expected back ${shortDate(back)}` : ''].filter(Boolean).join(' · ');
-      return `<li><div class="top"><span class="nm">${esc(r.name)}</span><span class="small">${esc(r.pos || '')}</span><span class="tagx ${/day-to-day|questionable/i.test(r.tag) ? '' : 'out'}">${esc(r.tag)}</span></div>
+      // the group says it; only an unusual status (day-to-day, questionable) gets its own tag
+      const odd = r.grp === 'out' && !/^out$/i.test(r.tag);
+      return `<li><div class="top"><span class="nm">${esc(r.name)}</span><span class="small">${esc(r.pos || '')}</span>${odd ? `<span class="tagx">${esc(r.tag)}</span>` : ''}</div>
         ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}<div class="meta">${esc(nhlStatLine(t.id, r.id) || 'Loading stats…')}</div></li>`;
-    }).join('')}</ul>${note}`;
+    };
+    return NHL_OUT_GROUPS.map(([k, label]) => {
+      const list = all.filter(r => r.grp === k).sort((a, b) => weight(b) - weight(a));
+      return list.length ? `<div class="outgrp ${k}">${esc(label)}</div><ul class="pvl">${list.map(row).join('')}</ul>` : '';
+    }).join('') + note;
   };
   return `<div class="box"><h3>Out tonight <span class="sub">injuries and scratches, with season stats</span></h3>${twoCols(g, body)}</div>`;
 }
@@ -2421,14 +2447,14 @@ function nhlStreakTonight(g, tid, r, tn){
   const add = k => tn?.[k] || 0;
   switch (r.kind) {
     case 'points': case 'goals': case 'assists':
-      return add(r.kind) ? ext(r.n) : live ? { cls:'', text:`on the line: no ${r.kind === 'points' ? 'points' : r.kind} yet tonight` } : ended(r.n);
+      return add(r.kind) ? ext(r.n) : live ? { cls:'', text:`no ${r.kind === 'points' ? 'points' : r.kind} yet tonight` } : ended(r.n);
     case 'noPoints': case 'noGoals': {
       const k = r.kind === 'noPoints' ? 'points' : 'goals';
       return add(k) ? { cls:'ok', text:`snapped tonight (${add(k)} ${add(k) === 1 ? k.replace(/s$/, '') : k})` } : live ? { cls:'', text:'still looking tonight' } : { cls:'out', text:`now ${r.n + 1} games` };
     }
     case 'last5': return add('points') ? { cls:'ok', text:`+${add('points')} tonight` } : null;
-    case 'win': return live ? { cls:'', text:'on the line tonight' } : won ? ext(r.n) : ended(r.n);
-    case 'winless': return live ? { cls:'', text:'on the line tonight' } : won ? { cls:'ok', text:'snapped with a win tonight' } : { cls:'out', text:`now ${r.n + 1} starts` };
+    case 'win': return live ? null : won ? ext(r.n) : ended(r.n);
+    case 'winless': return live ? null : won ? { cls:'ok', text:'snapped with a win tonight' } : { cls:'out', text:`now ${r.n + 1} starts` };
     case 'sv': return tn?.shotsAgainst ? { cls:'', text:`${(tn.saves / tn.shotsAgainst).toFixed(3).replace(/^0/, '')} tonight (${tn.saves}/${tn.shotsAgainst})` } : null;
   }
   return null;
@@ -2445,9 +2471,18 @@ function nhlStreaks(g){
     const shown = pre ? rows : rows.filter(r => tonight[r.id]);
     if (!shown.length) return `<div class="empty">No notable streaks${pre ? '' : ' among tonight’s players'}.</div>`;
     shown.sort((a, b) => b.hot - a.hot);
-    return `<ul class="pvl">${shown.map(r => {
-      const tn = pre ? null : nhlStreakTonight(g, t.id, r, tonight[r.id]);
-      return `<li><div class="top"><span class="tagx ${r.hot ? 'hot' : 'cold'}">${r.hot ? 'Hot' : 'Cold'}</span><span class="nm">${esc(r.name)}</span><span class="small">${esc(r.pos || '')}</span>${pre && out.has(r.id) ? '<span class="tagx out">Out</span>' : ''}${tn ? `<span class="tagx ${tn.cls}">${esc(tn.text)}</span>` : ''}</div><div class="meta">${esc(r.text)}${pre ? '' : ' coming into tonight'}</div></li>`;
+    // one row per player and kind (hot or cold), each streak on its own line with what tonight has done to it
+    const players = [];
+    for (const r of shown) {
+      const have = players.find(x => x.id === r.id && x.hot === r.hot);
+      have ? have.list.push(r) : players.push({ ...r, list:[r] });
+    }
+    return `<ul class="pvl">${players.map(pl => {
+      const lines = pl.list.map(r => {
+        const tn = pre ? null : nhlStreakTonight(g, t.id, r, tonight[r.id]);
+        return `<div class="meta">${esc(r.text)}${pre ? '' : ' coming into tonight'}${tn ? ` <span class="tagx ${tn.cls}">${esc(tn.text)}</span>` : ''}</div>`;
+      }).join('');
+      return `<li><div class="top"><span class="tagx ${pl.hot ? 'hot' : 'cold'}">${pl.hot ? 'Hot' : 'Cold'}</span><span class="nm">${esc(pl.name)}</span><span class="small">${esc(pl.pos || '')}</span>${pre && out.has(pl.id) ? '<span class="tagx out">Out</span>' : ''}</div>${lines}</li>`;
     }).join('')}</ul>`;
   };
   // the most recent game in anyone's log, so it's clear which games are counted
@@ -2489,9 +2524,18 @@ function nhlPreview(g){
   g.state === 'pre' ? `<div class="note">Scratches are checked every 5 minutes before the game. Box score, gamecast and play-by-play appear once the game starts.</div>` : ''].join('');
 }
 // Box score footer: each team's scratches, once ESPN lists them.
+// Box score footer: who's out for each team, by group, with positions
 function nhlScratchNote(g){
-  const parts = nhlSides(g).map(t => { const sc = nhlScratches(t.id); return sc.length ? `<b>${esc(t.abbr)}</b> ${esc(sc.map(e => e.displayName).join(', '))}` : ''; }).filter(Boolean);
-  return parts.length ? `<div class="note">Scratches: ${parts.join(' · ')}</div>` : '';
+  const last = r => String(r.short || r.name || '').replace(/^[A-Z][a-z]?\.\s*/, '');
+  const parts = nhlSides(g).map(t => {
+    const all = nhlOutList(t.id);
+    const groups = NHL_OUT_GROUPS.map(([k, label]) => {
+      const list = all.filter(r => r.grp === k);
+      return list.length ? `<span class="outlbl ${k}">${esc(label === 'Injured reserve' ? 'IR' : label)}</span> ${esc(list.map(r => `${last(r)}${r.pos ? ' ' + r.pos : ''}`).join(', '))}` : '';
+    }).filter(Boolean);
+    return groups.length ? `<div><b>${esc(t.abbr)}</b> ${groups.join(' · ')}</div>` : '';
+  }).filter(Boolean);
+  return parts.length ? `<div class="note outnote">${parts.join('')}</div>` : '';
 }
 
 /* ---------- Rich previews: basketball (NBA, WNBA) and football (NFL, college) ----------
@@ -3025,58 +3069,112 @@ function nhlToiOutliers(g, elapsed){
     `<li><div class="top"><span class="tagx ${r.up ? 'hot' : 'cold'}">${r.up ? 'More' : 'Less'}</span><span>${esc(r.text)}</span></div></li>`).join('')}</ul>`;
 }
 // Lines: sample who is on the ice at faceoffs (ESPN's core play-by-play has each play's personnel).
+// Whether to look at the play-by-play for lines again: the first time after puck drop; every 30 seconds while live
+// (past the faceoff cap, still for new goals); and once more after the final if a goal (an overtime winner, say)
+// came after the last live look.
+function nhlLinesDue(x, state, goalsSoFar, now = Date.now()){
+  if (state === 'pre' || x.linesBusy) return false;
+  if (state === 'post' && x.linesAt && Object.keys(x.lines.goals || {}).length < goalsSoFar) return true;
+  return (x.lines.samples.length < 90 || state === 'in') && (!x.linesAt || (state === 'in' && now - x.linesAt > 30e3));
+}
+// Who was on the ice: { teamId: [athlete ids] } from a core play's personnel
+async function nhlPersonnel(p){
+  const pj = await getJSON(String(p.personnel.$ref).replace(/^http:/, 'https:'));
+  const on = {};
+  for (const c of pj.playPersonnel || []) {
+    const tid = String(c.competitor?.$ref || '').match(/competitors\/(\d+)/)?.[1];
+    if (tid) on[tid] = (c.entries || []).map(e => String(e.athlete?.$ref || '').match(/athletes\/(\d+)/)?.[1]).filter(Boolean);
+  }
+  return on;
+}
 async function nhlLoadLines(id){
   const x = view.nx;
   x.linesAt = Date.now();
+  const goals = x.lines.goals ||= {};
   const room = 90 - Object.keys(x.lines.seen).length;
-  if (room <= 0) return;
+  // past the faceoff cap, look again only for a goal whose on-ice players aren't loaded yet
+  const goalsSoFar = (view.s?.plays || []).filter(p => p.scoringPlay && !isShootout(p)).length;
+  if (room <= 0 && Object.keys(goals).length >= goalsSoFar) return;
   const d = await getJSON(`${NHL_CORE}/events/${id}/competitions/${id}/plays?limit=1000`);
+  // every goal's skaters, for each line's goals for and against (goals aren't capped: there are only a few)
+  await runPool((d.items || []).filter(p => p.scoringPlay && !goals[p.id] && !/shootout/i.test(p.type?.text || '')), 4, async p => {
+    // a goal without personnel is still recorded (with nobody on the ice) so it isn't asked for again
+    goals[p.id] = { team:String(p.team?.$ref || '').match(/teams\/(\d+)/)?.[1] || '', on:p.personnel?.$ref ? await nhlPersonnel(p) : {} };
+  });
+  if (room <= 0) return;
   const fos = (d.items || []).filter(p => /face ?off/i.test(p.type?.text || '') && p.personnel?.$ref && !x.lines.seen[p.id]);
   await runPool(fos.slice(-room), 6, async p => {
-    const pj = await getJSON(String(p.personnel.$ref).replace(/^http:/, 'https:'));
-    const sample = {};
-    for (const c of pj.playPersonnel || []) {
-      const tid = String(c.competitor?.$ref || '').match(/competitors\/(\d+)/)?.[1];
-      if (tid) sample[tid] = (c.entries || []).map(e => String(e.athlete?.$ref || '').match(/athletes\/(\d+)/)?.[1]).filter(Boolean);
-    }
+    const sample = await nhlPersonnel(p);
     x.lines.samples.push(sample);
     x.lines.seen[p.id] = true;
   });
 }
+// A player's position for lines: season stats, else tonight's roster (ESPN position id)
+function nhlLinePos(team, id){
+  const x = view.nx;
+  if (nhlPlayer(team, id)?.p?.pos) return nhlPlayer(team, id).p.pos;
+  const e = (x?.roster[team] || []).find(r => String(r.playerId) === String(id));
+  return e ? nhlRosterPos(team, e) : '';
+}
+const nhlSkaterCount = (team, list) => (list || []).filter(i => nhlLinePos(team, i) !== 'G').length;
 function nhlLines(tid){
   const x = view.nx;
   if (!x?.lines.samples.length || !x.playersDone) return null;
-  const pos = id => nhlPlayer(tid, id)?.p?.pos || '';
-  const F = {}, D = {};
+  const pos = id => nhlLinePos(tid, id);
+  const isF = id => /^(C|LW|RW|F|W)$/.test(pos(id));
+  const F = {}, D = {}, PP = {}, PK = {};
   let n = 0;
   for (const smp of x.lines.samples) {
     const ids = smp[tid];
     if (!ids) continue;
-    const f = ids.filter(i => /^(C|LW|RW|F)$/.test(pos(i))).sort(), d = ids.filter(i => pos(i) === 'D').sort();
-    if (f.length === 3 && d.length === 2) { F[f] = (F[f] || 0) + 1; D[d] = (D[d] || 0) + 1; n++; } // 5-on-5 only
+    const opp = Object.keys(smp).find(k => k !== tid);
+    const mine = ids.filter(i => pos(i) && pos(i) !== 'G');
+    const theirN = nhlSkaterCount(opp, smp[opp]); // skaters they had out
+    const f = mine.filter(isF).sort(), d = mine.filter(i => pos(i) === 'D').sort();
+    if (mine.length !== ids.filter(i => pos(i) !== 'G').length) continue; // someone we can't place
+    if (f.length === 3 && d.length === 2 && theirN === 5) { F[f] = (F[f] || 0) + 1; D[d] = (D[d] || 0) + 1; n++; } // five-on-five
+    else if (mine.length === 5 && theirN === 4) { const k = [...f, ...d]; PP[k] = (PP[k] || 0) + 1; }  // on the power play
+    else if (mine.length === 4 && theirN === 5) { const k = [...f, ...d]; PK[k] = (PK[k] || 0) + 1; }  // killing a penalty
   }
-  const pick = (m, k) => {
-    const used = new Set(), out = [];
+  const pick = (m, k, share = 0) => {
+    const out = [];
     for (const [key, c] of Object.entries(m).sort((a, b) => b[1] - a[1])) {
       const ids = key.split(',');
-      if (c < 2 || ids.some(i => used.has(i))) continue;
-      ids.forEach(i => used.add(i)); out.push({ ids, c });
+      if (c < 2 || out.some(o => o.ids.filter(i => ids.includes(i)).length > share)) continue;
+      out.push({ ids, c });
       if (out.length === k) break;
     }
     return out;
   };
-  return { fwd:pick(F, 4), def:pick(D, 3), n };
+  // special-teams units can share a player or two between the first and second unit
+  return { fwd:pick(F, 4), def:pick(D, 3), pp:pick(PP, 2, 2), pk:pick(PK, 2, 2), n };
+}
+/* Goals scored and allowed while all of these players were on the ice, at the unit's own strength:
+   lines and pairs at even strength, power-play units with more skaters, penalty-kill units with fewer. */
+function nhlUnitGoals(tid, ids, kind = 'ev'){
+  let gf = 0, ga = 0;
+  for (const gl of Object.values(view.nx?.lines.goals || {})) {
+    const on = gl.on[tid] || [], opp = Object.keys(gl.on).find(k => k !== tid);
+    if (!ids.every(i => on.includes(i))) continue;
+    const diff = nhlSkaterCount(tid, on) - nhlSkaterCount(opp, gl.on[opp]);
+    if (kind === 'ev' ? diff !== 0 : kind === 'pp' ? diff <= 0 : diff >= 0) continue;
+    gl.team === tid ? gf++ : ga++;
+  }
+  return { gf, ga };
 }
 const nhlShort = (tid, id) => nhlPlayer(tid, id)?.p?.short || (view.nx?.roster[tid] || []).find(e => String(e.playerId) === String(id))?.displayName || '?';
 function nhlLinesBox(g){
   const sides = nhlSides(g).sort((a, b) => isMine(g.league, b.id) - isMine(g.league, a.id));
   const ls = sides.map(t => nhlLines(t.id));
   if (!ls.some(l => l && (l.fwd.length || l.def.length))) return view.nx?.linesBusy ? `<div class="note">Working out lines…</div>` : '';
+  const goals = (t, x, lab) => { const r = nhlUnitGoals(t.id, x.ids, /^PP/.test(lab) ? 'pp' : /^PK/.test(lab) ? 'pk' : 'ev');
+    return [r.gf ? `<span class="lgf">${r.gf} GF</span>` : '', r.ga ? `<span class="lga">${r.ga} GA</span>` : ''].filter(Boolean).join(' '); };
   const body = (t, l) => !l || !(l.fwd.length || l.def.length) ? `<div class="empty">Not enough faceoffs yet.</div>` : `<ul class="pvl">${[
-    ...l.fwd.map((x, i) => [`L${i + 1}`, x]), ...l.def.map((x, i) => [`D${i + 1}`, x])].map(([lab, x]) =>
-    `<li><div class="top"><span class="tagx">${lab}</span><span>${esc(x.ids.map(i => nhlShort(t.id, i)).join(' – '))}</span><span class="lrk" style="margin-left:auto">${x.c} faceoffs</span></div></li>`).join('')}</ul>`;
+    ...l.fwd.map((x, i) => [`L${i + 1}`, x]), ...l.def.map((x, i) => [`D${i + 1}`, x]),
+    ...l.pp.map((x, i) => [`PP${i + 1}`, x]), ...l.pk.map((x, i) => [`PK${i + 1}`, x])].map(([lab, x]) =>
+    `<li><div class="top"><span class="tagx">${lab}</span><span>${esc(x.ids.map(i => nhlShort(t.id, i)).join(' – '))}</span><span class="lrk" style="margin-left:auto">${goals(t, x, lab)}${goals(t, x, lab) ? ' · ' : ''}${x.c} FO</span></div></li>`).join('')}</ul>`;
   const total = Math.max(...ls.map(l => l?.n || 0));
-  return `<div class="box"><h3>Lines tonight <span class="sub">from who was on the ice at ${total} five-on-five faceoffs</span></h3>
+  return `<div class="box"><h3>Lines tonight <span class="sub">from who was on the ice at faceoffs (${total} at five-on-five) · GF/GA: goals with that unit on the ice</span></h3>
     <div class="two">${sides.map((t, i) => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.name)}</div>${body(t, ls[i])}</div>`).join('')}</div>
     <div class="note">Worked out from faceoff lineups, so lines that rarely take a faceoff together may be missing or mixed.</div></div>`;
 }

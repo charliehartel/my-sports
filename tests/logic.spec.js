@@ -104,6 +104,76 @@ test('NHL penalties: power play, matching penalties and a power-play goal', asyn
   expect(r.d).toBe('SJ');
 });
 
+test('NHL lines: five-on-five lines, power play and penalty kill units, goals with each unit on the ice', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const posRef = n => ({ $ref: `http://x/positions/${n}` });
+    const entry = (id, n, name) => ({ playerId: id, displayName: name || id, position: posRef(n) });
+    // SJ: forwards a1–a4 (1 = C), defense d1–d2 (4), goalie g1 (5); COL: skaters c1–c5 and goalie g2
+    const sj = [...['a1', 'a2', 'a3', 'a4'].map(i => entry(i, 1)), entry('d1', 4), entry('d2', 4), entry('g1', 5)];
+    const col = [...['c1', 'c2', 'c3', 'c4', 'c5'].map(i => entry(i, 1)), entry('g2', 5)];
+    const even = { 18: ['a1', 'a2', 'a3', 'd1', 'd2', 'g1'], 17: ['c1', 'c2', 'c3', 'c4', 'c5', 'g2'] };
+    const pp = { 18: ['a1', 'a2', 'a3', 'a4', 'd1', 'g1'], 17: ['c1', 'c2', 'c3', 'c4', 'g2'] };
+    const pk = { 18: ['a1', 'a2', 'd1', 'd2', 'g1'], 17: ['c1', 'c2', 'c3', 'c4', 'c5', 'g2'] };
+    view.nx = { playersDone: true, players: {}, roster: { 18: sj, 17: col },
+      lines: { seen: {}, samples: [even, even, even, pp, pp, pk, pk],
+        goals: { g1: { team: '18', on: even }, g2: { team: '17', on: pk } } } };
+    const l = nhlLines('18');
+    const out = { fwd: l.fwd.map(x => x.ids.join(',')), def: l.def.map(x => x.ids.join(',')), pp: l.pp.map(x => x.ids.join(',')), pk: l.pk.map(x => x.ids.join(',')), n: l.n,
+      line1: nhlUnitGoals('18', l.fwd[0].ids), pk1: nhlUnitGoals('18', l.pk[0].ids, 'pk'), pp1: nhlUnitGoals('18', l.pp[0].ids, 'pp') };
+    view.nx = null;
+    return out;
+  });
+  expect(r.fwd).toEqual(['a1,a2,a3']);
+  expect(r.def).toEqual(['d1,d2']);
+  expect(r.pp).toEqual(['a1,a2,a3,a4,d1']);
+  expect(r.pk).toEqual(['a1,a2,d1,d2']);
+  expect(r.n).toBe(3); // the special-teams faceoffs aren't counted as lines
+  expect(r.line1).toEqual({ gf: 1, ga: 0 }); // the goal against came on the penalty kill, so it isn't the line's
+  expect(r.pk1).toEqual({ gf: 0, ga: 1 }); // the even-strength goal for isn't the penalty-kill unit's
+  expect(r.pp1).toEqual({ gf: 0, ga: 0 });
+});
+
+test('NHL lines reload: live every 30 seconds, and once after the final for a late goal', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const now = 1e6, x = (o = {}) => ({ linesBusy: false, linesAt: now - 10e3, lines: { samples: [], goals: { a: {}, b: {} } }, ...o });
+    return {
+      pre: nhlLinesDue(x({ linesAt: 0 }), 'pre', 0, now),
+      first: nhlLinesDue(x({ linesAt: 0 }), 'in', 0, now),
+      tooSoon: nhlLinesDue(x(), 'in', 2, now),
+      thirtySec: nhlLinesDue(x({ linesAt: now - 31e3 }), 'in', 2, now),
+      finalAllIn: nhlLinesDue(x(), 'post', 2, now),
+      finalLateGoal: nhlLinesDue(x(), 'post', 3, now),
+      busy: nhlLinesDue(x({ linesBusy: true }), 'post', 3, now),
+    };
+  });
+  expect(r).toEqual({ pre: false, first: true, tooSoon: false, thirtySec: true, finalAllIn: false, finalLateGoal: true, busy: false });
+});
+
+test('NHL out tonight: grouped as injured reserve, out and scratched, with positions in the box score footer', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const away = { team: { id: '18', abbreviation: 'SJ', displayName: 'San Jose Sharks' } }, home = { team: { id: '17', abbreviation: 'COL', displayName: 'Colorado Avalanche' } };
+    const inj = (id, name, short, pos, status) => ({ athlete: { id, displayName: name, shortName: short, position: { abbreviation: pos } }, status, details: { type: 'Upper Body' } });
+    view.s = { injuries: [{ team: { id: '18' }, injuries: [inj('1', 'Jacob Trouba', 'J. Trouba', 'D', 'Out'), inj('2', 'Kiefer Sherwood', 'K. Sherwood', 'LW', 'Injured Reserve'), inj('3', 'Will Smith', 'W. Smith', 'C', 'Day-To-Day')] }] };
+    view.nx = { players: {}, rosterAt: 1, roster: { 18: [{ playerId: '1', displayName: 'Trouba', scratched: true, position: { $ref: 'x/positions/4' } },
+      { playerId: '9', displayName: 'Lund', scratched: true, position: { $ref: 'x/positions/1' } }], 17: [] } };
+    const g = { league: 'nhl', away, home };
+    const el = document.createElement('div');
+    el.innerHTML = nhlOutTonight(g);
+    const col = el.querySelector('.two > div');
+    const groups = [...col.querySelectorAll('.outgrp')].map(x => x.textContent);
+    const names = [...col.querySelectorAll('.pvl')].map(u => [...u.querySelectorAll('.nm')].map(x => x.textContent));
+    const tags = [...col.querySelectorAll('.tagx')].map(x => x.textContent);
+    const foot = document.createElement('div');
+    foot.innerHTML = nhlScratchNote(g);
+    view.s = null; view.nx = null;
+    return { groups, names, tags, foot: foot.textContent };
+  });
+  expect(r.groups).toEqual(['Injured reserve', 'Out', 'Scratched']);
+  expect(r.names).toEqual([['Kiefer Sherwood'], ['Jacob Trouba', 'Will Smith'], ['Lund']]);
+  expect(r.tags).toEqual(['Day-To-Day']); // only the status the group doesn't already say
+  expect(r.foot).toBe('SJ IR Sherwood LW · Out Trouba D, Smith C · Scratched Lund C');
+});
+
 test('NHL gamecast: last play marks the stat it changed; penalty box lists only who is in it', async ({ page }) => {
   const r = await page.evaluate(() => {
     const st = (sog, fo) => [{ name: 'shotsTotal', displayValue: String(sog) }, { name: 'faceoffsWon', displayValue: String(fo) }];
