@@ -697,3 +697,14 @@ test('football drive headers carry the scoring play or takeaway detail', async (
   });
   expect(r).toEqual(['Touchdown · 13-yd pass', 'Interception at STAN 47 · no return', 'Touchdown · 12-yd pass', 'Touchdown · 12-yd pass', 'Downs at SMU 49 · 4th & 1', '']);
 });
+
+test('game page: Pregame tab during and after games', async ({ page }) => {
+  const r = await page.evaluate(() => ({
+    pre: tabList({ league: 'nhl', state: 'pre' }).map(t => t.label),
+    live: tabList({ league: 'nhl', state: 'in' }).map(t => t.label),
+    post: tabList({ league: 'nba', state: 'post' }).map(t => t.label),
+  }));
+  expect(r.pre).toEqual(['Preview']);
+  expect(r.live).toEqual(['Gamecast', 'Box Score', 'Team Stats', 'Play-by-Play', 'Pregame']);
+  expect(r.post).toEqual(['Box Score', 'Team Stats', 'Summary', 'Play-by-Play', 'Pregame']);
+});
