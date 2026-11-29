@@ -2947,7 +2947,7 @@ function nhlPPBadge(g){
   if (!pp) return '';
   const a = view.nx?.teamStats?.[pp.pp.id]?.powerPlayPct, tn = nhlPPTonight(g, pp.pp.id);
   return `<div><span class="ppbar"><span class="pprow">${esc(pp.pp.abbr)} power play</span> <span class="pprow">${esc(pp.strength)} (${esc(mmss(pp.left))})</span></span></div>
-    <div class="small" style="margin-top:4px">${a ? `PP% ${esc(a.v)}${a.rank ? ` (${esc(String(a.rank).replace(/^Tied-/, 'T-'))})` : ''} · ` : ''}${tn.goals}/${tn.opps} tonight</div>`;
+    <div class="small" style="margin-top:4px">${a ? `<div>PP% ${esc(a.v)}${a.rank ? ` (${esc(String(a.rank).replace(/^Tied-/, 'T-'))})` : ''}</div>` : ''}<div>${tn.goals}/${tn.opps} tonight</div></div>`;
 }
 function nhlPenaltyBox(g){
   if (g.state !== 'in') return '';
