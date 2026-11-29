@@ -351,8 +351,7 @@ details.acc .tablewrap{max-width:620px}
 .pvl .top{display:flex;gap:6px 8px;align-items:baseline;flex-wrap:wrap}
 .pvl .nm{font-weight:600}
 .season-leader-name{overflow-wrap:anywhere}
-.season-leader-stat{display:flex;align-items:baseline;gap:8px;margin-inline-start:auto;min-width:0;max-width:100%;text-align:right}
-.season-leader-stat .num{overflow-wrap:anywhere}
+.season-leader-right{margin-inline-start:auto;max-width:100%;text-align:right;overflow-wrap:anywhere}
 .pvl .meta{font-size:13px;color:var(--muted);margin-top:2px}
 .pvl a{text-decoration:none}
 .tagx{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--surface-2);color:var(--muted);white-space:nowrap}
@@ -1677,9 +1676,9 @@ function leaders(g){
   return `<div class="box"><h3>Top performers</h3><div class="two">${cols.join('')}</div></div>`;
 }
 function seasonLeaderRow(label, name, value, rank, out){
-  return `<li><div class="small">${esc(label)}</div>
+  return `<li><div class="top"><span class="small">${esc(label)}</span>${rank ? `<span class="lrk season-leader-right">${esc(rank)}</span>` : ''}</div>
     <div class="top"><span class="season-leader-name"><span class="nm">${esc(name)}</span>${out ? ' <span class="tagx out">Out</span>' : ''}</span>
-      <span class="season-leader-stat">${rank ? `<span class="lrk">${esc(rank)}</span>` : ''}<b class="num">${esc(value)}</b></span></div></li>`;
+      <b class="num season-leader-right">${esc(value)}</b></div></li>`;
 }
 
 /* ---------- Scoring summary ---------- */

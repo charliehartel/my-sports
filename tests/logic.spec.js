@@ -44,7 +44,7 @@ test('a regional Browns game is "not on Bay Area TV" when the 49ers have the sam
   expect(label).toBe('Not on Bay Area TV / KPIX 5 has the 49ers');
 });
 
-test('season leaders align values at the right edge with or without ranks', async ({ page }) => {
+test('season leaders align ranks with stat labels and values at the right edge', async ({ page }) => {
   for (const width of [1000, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const layouts = await page.evaluate(() => {
@@ -76,7 +76,13 @@ test('season leaders align values at the right edge with or without ranks', asyn
           const ranks = [...col.querySelectorAll('.lrk')].filter(rank => rank.textContent);
           return {
             ranks: ranks.length,
-            rankBeforeValue: ranks.every(rank => rank.getBoundingClientRect().right < rank.closest('li').querySelector('.num').getBoundingClientRect().left),
+            rankAboveValue: ranks.every(rank => {
+              const row = rank.closest('li'), rankRect = rank.getBoundingClientRect();
+              const label = row.querySelector('.small').getBoundingClientRect();
+              const value = row.querySelector('.num').getBoundingClientRect();
+              return Math.abs(rankRect.bottom - label.bottom) < 1 &&
+                rankRect.bottom <= value.top + 1 && Math.abs(rankRect.right - value.right) < 1;
+            }),
             aligned: edges.length > 1 && edges.every(edge => Math.abs(edge - col.getBoundingClientRect().right) < 1),
             fits: col.scrollWidth <= col.clientWidth + 1,
           };
@@ -93,7 +99,7 @@ test('season leaders align values at the right edge with or without ranks', asyn
       view.nx = null;
       return result;
     });
-    const aligned = ranks => Array(2).fill({ ranks, rankBeforeValue: true, aligned: true, fits: true });
+    const aligned = ranks => Array(2).fill({ ranks, rankAboveValue: true, aligned: true, fits: true });
     expect(layouts).toEqual({ nba: aligned(2), nfl: aligned(1), nhl: aligned(2) });
   }
 });
