@@ -1093,7 +1093,7 @@ async function showGame(league, id){
     const extraFail = e => console.warn(`Extra game data didn't load: ${e.message}`);
     if (league === 'nhl') loadNhlExtra(gameCtx(), state).catch(extraFail);
     else if (pxFamily(league)) pxLoad(gameCtx()).catch(extraFail); // season stats and game logs: streaks on every tab, and the preview
-    if (fam(league) === 'nfl' && state !== 'pre') fbLoadInsights(gameCtx()).catch(extraFail); // players' earlier games, for the insights
+    if ((fam(league) === 'nfl' || fam(league) === 'nba' || league === 'mlb') && state !== 'pre') fbLoadInsights(gameCtx()).catch(extraFail); // players' earlier games, for the insights
   } catch (e) {
     if (!active()) return;
     if (!$('#app .score-hero')) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="err">Couldn't load this game (${esc(e.message)}). Retrying…</div>`;
@@ -1690,7 +1690,7 @@ function scoringSummary(g){
 }
 
 function renderSummary(g){
-  return [g.league === 'nhl' ? nhlThreeStars(g) : '', g.league === 'nhl' ? nhlChancesBox(g) : '', g.league === 'nhl' ? nhlInsights(g) : '', fam(g.league) === 'nfl' ? fbInsights(g) : '', winProb(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', g.league === 'nhl' ? nhlStreaks(g) : pxFamily(g.league) ? pxStreaks(g) : '', g.league === 'nhl' ? nhlMilestones(g) : '', leaders(g)].filter(Boolean).join('') || `<div class="empty">No summary available.</div>`;
+  return [g.league === 'nhl' ? nhlThreeStars(g) : '', g.league === 'nhl' ? nhlChancesBox(g) : '', g.league === 'nhl' ? nhlInsights(g) : '', fam(g.league) === 'nfl' ? fbInsights(g) : fam(g.league) === 'nba' ? ballInsights(g) : g.league === 'mlb' ? baseInsights(g) : isSoccer(g.league) ? soccerInsights(g) : '', winProb(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', g.league === 'nhl' ? nhlStreaks(g) : pxFamily(g.league) ? pxStreaks(g) : '', g.league === 'nhl' ? nhlMilestones(g) : '', leaders(g)].filter(Boolean).join('') || `<div class="empty">No summary available.</div>`;
 }
 
 /* ---------- Play-by-play ---------- */
@@ -1826,8 +1826,9 @@ function renderPlays(g){
 function renderGamecast(g){
   const parts = [];
   if (fam(g.league) === 'nfl') parts.push(nflField(g), fbInsights(g));
-  if (g.league === 'mlb') parts.push(mlbDiamond(g));
-  if (fam(g.league) === 'nba') parts.push(nbaLive(g));
+  if (g.league === 'mlb') parts.push(mlbDiamond(g), baseInsights(g));
+  if (fam(g.league) === 'nba') parts.push(nbaLive(g), ballInsights(g));
+  if (isSoccer(g.league)) parts.push(soccerInsights(g));
   if (pxFamily(g.league)) parts.push(pxStreaks(g));
   if (g.league === 'nhl') parts.push(nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g));
   // the latest plays come right after the live situation; charts follow
@@ -1966,9 +1967,147 @@ function fbInsightPlayers(g){
   }
   return [...ids];
 }
+/* ---------- In-game insights, every sport: the three that stand out most ----------
+   Each candidate has a score and a topic ("who"); the box shows the top three, one per topic. Player items compare this
+   game with his earlier games this season (ESPN game logs, which don't include this game). */
+function insightsBox(found, sub = 'this game against the season so far'){
+  const seen = new Set(), top = found.filter(Boolean).sort((a, b) => b.score - a.score).filter(f => !seen.has(f.who) && seen.add(f.who)).slice(0, 3);
+  return top.length ? `<div class="box"><h3>In-game insights <span class="sub">${esc(sub)}</span></h3><ul class="pvl">${top.map(f => `<li>${esc(f.text)}</li>`).join('')}</ul></div>` : '';
+}
+// Players whose game logs the insights need, by sport
+function insightPlayers(g){
+  if (fam(g.league) === 'nfl') return fbInsightPlayers(g);
+  if (fam(g.league) === 'nba') return ballInsightRows(g).filter(r => r.value >= r.min * .75).map(r => r.id);
+  if (g.league === 'mlb') return baseInsightRows(g).filter(r => r.value >= r.min).map(r => r.id);
+  return [];
+}
+// A player's number tonight against his season: a season high, or well above his average (min: the floor to mention)
+function vsSeason(r, log, key, one, many){
+  if (!log?.length || !(key in log[0].st)) return null;
+  const n = log.length, vals = log.map(e => PX_N(e, key)), best = Math.max(...vals), avg = vals.reduce((a, b) => a + b, 0) / n;
+  const unit = c => `${c} ${c === 1 ? one : many}`;
+  if (r.value < r.min) return null;
+  if (n >= 5 && r.value > best) return { who:r.id, score:2 + r.value / Math.max(best, 1), text:`${r.name} (${r.team}) has ${unit(r.value)}, his most this season (previous best: ${best}).` };
+  if (n >= 3 && avg > 0 && r.value >= 1.7 * avg) return { who:r.id, score:r.value / avg, text:`${r.name} (${r.team}) has ${unit(r.value)}, well above his ${avg >= 10 ? Math.round(avg) : avg.toFixed(1)} per game.` };
+  return null;
+}
+const teamStatsOf = (g, t) => Object.fromEntries((t?.statistics || []).map(x => [x.name, x.displayValue]));
+
+/* Basketball: points, rebounds, assists, threes, blocks and steals against the season; a triple-double; shooting,
+   turnovers and rebounding from the team box score. */
+const BALL_INS = [['points', 'points', 'point', 'points', 20], ['rebounds', 'totalRebounds', 'rebound', 'rebounds', 10], ['assists', 'assists', 'assist', 'assists', 8],
+  ['threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'three', 'threes', 4],
+  ['blocks', 'blocks', 'block', 'blocks', 4], ['steals', 'steals', 'steal', 'steals', 4]];
+function ballInsightRows(g){
+  const rows = [];
+  for (const t of g.s.boxscore?.players || []) for (const cat of t.statistics || []) {
+    const keys = cat.keys || [];
+    for (const a of cat.athletes || []) {
+      if (!a.athlete?.id || a.didNotPlay) continue;
+      const val = k => { const i = keys.indexOf(k); return i < 0 ? 0 : parseFloat(String(a.stats?.[i] ?? '').split('-')[0]) || 0; };
+      for (const [box, log, one, many, min] of BALL_INS) {
+        const v = val(box);
+        if (v > 0) rows.push({ id:String(a.athlete.id), name:a.athlete.displayName, team:t.team?.abbreviation, box, log, one, many, min, value:v,
+          triple:['points', 'rebounds', 'assists', 'steals', 'blocks'].filter(k => val(k) >= 10).length >= 3 });
+      }
+    }
+  }
+  return rows;
+}
+function ballInsights(g){
+  if (g.state === 'pre') return '';
+  const found = [], logs = view.fbi?.logs || {};
+  for (const r of ballInsightRows(g)) {
+    if (r.triple && r.box === 'points') found.push({ who:r.id, score:6, text:`${r.name} (${r.team}) has a triple-double.` });
+    found.push(vsSeason(r, logs[r.id], r.log, r.one, r.many));
+  }
+  const [A, H] = orderedTeams(g);
+  if (A && H) {
+    const sa = teamStatsOf(g, A), sh = teamStatsOf(g, H), ab = t => t.team?.abbreviation, num = (st, k) => Number(st[k]);
+    for (const [t, st] of [[A, sa], [H, sh]]) {
+      const [m, att] = String(st['threePointFieldGoalsMade-threePointFieldGoalsAttempted'] || '').split('-').map(Number);
+      if (att >= 15 && m / att >= .5) found.push({ who:'3p' + ab(t), score:2.5 + (m / att - .5) * 10, text:`${ab(t)} is ${m} for ${att} from three.` });
+      else if (att >= 15 && m / att <= .25) found.push({ who:'3p' + ab(t), score:2.5 + (.25 - m / att) * 10, text:`${ab(t)} is ${m} for ${att} from three.` });
+    }
+    const tov = [num(sa, 'totalTurnovers') || num(sa, 'turnovers'), num(sh, 'totalTurnovers') || num(sh, 'turnovers')];
+    if (tov.every(v => !isNaN(v)) && Math.abs(tov[0] - tov[1]) >= 6) {
+      const [w, l, wv, lv] = tov[0] < tov[1] ? [A, H, tov[0], tov[1]] : [H, A, tov[1], tov[0]];
+      found.push({ who:'to', score:2.5 + (lv - wv) / 4, text:`${ab(w)} is winning the turnover battle: ${lv} ${ab(l)} turnovers to ${wv}${num(sa, 'turnoverPoints') >= 0 ? '' : ''}.` });
+    }
+    const reb = [num(sa, 'totalRebounds'), num(sh, 'totalRebounds')];
+    if (reb.every(v => !isNaN(v)) && Math.abs(reb[0] - reb[1]) >= 10) {
+      const [w, wv, lv] = reb[0] > reb[1] ? [A, reb[0], reb[1]] : [H, reb[1], reb[0]];
+      found.push({ who:'reb', score:2 + (wv - lv) / 8, text:`${ab(w)} is dominating the glass, ${wv}–${lv} in rebounds.` });
+    }
+  }
+  return insightsBox(found);
+}
+
+/* Baseball: home runs, hits, RBIs and a pitcher's strikeouts against the season; a long scoreless outing; a no-hit bid. */
+const BASE_INS = [['batting', 'homeRuns', 'homeRuns', 'home run', 'home runs', 2], ['batting', 'hits', 'hits', 'hit', 'hits', 3], ['batting', 'RBIs', 'RBIs', 'RBI', 'RBIs', 4],
+  ['pitching', 'strikeouts', 'strikeouts', 'strikeout', 'strikeouts', 8]];
+function baseInsightRows(g){
+  const rows = [];
+  for (const t of g.s.boxscore?.players || []) for (const cat of t.statistics || []) {
+    const keys = cat.keys || [];
+    for (const a of cat.athletes || []) {
+      if (!a.athlete?.id) continue;
+      const val = k => { const i = keys.indexOf(k); return i < 0 ? 0 : parseFloat(String(a.stats?.[i] ?? '')) || 0; };
+      for (const [type, box, log, one, many, min] of BASE_INS) {
+        if (cat.type !== type || !val(box)) continue;
+        rows.push({ id:String(a.athlete.id), name:a.athlete.displayName, team:t.team?.abbreviation, type, box, log, one, many, min, value:val(box),
+          ip:type === 'pitching' ? val('fullInnings.partInnings') : 0, er:type === 'pitching' ? val('earnedRuns') : 0, h:type === 'pitching' ? val('hits') : 0 });
+      }
+      // pitchers without a strikeout still count for scoreless outings and no-hit bids
+      if (cat.type === 'pitching' && !val('strikeouts')) rows.push({ id:String(a.athlete.id), name:a.athlete.displayName, team:t.team?.abbreviation, type:'pitching', box:'strikeouts', log:'strikeouts', one:'strikeout', many:'strikeouts', min:8, value:0, ip:val('fullInnings.partInnings'), er:val('earnedRuns'), h:val('hits') });
+    }
+  }
+  return rows;
+}
+function baseInsights(g){
+  if (g.state === 'pre') return '';
+  const found = [], logs = view.fbi?.logs || {}, live = g.state === 'in';
+  for (const r of baseInsightRows(g)) {
+    if (r.type === 'pitching') {
+      if (r.ip >= 5 && r.h === 0) found.push({ who:r.id, score:7, text:`${r.name} (${r.team}) ${live ? "hasn't allowed a hit" : 'allowed no hits'} through ${r.ip} innings.` });
+      else if (r.ip >= 7 && r.er === 0) found.push({ who:r.id, score:3.5, text:`${r.name} (${r.team}) has thrown ${r.ip} scoreless innings.` });
+    }
+    if (r.box === 'homeRuns' && r.value >= 2) {
+      const multi = (logs[r.id] || []).filter(e => PX_N(e, 'homeRuns') >= 2).length;
+      found.push({ who:r.id, score:4 + r.value, text:`${r.name} (${r.team}) has ${r.value} home runs${logs[r.id] ? `, ${multi ? `his ${ordinal(multi + 1)} multi-homer game this season` : 'his first multi-homer game this season'}` : ''}.` });
+      continue;
+    }
+    if (r.value) found.push(vsSeason(r, logs[r.id], r.log, r.one, r.many));
+  }
+  return insightsBox(found);
+}
+
+/* Soccer: ESPN has no player game logs for MLS, so team stats and the scoresheet: a brace or hat trick, possession,
+   shots on target, a busy keeper. */
+function soccerInsights(g){
+  if (g.state === 'pre') return '';
+  const found = [], [A, H] = orderedTeams(g);
+  const goals = {};
+  for (const p of g.s.plays || []) if (p.scoringPlay && !/own goal/i.test(p.text || '')) { const who = (p.text || '').match(/^Goal!.*?\.\s*([^(]+?)\s*\(/)?.[1] || (p.text || '').split(/[(]/)[0]; if (who) goals[who] = (goals[who] || 0) + 1; }
+  for (const [who, n] of Object.entries(goals)) if (n >= 2) found.push({ who, score:n >= 3 ? 7 : 5, text:`${who.trim()} has ${n >= 3 ? `a hat trick (${n} goals)` : 'scored twice'}.` });
+  if (A && H) {
+    const sa = teamStatsOf(g, A), sh = teamStatsOf(g, H), ab = t => t.team?.abbreviation, sc = t => Number(scoreOf(t.score ?? g.byId(t.team?.id)?.score)) || 0;
+    const pos = [Number(sa.possessionPct), Number(sh.possessionPct)];
+    if (pos.every(v => !isNaN(v))) { const [t, v] = pos[0] >= pos[1] ? [A, pos[0]] : [H, pos[1]]; if (v >= 62) found.push({ who:'pos', score:2 + (v - 62) / 5, text:`${ab(t)} has ${Math.round(v)}% of the possession.` }); }
+    const on = [Number(sa.shotsOnTarget), Number(sh.shotsOnTarget)];
+    if (on.every(v => !isNaN(v)) && Math.abs(on[0] - on[1]) >= 4) {
+      const [w, l, wv, lv] = on[0] > on[1] ? [A, H, on[0], on[1]] : [H, A, on[1], on[0]];
+      found.push({ who:'sot', score:2.5 + (wv - lv) / 4 + (sc(g.byId(w.team?.id)) <= sc(g.byId(l.team?.id)) ? .5 : 0), text:sc(g.byId(w.team?.id)) <= sc(g.byId(l.team?.id))
+        ? `${ab(w)} leads ${wv}–${lv} in shots on target but isn't ahead.` : `${ab(w)} leads ${wv}–${lv} in shots on target.` });
+    }
+    for (const [t, st] of [[A, sa], [H, sh]]) { const sv = Number(st.saves); if (sv >= 6) found.push({ who:'sv' + ab(t), score:2 + (sv - 6) / 2, text:`${ab(t)}'s keeper has made ${sv} saves.` }); }
+  }
+  return insightsBox(found, 'from the match stats');
+}
+
 async function fbLoadInsights(g){
   const game = view, x = game.fbi ||= { logs:{}, tried:new Set() };
-  const want = fbInsightPlayers(g).filter(id => !x.tried.has(id));
+  const want = insightPlayers(g).filter(id => !x.tried.has(id));
   if (!want.length) return;
   want.forEach(id => x.tried.add(id)); // reserve queued requests before any overlapping refresh
   await runPool(want, 4, async id => {
@@ -2016,8 +2155,7 @@ function fbInsights(g){
       else if (c / a >= .6) found.push({ who:'3d' + ab(t), score:3, text:`${ab(t)} is converting third downs: ${c} for ${a}.` });
     }
   }
-  const seen = new Set(), top = found.sort((a, b) => b.score - a.score).filter(f => !seen.has(f.who) && seen.add(f.who)).slice(0, 3);
-  return top.length ? `<div class="box"><h3>In-game insights <span class="sub">this game against the season so far</span></h3><ul class="pvl">${top.map(f => `<li>${esc(f.text)}</li>`).join('')}</ul></div>` : '';
+  return insightsBox(found);
 }
 /* Football play tags: what the scoring play or turnover was, at a glance.
    "Touchdown · 49-yd pass", "FG · 51 yd", "Missed FG · 47 yd", "Interception at STAN 39 · 1-yd return", "Fumble · SMU recovers at SMU 8" */
@@ -3366,50 +3504,50 @@ function nhlInsights(g){
     const [w, l] = a > h ? [A, H] : [H, A];
     return { w, l, wv:Math.max(a, h), lv:Math.min(a, h), share:Math.max(a, h) / (a + h), label };
   };
-  const out = [];
+  const out = [], add = (score, who, text) => out.push({ score, who, text });
   const sc = Object.fromEntries(sides.map(t => [t.id, Number(scoreOf(g.byId(t.id)?.score)) || 0])); // by team id (sides are my team first)
   // who's carrying play: shot attempts at even strength, adjusted for score (falls back to all attempts early on)
   const chs = nhlChances(g), evA = chs.by[A.id], evH = chs.by[H.id];
   if (evA && evH && evA.evAtt + evH.evAtt >= 15) {
     const sh = evA.evAdj / (evA.evAdj + evH.evAdj), [w, l, ws, wr, lr] = sh >= .5 ? [A, H, sh, evA.evAtt, evH.evAtt] : [H, A, 1 - sh, evH.evAtt, evA.evAtt];
-    if (ws >= .55) out.push(`At even strength, ${ab(w)} has ${Math.round(ws * 100)}% of the shot attempts, adjusted for score (${wr}–${lr} before adjusting).`);
+    if (ws >= .55) add(3 + (ws - .55) * 20, 'possession', `At even strength, ${ab(w)} has ${Math.round(ws * 100)}% of the shot attempts, adjusted for score (${wr}–${lr} before adjusting).`);
   } else {
     const a1 = lead(att, 'shot attempts', 10);
-    if (a1 && a1.share >= .55) out.push(`${ab(a1.w)} is out-attempting ${ab(a1.l)} ${a1.wv}–${a1.lv} (${Math.round(a1.share * 100)}% of shot attempts).`);
+    if (a1 && a1.share >= .55) add(2.5 + (a1.share - .55) * 20, 'possession', `${ab(a1.w)} is out-attempting ${ab(a1.l)} ${a1.wv}–${a1.lv} (${Math.round(a1.share * 100)}% of shot attempts).`);
   }
   for (const r of chs.goalies) {
     const v = r.xga - r.ga, t = sides.find(x => x.id === r.team);
     if (!t || r.faced < 10) continue;
-    if (v >= 1.5) out.push(`${r.name} (${ab(t)}) is stealing goals: ${fmtGsax(v)} saved above expected (${r.ga} allowed on ${r.xga.toFixed(1)} xG).`);
-    else if (v <= -1.5) out.push(`${r.name} (${ab(t)}) has allowed ${Math.abs(v).toFixed(1)} more than expected (${r.ga} on ${r.xga.toFixed(1)} xG).`);
+    if (v >= 1.5) add(3.5 + v, 'g' + r.id, `${r.name} (${ab(t)}) is stealing goals: ${fmtGsax(v)} saved above expected (${r.ga} allowed on ${r.xga.toFixed(1)} xG).`);
+    else if (v <= -1.5) add(3.5 - v, 'g' + r.id, `${r.name} (${ab(t)}) has allowed ${Math.abs(v).toFixed(1)} more than expected (${r.ga} on ${r.xga.toFixed(1)} xG).`);
   }
   const s1 = lead(sog, 'shots', 8);
-  if (s1 && sc[s1.w.id] < sc[s1.l.id]) out.push(`${ab(s1.w)} trails on the scoreboard but leads in shots on goal, ${s1.wv}–${s1.lv}.`);
+  if (s1 && sc[s1.w.id] < sc[s1.l.id]) add(2.5, 'shots', `${ab(s1.w)} trails on the scoreboard but leads in shots on goal, ${s1.wv}–${s1.lv}.`);
   // shot quality: expected goals (and who's beating them), then high-danger chances
   const ch = nhlChances(g), xg = Object.fromEntries(sides.map(t => [t.id, ch.by[t.id]?.xg || 0])), hd = Object.fromEntries(sides.map(t => [t.id, ch.by[t.id]?.hd || 0]));
   const xl = sides[0] && sides[1] && Math.abs(xg[A.id] - xg[H.id]) >= 0.6 ? (xg[A.id] > xg[H.id] ? [A, H] : [H, A]) : null;
-  if (xl) out.push(sc[xl[0].id] < sc[xl[1].id]
+  if (xl) add((sc[xl[0].id] < sc[xl[1].id] ? 4 : 3) + Math.abs(xg[A.id] - xg[H.id]), 'xg', sc[xl[0].id] < sc[xl[1].id]
     ? `${ab(xl[0])} is getting the better chances but trails: ${xg[xl[0].id].toFixed(1)}–${xg[xl[1].id].toFixed(1)} in expected goals.`
     : `${ab(xl[0])} leads ${xg[xl[0].id].toFixed(1)}–${xg[xl[1].id].toFixed(1)} in expected goals.`);
   // finishing: goals with a goalie in net against the expected goals on those same shots
-  for (const t of sides) { const gl = ch.by[t.id]?.goals || 0, d = gl - xg[t.id]; if (d >= 1.5 && gl >= 3) out.push(`${ab(t)} is finishing well: ${gl} goals${gl < sc[t.id] ? ' (not counting empty-net goals)' : ''} on ${xg[t.id].toFixed(1)} expected.`); }
+  for (const t of sides) { const gl = ch.by[t.id]?.goals || 0, d = gl - xg[t.id]; if (d >= 1.5 && gl >= 3) add(3 + d, 'finish' + t.id, `${ab(t)} is finishing well: ${gl} goals${gl < sc[t.id] ? ' (not counting empty-net goals)' : ''} on ${xg[t.id].toFixed(1)} expected.`); }
   const hl2 = lead(hd, 'high-danger chances', 5);
-  if (hl2 && hl2.wv - hl2.lv >= 4) out.push(`${ab(hl2.w)} has the better looks: ${hl2.wv}–${hl2.lv} in high-danger chances.`);
+  if (hl2 && hl2.wv - hl2.lv >= 4) add(2.5 + (hl2.wv - hl2.lv) / 4, 'hd', `${ab(hl2.w)} has the better looks: ${hl2.wv}–${hl2.lv} in high-danger chances.`);
   const r10 = lead(att10, 'recent', 5);
-  if (g.state === 'in' && r10 && r10.share >= .65) out.push(`Momentum: ${ab(r10.w)} has ${r10.wv} of the ${r10.wv + r10.lv} shot attempts in the last 10 minutes of play.`);
+  if (g.state === 'in' && r10 && r10.share >= .65) add(3 + (r10.share - .65) * 10, 'momentum', `Momentum: ${ab(r10.w)} has ${r10.wv} of the ${r10.wv + r10.lv} shot attempts in the last 10 minutes of play.`);
   // power play, faceoffs, hits from the team box score
   const ts = tid => Object.fromEntries((orderedTeams(g).find(t => String(t?.team?.id) === tid)?.statistics || []).map(x => [x.name, x.displayValue]));
   // power play: only when it stands out (2+ goals, or 0 for 4 or more)
   for (const t of sides) {
     const s2 = ts(t.id), opp = Number(s2.powerPlayOpportunities) || 0, ppg = Number(s2.powerPlayGoals) || 0;
-    if (ppg >= 2) out.push(`${ab(t)}'s power play is clicking: ${ppg} for ${opp}.`);
-    else if (opp >= 4 && !ppg) out.push(`${ab(t)} is 0 for ${opp} on the power play.`);
+    if (ppg >= 2) add(3 + (ppg - 2), 'pp' + t.id, `${ab(t)}'s power play is clicking: ${ppg} for ${opp}.`);
+    else if (opp >= 4 && !ppg) add(2 + (opp - 4) * .3, 'pp' + t.id, `${ab(t)} is 0 for ${opp} on the power play.`);
   }
   const fo = sides.map(t => [t, Number(ts(t.id).faceoffPercent)]).filter(([, v]) => !isNaN(v)).sort((a, b) => b[1] - a[1])[0];
-  if (fo && fo[1] >= 58) out.push(`${ab(fo[0])} is winning ${fo[1].toFixed(0)}% of faceoffs.`);
+  if (fo && fo[1] >= 58) add(1.5, 'fo', `${ab(fo[0])} is winning ${fo[1].toFixed(0)}% of faceoffs.`);
   const hits = Object.fromEntries(sides.map(t => [t.id, Number(ts(t.id).hits) || 0]));
   const hl = lead(hits, 'hits', 15);
-  if (hl && hl.wv - hl.lv >= 8) out.push(`${ab(hl.w)} is the more physical team: ${hl.wv}–${hl.lv} in hits.`);
+  if (hl && hl.wv - hl.lv >= 8) add(1.5, 'hits', `${ab(hl.w)} is the more physical team: ${hl.wv}–${hl.lv} in hits.`);
   // players: multi-point nights, shot leaders, goalies vs their season save %
   for (const p of orderedPlayers(g)) {
     const tid = String(p.team?.id), abbr = p.team?.abbreviation;
@@ -3423,48 +3561,17 @@ function nhlInsights(g){
           const season = (view.nx?.players[tid]?.goalkeeping || []).find(x => String(x.id) === String(a.athlete?.id));
           const spct = parseFloat(season?.vals.savePct?.displayValue);
           const pct3 = (sv2 / sa).toFixed(3).replace(/^0/, '');
-          out.push(`${nm} (${abbr}) has stopped ${sv2} of ${sa}, ${pct3}${!isNaN(spct) ? ` tonight vs ${String(season.vals.savePct.displayValue)} this season` : ''}.`);
+          // a save line matters when it's far from his season (GSAx covers the rest)
+          add(!isNaN(spct) ? 1 + Math.abs(sv2 / sa - spct) * 20 : 1, 'g' + a.athlete?.id, `${nm} (${abbr}) has stopped ${sv2} of ${sa}, ${pct3}${!isNaN(spct) ? ` tonight vs ${String(season.vals.savePct.displayValue)} this season` : ''}.`);
           continue;
         }
         const g2 = Number(st[at('goals')]) || 0, a2 = Number(st[at('assists')]) || 0, sh = Number(st[at('shotsTotal')]) || 0;
-        if (g2 + a2 >= 2) out.push(`${nm} (${abbr}) has ${g2 + a2} points (${g2} G, ${a2} A).`);
-        else if (sh >= 5) out.push(`${nm} (${abbr}) leads the way with ${sh} shots on goal.`);
+        if (g2 + a2 >= 2) add(g2 >= 3 ? 6 : 1.5 + g2 + (g2 + a2) / 2, a.athlete?.id, g2 >= 3 ? `${nm} (${abbr}) has a hat trick.` : `${nm} (${abbr}) has ${g2 + a2} points (${g2} G, ${a2} A).`);
+        else if (sh >= 5) add(1 + sh / 5, a.athlete?.id, `${nm} (${abbr}) leads the way with ${sh} shots on goal.`);
       }
     }
   }
-  const toi = nhlToiOutliers(g, now);
-  if (!out.length && !toi) return '';
-  return `<div class="box"><h3>In-game insights <span class="sub">from the play-by-play and box score</span></h3>
-    ${out.length ? `<ul class="pvl">${out.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}${toi}</div>`;
-}
-// Skaters whose ice time is well above or below their season average (live: projected to 60 minutes).
-function nhlToiOutliers(g, elapsed){
-  if (!view.nx?.playersDone) return '';
-  const full = g.state === 'post', gameMin = full ? Math.max(60, elapsed) : elapsed;
-  if (gameMin < 20) return ''; // too early to tell
-  const rows = [];
-  for (const p of orderedPlayers(g)) {
-    const tid = String(p.team?.id);
-    for (const gp of p.statistics || []) {
-      if (gp.name === 'goalies') continue;
-      const i = (gp.keys || []).indexOf('timeOnIce');
-      if (i < 0) continue;
-      for (const a of gp.athletes || []) {
-        const now = mins(a.stats?.[i]);
-        const season = (view.nx.players[tid]?.team || []).find(x => String(x.id) === String(a.athlete?.id));
-        const avg = mins(season?.vals.timeOnIcePerGame?.displayValue);
-        if (now == null || avg == null || avg < 4) continue;
-        const pace = full ? now : now / gameMin * 60;
-        const diff = pace - avg;
-        if (Math.abs(diff) < Math.max(3.5, avg * .25)) continue; // at least 3.5 minutes and 25% off his average
-        rows.push({ up:diff > 0, diff, text:`${a.athlete?.shortName} (${p.team?.abbreviation}): ${full ? `played ${mmss(now)}` : `${mmss(now)} so far, on pace for ${mmss(pace)}`} vs ${mmss(avg)} a game this season` });
-      }
-    }
-  }
-  if (!rows.length) return '';
-  rows.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
-  return `<div class="grp-title">Ice time well above or below normal</div><ul class="pvl">${rows.slice(0, 6).map(r =>
-    `<li><div class="top"><span class="tagx ${r.up ? 'hot' : 'cold'}">${r.up ? 'More' : 'Less'}</span><span>${esc(r.text)}</span></div></li>`).join('')}</ul>`;
+  return insightsBox(out, 'from the play-by-play and box score');
 }
 // Lines: sample who is on the ice at faceoffs (ESPN's core play-by-play has each play's personnel).
 // Whether to look at the play-by-play for lines again: the first time after puck drop; every 30 seconds while live
