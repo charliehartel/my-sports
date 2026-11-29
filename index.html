@@ -2891,7 +2891,7 @@ function nhlChances(g){
   // which net each team attacked in each period: the side most of its attempts came from
   const side = {};
   for (const p of plays) if (unblocked(p) && located(p)) { const k = `${team(p)}|${p.period?.number}`; side[k] = (side[k] || 0) + p.coordinate.x; }
-  const by = Object.fromEntries(sides.map(t => [t.id, { xg:0, hd:0, att:0, shots:0 }]));
+  const by = Object.fromEntries(sides.map(t => [t.id, { xg:0, hd:0, att:0, shots:0, goals:0 }])); // goals: those the xG counts (no empty-net goals)
   const shot = new Map();
   for (const p of plays) {
     const tid = shooter(p);
@@ -2904,6 +2904,7 @@ function nhlChances(g){
     const xg = nhlXgOf(dist, angle, nhlShotKind(String(p.text || '')));
     const hd = dist <= 25 && angle <= 45;
     by[tid].xg += xg; by[tid].shots++;
+    if (p.type?.text === 'Goal') by[tid].goals++;
     if (hd) by[tid].hd++;
     shot.set(p, { xg, hd, dist, angle });
   }
@@ -3113,7 +3114,8 @@ function nhlInsights(g){
   if (xl) out.push(sc[xl[0].id] < sc[xl[1].id]
     ? `${ab(xl[0])} is getting the better chances but trails: ${xg[xl[0].id].toFixed(1)}–${xg[xl[1].id].toFixed(1)} in expected goals.`
     : `${ab(xl[0])} leads ${xg[xl[0].id].toFixed(1)}–${xg[xl[1].id].toFixed(1)} in expected goals.`);
-  for (const t of sides) { const d = sc[t.id] - xg[t.id]; if (d >= 1.5 && sc[t.id] >= 3) out.push(`${ab(t)} is finishing well: ${sc[t.id]} goals on ${xg[t.id].toFixed(1)} expected.`); }
+  // finishing: goals with a goalie in net against the expected goals on those same shots
+  for (const t of sides) { const gl = ch.by[t.id]?.goals || 0, d = gl - xg[t.id]; if (d >= 1.5 && gl >= 3) out.push(`${ab(t)} is finishing well: ${gl} goals${gl < sc[t.id] ? ' (not counting empty-net goals)' : ''} on ${xg[t.id].toFixed(1)} expected.`); }
   const hl2 = lead(hd, 'high-danger chances', 5);
   if (hl2 && hl2.wv - hl2.lv >= 4) out.push(`${ab(hl2.w)} has the better looks: ${hl2.wv}–${hl2.lv} in high-danger chances.`);
   const r10 = lead(att10, 'recent', 5);
