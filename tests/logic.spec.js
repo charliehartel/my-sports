@@ -1329,13 +1329,18 @@ test('local bias celebrates wins: game banner, home-card badge, hot streak', asy
     const g = (win, state = 'post') => ({ league: mine.league, state, home: c(mine.id, win), away: c('9991', !win, { name: 'Others' }) });
     const card = (win, state = 'post') => localWin({ league: mine.league, state, home: { id: mine.id, winner: win }, away: { id: '9991', winner: !win } });
     const out = { banner: winBanner(g(true)), lossBanner: winBanner(g(false)), liveBanner: winBanner(g(true, 'in')), card: card(true), lossCard: card(false), liveCard: card(true, 'in') };
-    setLocalBias(false); out.offBanner = winBanner(g(true)); out.offCard = card(true); setLocalBias(true);
+    // home-card rows: ESPN's standings streak, already worded
+    cardStandings.set(cardStandingsKey({ league: mine.league }), { at: 1, value: new Map([[String(mine.id), { streak: 'Won 4 straight' }], ['9991', { streak: 'Won 5 straight' }]]) });
+    const row = id => teamRow({ id, name: 'T', abbr: 'T' }, { league: mine.league, state: 'pre', team: mine });
+    out.hot = row(mine.id).includes('🔥'); out.otherHot = row('9991').includes('🔥');
+    setLocalBias(false); out.offBanner = winBanner(g(true)); out.offCard = card(true); out.offHot = row(mine.id).includes('🔥'); setLocalBias(true);
     return out;
   });
   expect(r.banner).toContain('Locals win!');
   expect(r.banner).toContain('class="confetti"');
   expect([r.lossBanner, r.liveBanner, r.offBanner]).toEqual(['', '', '']);
   expect([r.card, r.lossCard, r.liveCard, r.offCard]).toEqual([true, false, false, false]);
+  expect([r.hot, r.otherHot, r.offHot]).toEqual([true, false, false]);
 });
 
 test('top performers list my team first', async ({ page }) => {
