@@ -87,6 +87,8 @@ test('NHL penalties: power play, matching penalties and a power-play goal', asyn
     view.s = { header: { season: { type: 2 } } };
     // VGK minor at 5:00 of the 1st; at 6:00 elapsed (14:00 left) SJ has a 5-on-4 with 1:00 left
     const advantage = g([pen(1, '37', 1, '5:00', 2)], 1, '14:00');
+    advantage.s.boxscore = { teams: [{ team: advantage.away.team, statistics: [{ name: 'powerPlayOpportunities', displayValue: '3' }] }] };
+    view.nx = { teamStats: { 18: { powerPlayPct: { v: '23.5', rank: '11th' } } } };
     const a = nhlPowerPlay(advantage);
     const badge = document.createElement('div');
     badge.className = 'hmid';
@@ -94,6 +96,7 @@ test('NHL penalties: power play, matching penalties and a power-play goal', asyn
     document.body.append(badge);
     const rows = [...badge.querySelector('.ppbar').children];
     const badgeText = rows.map(el => el.textContent);
+    const statsText = [...badge.querySelector('.small').children].map(el => el.textContent);
     const stacked = rows.length === 2 && rows[1].getBoundingClientRect().top >= rows[0].getBoundingClientRect().bottom;
     badge.remove();
     // matching minors at the same moment: no power play, both in the box
@@ -104,7 +107,8 @@ test('NHL penalties: power play, matching penalties and a power-play goal', asyn
     // a major doesn't end on a goal
     const d = nhlPowerPlay(g([pen(1, '37', 1, '5:00', 5, 'Major'), goal(9, '18', 1, '5:40')], 1, '14:00'));
     view.s = null;
-    return { a: a && { pp: a.pp.abbr, strength: a.strength, left: Math.round(a.left * 60) }, b: nhlPowerPlay(b), inBox: bState.inBox.length, c, d: d && d.pp.abbr, badgeText, stacked };
+    view.nx = null;
+    return { a: a && { pp: a.pp.abbr, strength: a.strength, left: Math.round(a.left * 60) }, b: nhlPowerPlay(b), inBox: bState.inBox.length, c, d: d && d.pp.abbr, badgeText, statsText, stacked };
   });
   expect(r.a).toEqual({ pp: 'SJ', strength: '5-on-4', left: 60 });
   expect(r.b).toBeNull();
@@ -112,6 +116,7 @@ test('NHL penalties: power play, matching penalties and a power-play goal', asyn
   expect(r.c).toBeNull();
   expect(r.d).toBe('SJ');
   expect(r.badgeText).toEqual(['SJ power play', '5-on-4 (1:00)']);
+  expect(r.statsText).toEqual(['PP% 23.5 (11th)', '0/3 tonight']);
   expect(r.stacked).toBe(true);
 });
 
