@@ -987,6 +987,17 @@ test('NHL expected goals and high-danger chances', async ({ page }) => {
   expect(r.rows.map(x => [x[0], x[1], x[3], x[4]])).toEqual([['SJ', '1', '3', '6'], ['COL', '2', '1', '4']]);
 });
 
+test('game pages end with stat definitions for their sport', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const terms = league => { const el = document.createElement('div'); el.innerHTML = statGlossary({ league }); return [...el.querySelectorAll('dt')].map(x => x.textContent); };
+    return { nhl: terms('nhl'), wnba: terms('wnba'), nfl: terms('college-football'), mlb: terms('mlb') };
+  });
+  expect(r.nhl).toEqual(expect.arrayContaining(['xG', 'HD', 'GSAx', 'OZ', 'GF / GA', 'TOL']));
+  expect(r.wnba).toEqual(['TOL']);
+  expect(r.nfl).toEqual(['TOL']);
+  expect(r.mlb).toEqual([]); // nothing of ours to define
+});
+
 test('hockey shots table shows every regulation period like the line score', async ({ page }) => {
   const cells = await page.evaluate(() => {
     const shot = (team, period) => ({ type: { text: 'Shot' }, team: { id: team }, period: { number: period } });
