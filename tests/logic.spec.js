@@ -713,6 +713,7 @@ test('timeouts left: basketball and hockey from the plays, football from the liv
       wnba: timeoutsLeft(g('wnba', 2, [to('H', 1)]), home),
       nhlUsed: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Home' }]), home),
       nhlLeft: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Home' }]), away),
+      nhlVisitor: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Visitor' }]), away),
       nfl: timeoutsLeft(g('nfl', 2, []), home),
       mlb: timeoutsLeft(g('mlb', 5, []), home),
       final: timeoutsLeft({ league: 'nba', state: 'post', comp: { status: {} }, s: { plays: [] } }, home),
@@ -728,6 +729,7 @@ test('timeouts left: basketball and hockey from the plays, football from the liv
   expect(r.wnba).toEqual({ left: 4, max: 5 });
   expect(r.nhlUsed).toEqual({ left: 0, max: 1 });
   expect(r.nhlLeft).toEqual({ left: 1, max: 1 });
+  expect(r.nhlVisitor).toEqual({ left: 0, max: 1 });
   expect(r.nfl).toEqual({ left: 1, max: 3 });
   expect(r.mlb).toBeNull();
   expect(r.final).toBeNull();
