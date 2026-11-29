@@ -245,6 +245,7 @@ details.ab>summary::-webkit-details-marker{display:none}
 .leader{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;font-size:13px}
 .leader .cat{color:var(--faint);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
 .leader .who{font-weight:600}
+.leader .num{text-align:right}
 .leader img.hs{width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--surface-2)}
 svg text{font-family:inherit}
 .small{font-size:12px;color:var(--muted)}
@@ -349,6 +350,9 @@ details.acc .tablewrap{max-width:620px}
 .pvl li:first-child{border-top:0}
 .pvl .top{display:flex;gap:6px 8px;align-items:baseline;flex-wrap:wrap}
 .pvl .nm{font-weight:600}
+.season-leader-name{overflow-wrap:anywhere}
+.season-leader-stat{display:flex;align-items:baseline;gap:8px;margin-inline-start:auto;min-width:0;max-width:100%;text-align:right}
+.season-leader-stat .num{overflow-wrap:anywhere}
 .pvl .meta{font-size:13px;color:var(--muted);margin-top:2px}
 .pvl a{text-decoration:none}
 .tagx{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--surface-2);color:var(--muted);white-space:nowrap}
@@ -1657,12 +1661,17 @@ function leaders(g){
     const rows = t.leaders.slice(0, 4).map(cat => {
       const top = cat.leaders?.[0];
       if (!top) return '';
-      return `<div class="leader">${img(top.athlete?.headshot?.href, 'hs', '')}<div><div class="cat">${esc(cat.displayName || cat.name)}</div><div class="who">${esc(top.athlete?.displayName)}</div></div><div class="small">${esc(top.displayValue)}</div></div>`;
+      return `<div class="leader">${img(top.athlete?.headshot?.href, 'hs', '')}<div><div class="cat">${esc(cat.displayName || cat.name)}</div><div class="who">${esc(top.athlete?.displayName)}</div></div><div class="small num">${esc(top.displayValue)}</div></div>`;
     }).join('');
     return `<div><div class="teamhead" style="font-size:14px">${teamLink(g.league, c?.team, img(logoOf(c?.team), 'logo') + esc(c?.team?.shortDisplayName || c?.team?.displayName || c?.team?.name || c?.team?.abbreviation || ''))}</div><div class="leaders">${rows}</div></div>`;
   });
   if (!cols.join('')) return '';
   return `<div class="box"><h3>Top performers</h3><div class="two">${cols.join('')}</div></div>`;
+}
+function seasonLeaderRow(label, name, value, rank, out){
+  return `<li><div class="small">${esc(label)}</div>
+    <div class="top"><span class="season-leader-name"><span class="nm">${esc(name)}</span>${out ? ' <span class="tagx out">Out</span>' : ''}</span>
+      <span class="season-leader-stat">${rank ? `<span class="lrk">${esc(rank)}</span>` : ''}<b class="num">${esc(value)}</b></span></div></li>`;
 }
 
 /* ---------- Scoring summary ---------- */
@@ -2702,8 +2711,7 @@ function nhlLeaders(g){
     const out = nhlOutIds(t.id);
     return `<ul class="pvl">${leaders.map(({ key, label, player }) => {
       const aid = String(player.id), rank = rankText(x?.ranks[aid]?.[key]);
-      return `<li><div class="top"><span class="small">${esc(label)}</span></div>
-        <div class="top"><span class="nm">${esc(player.name)}</span>${out.has(aid) ? '<span class="tagx out">Out</span>' : ''}<span style="margin-left:auto" class="num"><b>${esc(player.vals[key].displayValue ?? player.vals[key].value)}</b></span>${rank ? `<span class="lrk">${esc(rank)}</span>` : ''}</div></li>`;
+      return seasonLeaderRow(label, player.name, player.vals[key].displayValue ?? player.vals[key].value, rank, out.has(aid));
     }).join('')}</ul>`;
   };
   const context = g.state === 'pre' ? '' : ' <span class="sub">latest season totals</span>';
@@ -3004,8 +3012,8 @@ function pxLeaders(g){
     return `<ul class="pvl">${(tl?.leaders || []).map(c => {
       const top = c.leaders?.[0]; if (!top) return '';
       const aid = String(top.athlete?.id), rk = x?.ranks[aid]?.[PX_RANK_STAT[c.name] || c.name];
-      return `<li><div class="top"><span class="small">${esc(c.displayName)}</span></div>
-        <div class="top"><span class="nm">${esc(top.athlete?.displayName)}</span>${out.has(aid) ? '<span class="tagx out">Out</span>' : ''}<span style="margin-left:auto" class="num"><b>${esc(top.displayValue)}</b></span><span class="lrk">${esc(rk ? `${rk.replace(/^Tied-/, 'T-')} in ${lg}` : x?.done ? '' : '…')}</span></div></li>`;
+      const rank = rk ? `${rk.replace(/^Tied-/, 'T-')} in ${lg}` : x?.done ? '' : '…';
+      return seasonLeaderRow(c.displayName, top.athlete?.displayName, top.displayValue, rank, out.has(aid));
     }).join('')}</ul>`;
   };
   return `<div class="box"><h3>Season leaders <span class="sub">with league rank</span></h3>${pxCols(g, body)}</div>`;
