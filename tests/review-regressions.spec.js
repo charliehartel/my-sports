@@ -395,6 +395,98 @@ test('NHL samples retry failed faceoffs and stop upstream calls at the cap', asy
   expect([plays, personnelCalls]).toEqual([2, 2]);
 });
 
+test('NHL Pregame uses season leaders and fetches ranks for those players on open', async ({ page }) => {
+  const summary = nbaSummary();
+  const [home, away] = summary.header.competitions[0].competitors;
+  home.team = { id:'17', abbreviation:'COL', displayName:'Colorado Avalanche' };
+  away.team = { id:'18', abbreviation:'SJ', displayName:'San Jose Sharks' };
+  summary.leaders = [home, away].map(({ team }) => ({ team, leaders:[
+    { name:'goals', displayName:'Goals', leaders:[{ athlete:{ id:'90', displayName:'Game Scorer' }, displayValue:'2' }] },
+  ] }));
+  const skater = (id, displayName, goals, assists) => ({ athlete:{ id, displayName }, statistics:[{ stats:
+    Object.entries({ goals, assists, points:goals + assists }).map(([name, value]) => ({ name, value, displayValue:String(value) })),
+  }] });
+  const ranks = [];
+  await page.route(/\/summary\?event=/, r => r.fulfill({ json:summary }));
+  await page.route(/\/nhl\/teams\/(17|18)\/athletes\/statistics\?/, r => {
+    const leaders = r.request().url().includes('/teams/18/')
+      ? [skater('51', 'Season Goal Leader', 12, 4), skater('52', 'Season Assist Leader', 7, 18)]
+      : [skater('53', 'Colorado Season Leader', 20, 11)];
+    return r.fulfill({ json:{ results:[{ name:'team', leaders }] } });
+  });
+  await page.route(/\/nhl\/seasons\/2026\/types\/2\/athletes\/\d+\/statistics$/, r => {
+    ranks.push(r.request().url().split('/').at(-2));
+    return r.fulfill({ json:{ splits:{ categories:[{ stats:
+      ['goals', 'assists', 'points'].map(name => ({ name, rankDisplayValue:'Tied-5th' })),
+    }] } } });
+  });
+  await page.goto('/#/g/nhl/' + EVENT);
+  const pregame = page.getByRole('tab', { name:'Pregame' });
+  await expect(pregame).toBeVisible();
+  expect(ranks).toEqual([]);
+  await pregame.click();
+  const leaders = page.locator('.panel .box').filter({ has:page.getByRole('heading', { name:/Season leaders/ }) });
+  await expect(leaders.locator('li .num')).toHaveText(['12', '18', '25', '20', '11', '31'], { timeout:4000 });
+  await expect(leaders.locator('li .nm')).toHaveText([
+    'Season Goal Leader', 'Season Assist Leader', 'Season Assist Leader',
+    'Colorado Season Leader', 'Colorado Season Leader', 'Colorado Season Leader',
+  ]);
+  await expect(leaders.locator('.lrk')).toHaveText(Array(6).fill('T-5th in NHL'));
+  expect(ranks.sort()).toEqual(['51', '52', '53']);
+});
+
+test('NHL header labels intermissions and only counts down to play that can resume', async ({ page }) => {
+  const summary = nbaSummary();
+  const competition = summary.header.competitions[0];
+  await page.route(/\/summary\?event=/, r => r.fulfill({ json:summary }));
+  const setBreak = (period, shortDetail, [home, away] = [2, 2], name = 'STATUS_END_PERIOD') => {
+    competition.status = { period, displayClock:'0:00', type:{ state:'in', name, shortDetail } };
+    competition.competitors[0].score = String(home);
+    competition.competitors[1].score = String(away);
+  };
+  setBreak(1, 'End of 1st');
+  await page.goto('/#/g/nhl/' + EVENT);
+  const headline = page.locator('.hmid .st'), clock = page.locator('#breakclock');
+  const refresh = page.getByRole('button', { name:'Refresh now' });
+  await expect(headline).toHaveText('1st Intermission', { timeout:4000 });
+  await expect(clock).toContainText('left');
+
+  setBreak(2, 'End of 2nd', [2, 2], 'STATUS_IN_PROGRESS');
+  await refresh.click();
+  await expect(headline).toHaveText('2nd Intermission');
+  await expect(clock).toContainText('left');
+
+  setBreak(3, 'End of 3rd');
+  await refresh.click();
+  await expect(headline).toHaveText('End of Regulation');
+  await expect(clock).toContainText('left');
+
+  setBreak(4, 'End of OT', [2, 2], 'STATUS_IN_PROGRESS');
+  await refresh.click();
+  await expect(headline).toHaveText('End of OT');
+  await expect(clock).toContainText('left');
+
+  setBreak(5, 'End of Shootout');
+  await refresh.click();
+  await expect(headline).toHaveText('End of Shootout');
+  await expect(clock).toHaveCount(0);
+
+  summary.header.season.type = 3;
+  setBreak(5, 'End of 2nd OT');
+  await refresh.click();
+  await expect(headline).toHaveText('End of 2OT');
+  await expect(clock).toContainText('left');
+
+  setBreak(3, 'End of 3rd', [3, 2]);
+  await refresh.click();
+  await expect(headline).toHaveText('End of Regulation');
+  await expect(clock).toHaveCount(0);
+  competition.status.type = { state:'post', name:'STATUS_FINAL', detail:'Final' };
+  await refresh.click();
+  await expect(headline).toHaveText('Final');
+  await expect(clock).toHaveCount(0);
+});
+
 test('team stats render while NHL rank requests are capped and then cached', async ({ page }) => {
   await page.clock.install();
   const release = deferred(), fullBatch = deferred();
