@@ -18,6 +18,7 @@
   --cavs:#860038;--browns:#ff3c00;--guardians:#00385d;
   --warriors:#1d428a;--niners:#aa0000;--sharks:#006d75;--giants:#e3521b;--valkyries:#6f4fa0;--stanford:#8c1515;--earthquakes:#0d4c92;
   --mets:#ff5910;--nygiants:#0b2265;--knicks:#006bb6;--yankees:#0c2340;--jets:#125740;
+  --bulls:#ce1141;--bears:#0b1c3a;--whitesox:#27251f;--cubs:#0e3386;--blackhawks:#a6192e;
   --shadow:0 1px 2px rgba(0,0,0,.05),0 2px 8px rgba(0,0,0,.04);
   --field:#2f7d3a;--field-line:rgba(255,255,255,.55);--zone:#1b1a18;
 }
@@ -27,6 +28,7 @@
   --cavs:#c23a6e;--browns:#ff6a33;--guardians:#4d8fc4;
   --warriors:#5b8ee6;--niners:#e0484d;--sharks:#2bb3bd;--giants:#fd7a45;--valkyries:#b38fcf;--stanford:#e0484d;--earthquakes:#5b9ae6;
   --mets:#ff7a3d;--nygiants:#6f8fe0;--knicks:#f58426;--yankees:#8fa3c7;--jets:#4fb37a;
+  --bulls:#ff4d6a;--bears:#f26a2e;--whitesox:#c4ced4;--cubs:#5b8def;--blackhawks:#e8475f;
   --shadow:none;--field:#24612d;--zone:#f1efe9;
 }}
 :root[data-theme="dark"]{
@@ -35,6 +37,7 @@
   --cavs:#c23a6e;--browns:#ff6a33;--guardians:#4d8fc4;
   --warriors:#5b8ee6;--niners:#e0484d;--sharks:#2bb3bd;--giants:#fd7a45;--valkyries:#b38fcf;--stanford:#e0484d;--earthquakes:#5b9ae6;
   --mets:#ff7a3d;--nygiants:#6f8fe0;--knicks:#f58426;--yankees:#8fa3c7;--jets:#4fb37a;
+  --bulls:#ff4d6a;--bears:#f26a2e;--whitesox:#c4ced4;--cubs:#5b8def;--blackhawks:#e8475f;
   --shadow:none;--field:#24612d;--zone:#f1efe9;
 }
 *{box-sizing:border-box}
@@ -337,7 +340,7 @@ details.acc .tablewrap{max-width:620px}
 
 <script>
 /* ---------- Config: your teams ---------- */
-// Each view is a set of teams. Cleveland is the default; open ?view=bayarea (or the bayarea/ folder) for the other one.
+// Each view is a set of teams. Cleveland is the default; open ?view=bayarea, ?view=chicago and so on (or the bayarea/ and chicago/ folders) for the others.
 // news:true shows the news feed collected by scripts/news.mjs (its TEAMS list must include the view's team keys).
 const VIEWS = {
   cleveland: { name:'Cleveland', local:'Cleveland-area', news:true, teams:[
@@ -353,6 +356,13 @@ const VIEWS = {
     { key:'valkyries', label:'Valkyries', league:'wnba', sport:'basketball', abbr:'gs',  id:'129689', color:'var(--valkyries)' },
     { key:'stanford',  label:'Stanford',  league:'college-football', sport:'football', abbr:'stan', id:'24', color:'var(--stanford)' },
     { key:'earthquakes', label:'Earthquakes', league:'usa.1', sport:'soccer', abbr:'sj', id:'191', color:'var(--earthquakes)' },
+  ]},
+  chicago: { name:'Chicago', local:'Chicago', news:true, teams:[
+    { key:'bulls',     label:'Bulls',     league:'nba', sport:'basketball', abbr:'chi', id:'4',  color:'var(--bulls)' },
+    { key:'bears',     label:'Bears',     league:'nfl', sport:'football',   abbr:'chi', id:'3',  color:'var(--bears)' },
+    { key:'whitesox',  label:'White Sox', league:'mlb', sport:'baseball',   abbr:'chw', id:'4',  color:'var(--whitesox)' },
+    { key:'cubs',      label:'Cubs',      league:'mlb', sport:'baseball',   abbr:'chc', id:'16', color:'var(--cubs)' },
+    { key:'blackhawks', label:'Blackhawks', league:'nhl', sport:'hockey',   abbr:'chi', id:'4',  color:'var(--blackhawks)' },
   ]},
   nyccool: { name:'NYC Cool', local:'New York', news:true, teams:[
     { key:'mets',      label:'Mets',      league:'mlb', sport:'baseball',   abbr:'nym', id:'21', color:'var(--mets)' },
