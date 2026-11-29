@@ -366,6 +366,33 @@ test('break clock uses NHL team timeout length and keeps TV timeouts separate', 
   expect(clocks).toEqual({ home: '~0:20 left', visitor: '~0:20 left', tv: '~1:50 left', expired: 'Back any moment', other: null });
 });
 
+test('NHL: a likely TV timeout at the first stoppage past 6, 10 or 14 minutes, even when ESPN logs none', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const play = (type, clock, text, period = 1) => ({ id: `${type}${clock}${text}`, type: { text: type }, period: { number: period }, clock: { displayValue: clock }, text, wallclock: new Date(Date.now() - 5000).toISOString() });
+    const g = plays => ({ league: 'nhl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: plays[plays.length - 1].period.number, displayClock: '8:45' } },
+      s: { plays, header: { season: { type: 2 } } }, away: { team: { id: '18', abbreviation: 'SJ' } }, home: { team: { id: '17', abbreviation: 'COL' } } });
+    view.s = { header: { season: { type: 2 } } };
+    const kind = plays => breakInfo(g(plays))?.kind || null;
+    const out = {
+      // first stoppage after 10:00: the TV timeout ESPN didn't log
+      first: kind([play('Stoppage', '9:40', 'Offside'), play('Face Off', '9:40', 'faceoff'), play('Stoppage', '11:15', 'Puck in Crowd')]),
+      // a stoppage at 10:20 already took the 10-minute TV timeout
+      second: kind([play('Stoppage', '10:20', 'Offside'), play('Face Off', '10:20', 'faceoff'), play('Stoppage', '11:15', 'Puck in Crowd')]),
+      icing: kind([play('Stoppage', '11:15', 'Icing')]),
+      beforeMark: kind([play('Stoppage', '5:30', 'Offside')]),
+      playing: kind([play('Stoppage', '11:15', 'Puck in Crowd'), play('Face Off', '11:15', 'faceoff')]),
+      // a minor at 5:00: the 6:10 stoppage is on the power play, so the TV timeout waits for 7:10, at even strength
+      afterPP: kind([{ ...play('Interference', '5:00', 'Interference'), team: { id: '17' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' } },
+        play('Stoppage', '6:10', 'Offside'), play('Face Off', '6:10', 'faceoff'), play('Stoppage', '7:10', 'Puck in Crowd')]),
+      duringPP: kind([{ ...play('Interference', '5:00', 'Interference'), team: { id: '17' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' } },
+        play('Stoppage', '6:10', 'Offside')]),
+    };
+    view.s = null;
+    return out;
+  });
+  expect(r).toEqual({ first: 'TV timeout', second: null, icing: null, beforeMark: null, playing: null, afterPP: 'TV timeout', duringPP: null });
+});
+
 test('break clock distinguishes NBA mandatory and additional timeouts within a period', async ({ page }) => {
   const clocks = await page.evaluate(() => {
     const now = Date.now();
