@@ -951,6 +951,42 @@ test('timeouts left: basketball and hockey from the plays, football from the liv
   expect(r.mid.replace(/<[^>]+>/g, '')).toBe('4TOL1'); // away on the left, home on the right, like the teams
 });
 
+test('NHL expected goals and high-danger chances', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const away = { homeAway: 'away', score: '1', team: { id: '18', abbreviation: 'SJ' } }, home = { homeAway: 'home', score: '2', team: { id: '17', abbreviation: 'COL' } };
+    const shot = (type, team, period, x, y, text = 'Wrist Shot saved', extra = {}) => ({ type: { text: type }, team: { id: team }, period: { number: period }, clock: { displayValue: '5:00' }, coordinate: { x, y }, text, ...extra });
+    const plays = [
+      // SJ attacks the right-hand net (x > 0) in the 1st and the left-hand one in the 2nd
+      shot('Shot', '18', 1, 79, 0), shot('Shot', '18', 1, 50, 20), shot('Missed', '18', 1, 85, -3, 'Tip-In Wide Left'),
+      shot('Goal', '18', 2, -80, 2, 'Goal (3) Wrist Shot'), shot('Shot', '18', 2, -45, -25, 'Slap Shot saved'),
+      shot('Blocked', '17', 2, -60, 5, 'shot blocked by COL'), // ESPN credits the block to COL: an SJ attempt with no xG
+      shot('Goal', '17', 1, -75, 1, 'Goal (5) Wrist Shot'), shot('Shot', '17', 1, -30, 10),
+      shot('Goal', '17', 3, -10, 0, 'Goal (6) Wrist Shot', { strength: { text: 'Empty Net' } }), // not counted in xG
+      shot('Goal', '17', 3, -80, 0, 'Goal (7) Wrist Shot', { strength: { abbreviation: 'empty-net' } }), // nor this one
+    ];
+    const g = { league: 'nhl', state: 'in', away, home, ac: '#006d75', hc: '#6f263d', byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 3 } }, s: { plays } };
+    view.s = { header: { season: { type: 2 } } };
+    const ch = nhlChances(g);
+    const box = document.createElement('div'); box.innerHTML = nhlChancesBox(g);
+    view.s = null;
+    const f = v => +v.toFixed(3);
+    return {
+      slot: f(nhlXgOf(10, 0)), point: f(nhlXgOf(60, 20)), tipVsWrist: nhlXgOf(5, 0, { tip: true }) < nhlXgOf(5, 0),
+      sj: { att: ch.by['18'].att, shots: ch.by['18'].shots, hd: ch.by['18'].hd, xg: f(ch.by['18'].xg) },
+      col: { att: ch.by['17'].att, shots: ch.by['17'].shots, hd: ch.by['17'].hd },
+      goalHd: ch.shot.get(plays[3]).hd, rows: [...box.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent)),
+    };
+  });
+  expect(r.slot).toBeGreaterThan(0.2); expect(r.slot).toBeLessThan(0.35); // a shot from 10 feet, straight on
+  expect(r.point).toBeLessThan(0.03);                                     // a point shot
+  expect(r.tipVsWrist).toBe(true);
+  expect(r.sj).toEqual({ att: 6, shots: 5, hd: 3, xg: r.sj.xg });          // the block is an attempt without a shot location
+  expect(r.sj.xg).toBeGreaterThan(0.3);
+  expect(r.col).toEqual({ att: 4, shots: 2, hd: 1 });                       // the empty-net goals are attempts but not chances
+  expect(r.goalHd).toBe(true);                                             // 9 feet out in the 2nd, toward the other net
+  expect(r.rows.map(x => [x[0], x[1], x[3], x[4]])).toEqual([['SJ', '1', '3', '6'], ['COL', '2', '1', '4']]);
+});
+
 test('hockey shots table shows every regulation period like the line score', async ({ page }) => {
   const cells = await page.evaluate(() => {
     const shot = (team, period) => ({ type: { text: 'Shot' }, team: { id: team }, period: { number: period } });
