@@ -2413,7 +2413,7 @@ function nhlPreview(g){
     ${s.gameInfo?.venue?.fullName ? `<dt>Venue</dt><dd>${esc(s.gameInfo.venue.fullName)}${s.gameInfo.venue.address?.city ? ', ' + esc(s.gameInfo.venue.address.city) : ''}</dd>` : ''}
     ${bcOf(g.comp) ? `<dt>TV</dt><dd>${esc(bcOf(g.comp))}</dd>` : ''}
     ${odds?.details ? `<dt>Line</dt><dd>${esc(odds.details)}${odds.overUnder ? ` · O/U ${esc(odds.overUnder)}` : ''}</dd>` : ''}
-  </dl></div>`, g.state === 'pre' ? nhlGoalies(g) : '', nhlOutTonight(g), // once the game starts, the starters are in the box score nhlLeaders(g), nhlStreaks(g), nhlMilestones(g), nhlSeries(g),
+  </dl></div>`, g.state === 'pre' ? nhlGoalies(g) : '', nhlOutTonight(g), nhlLeaders(g), nhlStreaks(g), nhlMilestones(g), nhlSeries(g), // goalie guesses only before the game; after that the starters are in the box score
   g.state === 'pre' ? `<div class="note">Scratches are checked every 5 minutes before the game. Box score, gamecast and play-by-play appear once the game starts.</div>` : ''].join('');
 }
 // Box score footer: each team's scratches, once ESPN lists them.
