@@ -2056,10 +2056,10 @@ function baseInsightRows(g){
       for (const [type, box, log, one, many, min] of BASE_INS) {
         if (cat.type !== type || !val(box)) continue;
         rows.push({ id:String(a.athlete.id), name:a.athlete.displayName, team:t.team?.abbreviation, type, box, log, one, many, min, value:val(box),
-          ip:type === 'pitching' ? val('fullInnings.partInnings') : 0, er:type === 'pitching' ? val('earnedRuns') : 0, h:type === 'pitching' ? val('hits') : 0 });
+          ip:type === 'pitching' ? val('fullInnings.partInnings') : 0, er:type === 'pitching' ? val('earnedRuns') : 0, runs:type === 'pitching' ? val('runs') : 0, h:type === 'pitching' ? val('hits') : 0 });
       }
       // pitchers without a strikeout still count for scoreless outings and no-hit bids
-      if (cat.type === 'pitching' && !val('strikeouts')) rows.push({ id:String(a.athlete.id), name:a.athlete.displayName, team:t.team?.abbreviation, type:'pitching', box:'strikeouts', log:'strikeouts', one:'strikeout', many:'strikeouts', min:8, value:0, ip:val('fullInnings.partInnings'), er:val('earnedRuns'), h:val('hits') });
+      if (cat.type === 'pitching' && !val('strikeouts')) rows.push({ id:String(a.athlete.id), name:a.athlete.displayName, team:t.team?.abbreviation, type:'pitching', box:'strikeouts', log:'strikeouts', one:'strikeout', many:'strikeouts', min:8, value:0, ip:val('fullInnings.partInnings'), er:val('earnedRuns'), runs:val('runs'), h:val('hits') });
     }
   }
   return rows;
@@ -2070,7 +2070,8 @@ function baseInsights(g){
   for (const r of baseInsightRows(g)) {
     if (r.type === 'pitching') {
       if (r.ip >= 5 && r.h === 0) found.push({ who:r.id, score:7, text:`${r.name} (${r.team}) ${live ? "hasn't allowed a hit" : 'allowed no hits'} through ${r.ip} innings.` });
-      else if (r.ip >= 7 && r.er === 0) found.push({ who:r.id, score:3.5, text:`${r.name} (${r.team}) has thrown ${r.ip} scoreless innings.` });
+      // no runs at all: unearned runs aren't scoreless
+      else if (r.ip >= 7 && r.runs === 0) found.push({ who:r.id, score:3.5, text:`${r.name} (${r.team}) has thrown ${r.ip} scoreless innings.` });
     }
     if (r.box === 'homeRuns' && r.value >= 2) {
       const multi = (logs[r.id] || []).filter(e => PX_N(e, 'homeRuns') >= 2).length;
@@ -3046,7 +3047,8 @@ function pxStreaksFor(g, c){
     return out;
   }
   if (c.role === 'sp') {
-    const starts = evs.filter(e => N(e, 'innings') >= 3).slice(0, 3);
+    // his last three outings, short ones included (ESPN's log doesn't mark starts; these are pitchers who start)
+    const starts = evs.slice(0, 3);
     if (starts.length === 3) {
       const ip = starts.reduce((t, e) => t + Math.floor(N(e, 'innings')) + (N(e, 'innings') % 1) * 10 / 3, 0), er = starts.reduce((t, e) => t + N(e, 'earnedRuns'), 0), era = ip ? er * 9 / ip : 0;
       if (era <= 1.5) push(true, 'era', 0, `${era.toFixed(2)} ERA over his last 3 starts (${er} ER in ${Math.round(ip)} IP)`);
@@ -3162,7 +3164,7 @@ const PX_MS = {
       ['receivingTouchdowns', 'receiving TDs', 25, 'receivingTouchdowns'], ['sacks', 'sacks', 10, 'sacks'], ['gamesPlayed', 'games', 50, null]],
 };
 function pxMilestones(g){
-  if (g.league === 'college-football') return '';
+  if (g.league === 'college-football' || pxBase(g)) return ''; // no career milestones for college or baseball
   const x = view.px, out = [];
   if (!x?.playersDone) return '';
   for (const t of pxSides(g)) {

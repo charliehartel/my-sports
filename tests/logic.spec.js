@@ -315,11 +315,13 @@ test('streaks for every sport track tonight: basketball, football and baseball',
       h1: Array.from({ length: 8 }, (_, i) => log({ atBats: '4', hits: i < 7 ? '1' : '0', walks: '0', homeRuns: i < 2 ? '1' : '0' })),
       h2: Array.from({ length: 7 }, () => log({ atBats: '4', hits: '0', walks: '1' })),
       sp: [log({ innings: '7.0', earnedRuns: '0' }), log({ innings: '6.1', earnedRuns: '1' }), log({ innings: '8.0', earnedRuns: '1' })],
+      short: [log({ innings: '2.0', earnedRuns: '8' }), log({ innings: '7.0', earnedRuns: '0' }), log({ innings: '7.0', earnedRuns: '0' }), log({ innings: '7.0', earnedRuns: '0' })],
     } };
     const p = id => ({ id, vals: {} });
     const bat = pxStreaksFor({ league: 'mlb' }, { p: p('h1'), role: 'bat', rank: 1 });
     const cold = pxStreaksFor({ league: 'mlb' }, { p: p('h2'), role: 'bat', rank: 2 });
     const sp = pxStreaksFor({ league: 'mlb' }, { p: p('sp'), role: 'sp', rank: 1 });
+    const short = pxStreaksFor({ league: 'mlb' }, { p: p('short'), role: 'sp', rank: 1 }); // a 2-inning, 8-run start counts
     view.px = null;
     // tonight, from box scores
     const box = (cats) => ({ s: { boxscore: { players: [{ team: { id: '1' }, statistics: cats }] } } });
@@ -333,7 +335,8 @@ test('streaks for every sport track tonight: basketball, football and baseball',
     const live = { state: 'in' }, final = { state: 'post' };
     const tn = (g, kind, n, t) => pxStreakTonight(g, '1', { kind, n }, t)?.text ?? null;
     return {
-      bat: bat.map(x => [x.kind, x.n]), cold: cold.map(x => [x.kind, x.n]), sp: sp.map(x => x.kind),
+      bat: bat.map(x => [x.kind, x.n]), cold: cold.map(x => [x.kind, x.n]), sp: sp.map(x => x.kind), short: short.map(x => x.kind),
+      noMilestones: pxMilestones({ league: 'mlb', s: {} }),
       nbaPts: tn(live, 'pts20', 3, nba.b1), nbaDd: tn(live, 'dd', 3, nba.b1), nbaThrees: tn(final, 'threes', 4, nba.b1),
       hitsLive: tn(live, 'hits', 7, mlb.h1), hitsFinal: tn(final, 'hits', 7, mlb.h1), mlbHits: mlb.h1.hits, mlbPitchHits: mlb.h1.p_hits,
       era: tn(live, 'era', 0, mlb.sp),
@@ -343,6 +346,8 @@ test('streaks for every sport track tonight: basketball, football and baseball',
   expect(r.bat).toEqual([['hits', 7], ['hr', 2]]);
   expect(r.cold).toEqual([['noHits', 7]]);
   expect(r.sp).toEqual(['era']);
+  expect(r.short).toEqual([]);                          // 8 ER in 16 IP: 4.50, neither hot nor cold
+  expect(r.noMilestones).toBe('');
   expect(r.nbaPts).toBe('extended to 4 tonight');
   expect(r.nbaDd).toBe('extended to 4 tonight');      // 24 points and 11 rebounds
   expect(r.nbaThrees).toBe('extended to 5 tonight');
@@ -891,7 +896,9 @@ test('insights in every sport: basketball, baseball and soccer, three at most', 
     const mlb = { league: 'mlb', state: 'in', away: { team: { id: '1' } }, home: { team: { id: '2' } }, s: { boxscore: {
       players: [{ team: { id: '1', abbreviation: 'SF' }, statistics: [
         { type: 'batting', keys: ['hits-atBats', 'atBats', 'runs', 'hits', 'RBIs', 'homeRuns'], athletes: [{ athlete: { id: 'b1', displayName: 'Big Bopper' }, stats: ['2-3', '3', '2', '2', '3', '2'] }] },
-        { type: 'pitching', keys: ['fullInnings.partInnings', 'hits', 'runs', 'earnedRuns', 'walks', 'strikeouts'], athletes: [{ athlete: { id: 'p1', displayName: 'Ace Arm' }, stats: ['6.0', '0', '0', '0', '2', '7'] }] }] }], teams: [] } } };
+        { type: 'pitching', keys: ['fullInnings.partInnings', 'hits', 'runs', 'earnedRuns', 'walks', 'strikeouts'], athletes: [{ athlete: { id: 'p1', displayName: 'Ace Arm' }, stats: ['6.0', '0', '0', '0', '2', '7'] }] }] },
+      { team: { id: '2', abbreviation: 'LA' }, statistics: [
+        { type: 'pitching', keys: ['fullInnings.partInnings', 'hits', 'runs', 'earnedRuns', 'walks', 'strikeouts'], athletes: [{ athlete: { id: 'p2', displayName: 'Unearned Guy' }, stats: ['7.0', '4', '2', '0', '1', '3'] }] }] }], teams: [] } } };
     view.fbi = { logs: { b1: [log({ homeRuns: '2' }), log({ homeRuns: '0' }), log({ homeRuns: '1' })] } };
     const base = items(baseInsights(mlb));
     // soccer: a brace and a lopsided shots-on-target count by the team that isn't ahead
@@ -912,6 +919,7 @@ test('insights in every sport: basketball, baseball and soccer, three at most', 
   expect(r.ballIds).toEqual(expect.arrayContaining(['s1', 't1']));
   expect(r.base[0]).toBe("Ace Arm (SF) hasn't allowed a hit through 6 innings.");
   expect(r.base).toContain('Big Bopper (SF) has 2 home runs, his 2nd multi-homer game this season.');
+  expect(r.base.join(' ')).not.toContain('Unearned Guy');   // 7 innings, 2 unearned runs: not scoreless
   expect(r.soccer[0]).toBe('Tai Baribo has scored twice.');
   expect(r.soccer).toContain("SJ leads 9–3 in shots on target but isn't ahead.");
   expect(r.soccer.length).toBeLessThanOrEqual(3);
