@@ -466,9 +466,10 @@ test('NHL header labels intermissions and only counts down to play that can resu
   await expect(headline).toHaveText('End of OT');
   await expect(clock).toContainText('left');
 
+  // the shootout decides a regular-season game: final before ESPN makes it official
   setBreak(5, 'End of Shootout');
   await refresh.click();
-  await expect(headline).toHaveText('End of Shootout');
+  await expect(headline).toHaveText('Final');
   await expect(clock).toHaveCount(0);
 
   summary.header.season.type = 3;
@@ -477,9 +478,10 @@ test('NHL header labels intermissions and only counts down to play that can resu
   await expect(headline).toHaveText('End of 2OT');
   await expect(clock).toContainText('left');
 
+  // decided at the end of regulation: no overtime coming, so it's final, not a break
   setBreak(3, 'End of 3rd', [3, 2]);
   await refresh.click();
-  await expect(headline).toHaveText('End of Regulation');
+  await expect(headline).toHaveText('Final');
   await expect(clock).toHaveCount(0);
   competition.status.type = { state:'post', name:'STATUS_FINAL', detail:'Final' };
   await refresh.click();
