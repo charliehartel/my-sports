@@ -176,23 +176,34 @@ test('NHL out tonight: grouped as injured reserve, out and scratched, with posit
 
 test('NHL gamecast: last play marks the stat it changed; penalty box lists only who is in it', async ({ page }) => {
   const r = await page.evaluate(() => {
-    const st = (sog, fo) => [{ name: 'shotsTotal', displayValue: String(sog) }, { name: 'faceoffsWon', displayValue: String(fo) }];
+    const st = (sog, fo, blocks) => [
+      { name: 'shotsTotal', displayValue: String(sog) }, { name: 'faceoffsWon', displayValue: String(fo) },
+      { name: 'blockedShots', displayValue: String(blocks) },
+    ];
     const away = { homeAway: 'away', team: { id: '18', abbreviation: 'SJ', displayName: 'San Jose Sharks', logo: 'https://a.espncdn.com/sj.png' } };
     const home = { homeAway: 'home', team: { id: '17', abbreviation: 'COL', displayName: 'Colorado Avalanche', logo: 'https://a.espncdn.com/col.png' } };
     const pen = { id: 1, team: { id: '17' }, period: { number: 1 }, clock: { displayValue: '5:00' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' }, participants: [{ athlete: { displayName: 'Sam Malinski' } }], text: 'Sam Malinski Interference' };
     const g = plays => ({ league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)),
       comp: { status: { period: 1, displayClock: '14:00' } },
-      s: { plays, header: { season: { type: 2 } }, boxscore: { teams: [{ team: away.team, statistics: st(3, 4) }, { team: home.team, statistics: st(1, 5) }] } } });
+      s: { plays, header: { season: { type: 2 } }, boxscore: { teams: [{ team: away.team, statistics: st(3, 4, 2) }, { team: home.team, statistics: st(1, 5, 0) }] } } });
     view.s = { header: { season: { type: 2 } } };
     const html = (fn, x) => { const el = document.createElement('div'); el.innerHTML = fn(x); return el; };
     const faceoff = html(nhlLive, g([{ type: { text: 'Face Off' }, team: { id: '18' }, period: { number: 1 }, clock: { displayValue: '6:06' }, text: 'Macklin Celebrini faceoff won against Brock Nelson' }]));
     const shot = html(nhlLive, g([{ type: { text: 'Shot' }, team: { id: '17' }, period: { number: 1 }, clock: { displayValue: '5:26' }, text: 'Nazem Kadri Wrist Shot saved by Alex Nedeljkovic' }]));
+    const block = html(nhlLive, g([{ type: { text: 'Blocked' }, team: { id: '18' }, period: { number: 2 }, clock: { displayValue: '10:45' }, text: 'Cale Makar shot blocked by Nolan Allan' }]));
+    const faceoffCount = faceoff.querySelector('.stathit');
+    document.body.append(faceoff);
+    const faceoffStyle = getComputedStyle(faceoffCount);
+    const underlineOnly = faceoffStyle.textDecorationLine === 'underline' && faceoffStyle.color === getComputedStyle(faceoffCount.parentElement).color;
+    faceoff.remove();
     const box = html(nhlPenaltyBox, g([pen]));
     view.s = null;
     return {
       foLine: faceoff.querySelector('.small').textContent, foHit: faceoff.querySelector('.stathit')?.closest('b').textContent,
       layout: !!faceoff.querySelector('.lpline .logo + div'),
       shotLine: shot.querySelector('.small').textContent, shotHit: shot.querySelector('.stathit')?.closest('b').textContent,
+      blockLine: block.querySelector('.small').textContent, blockHit: [...block.querySelectorAll('.stathit')].map(el => el.closest('b').textContent),
+      underlineOnly,
       boxHead: box.querySelector('h3').textContent, boxRows: [...box.querySelectorAll('.penbox li .nm')].map(x => x.textContent),
       teamHeads: box.querySelectorAll('.teamhead').length, special: box.querySelector('.meta')?.textContent || '',
     };
@@ -202,6 +213,9 @@ test('NHL gamecast: last play marks the stat it changed; penalty box lists only 
   expect(r.layout).toBe(true);
   expect(r.shotLine).toBe('SOG SJ 3 · COL 1');
   expect(r.shotHit).toBe('COL 1');
+  expect(r.blockLine).toBe('SOG SJ 3 · COL 1|Blocks SJ 2 · COL 0');
+  expect(r.blockHit).toEqual(['SJ 2']);
+  expect(r.underlineOnly).toBe(true);
   expect(r.boxHead).toContain('SJ PP · 5-on-4');
   expect(r.boxRows).toEqual(['Sam Malinski']);
   expect(r.teamHeads).toBe(0);

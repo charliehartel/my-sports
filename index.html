@@ -206,7 +206,7 @@ details.ab>summary::-webkit-details-marker{display:none}
 .lastplay{font-size:15px}
 .penbox .top .logo{width:20px;height:20px}
 .lastplay .lpline{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center}
-.stathit{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.stathit{text-decoration:underline;text-underline-offset:2px}
 .small .sep{margin:0 8px;color:var(--faint)}
 .lastplay .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);display:block;margin-bottom:2px}
 .count{display:flex;gap:14px;font-size:13px;color:var(--muted)}
@@ -2116,7 +2116,7 @@ function nbaShots(g){
 /* NHL live + shot chart */
 // The team stat each kind of play adds to, for the line under the last play
 const NHL_PLAY_STAT = { 'Shot':['shotsTotal', 'SOG'], 'Goal':['shotsTotal', 'SOG'], 'Face Off':['faceoffsWon', 'FO won'], 'Hit':['hits', 'Hits'],
-  'Giveaway':['giveaways', 'Giveaways'], 'Takeaway':['takeaways', 'Takeaways'] };
+  'Blocked':['blockedShots', 'Blocks'], 'Giveaway':['giveaways', 'Giveaways'], 'Takeaway':['takeaways', 'Takeaways'] };
 function nhlLive(g){
   const plays = (g.s.plays || []).filter(p => !NHL_SKIP.test(p.type?.text || '') && p.text);
   const last = plays[plays.length - 1];
