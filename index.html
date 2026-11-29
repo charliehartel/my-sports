@@ -204,6 +204,10 @@ details.ab>summary::-webkit-details-marker{display:none}
 .situ{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
 .bigtxt{font-size:20px;font-weight:800}
 .lastplay{font-size:15px}
+.penbox .top .logo{width:20px;height:20px}
+.lastplay .lpline{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center}
+.stathit{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.small .sep{margin:0 8px;color:var(--faint)}
 .lastplay .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);display:block;margin-bottom:2px}
 .count{display:flex;gap:14px;font-size:13px;color:var(--muted)}
 .count b{color:var(--text);font-size:18px}
@@ -2050,7 +2054,8 @@ function nbaLive(g){
     if (p.team?.id === run.team) run.pts += p.scoreValue || 0; else break;
   }
   const runTeam = g.byId(run.team);
-  return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(nbaPer(last.period?.number))} ${esc(last.clock?.displayValue || '')}</span>${esc(last.text)}</div>
+  const lpLogo = teamLogoById(g, last.team?.id);
+  return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(nbaPer(last.period?.number))} ${esc(last.clock?.displayValue || '')}</span>${lpLogo ? `<div class="lpline">${img(lpLogo, 'logo', '')}<div>${esc(last.text)}</div></div>` : esc(last.text)}</div>
     ${run.pts >= 6 ? `<div class="small" style="margin-top:8px"><b>${esc(runTeam?.team?.abbreviation)}</b> on a ${run.pts}–0 run</div>` : ''}</div>`;
 }
 function nbaShots(g){
@@ -2078,15 +2083,27 @@ function nbaShots(g){
 }
 
 /* NHL live + shot chart */
+// The team stat each kind of play adds to, for the line under the last play
+const NHL_PLAY_STAT = { 'Shot':['shotsTotal', 'SOG'], 'Goal':['shotsTotal', 'SOG'], 'Face Off':['faceoffsWon', 'FO won'], 'Hit':['hits', 'Hits'],
+  'Giveaway':['giveaways', 'Giveaways'], 'Takeaway':['takeaways', 'Takeaways'] };
 function nhlLive(g){
   const plays = (g.s.plays || []).filter(p => !NHL_SKIP.test(p.type?.text || '') && p.text);
   const last = plays[plays.length - 1];
   if (!last) return '';
-  const sog = c => (orderedTeams(g).find(t => String(t?.team?.id) === String(c?.team?.id))?.statistics || []).find(s => s.name === 'shotsTotal')?.displayValue;
-  const sa = sog(g.away), sh = sog(g.home);
+  const statOf = (c, k) => (orderedTeams(g).find(t => String(t?.team?.id) === String(c?.team?.id))?.statistics || []).find(s => s.name === k)?.displayValue;
   const logo = teamLogoById(g, last.team?.id), gk = goalKind(g, last);
-  return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(nhlClk(g, last))}</span>${logo ? `<span style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap${gk === 'opp' ? ';opacity:.6' : ''}">${img(logo, 'logo', '')}${gk === 'mine' ? goalBanner(g, last) : ''}${nhlGoalTag(g, last)}${esc(last.text)}</span>` : esc(last.text)}</div>
-    ${sa != null && sh != null ? `<div class="small" style="margin-top:8px">Shots on goal: <b>${esc(g.away?.team?.abbreviation)} ${esc(sa)}</b> · <b>${esc(g.home?.team?.abbreviation)} ${esc(sh)}</b></div>` : ''}</div>`;
+  // Shots on goal always, plus the stat this play changed; the team that made the play has its number marked
+  const hit = last.type?.penaltyMinutes != null ? ['penaltyMinutes', 'PIM'] : NHL_PLAY_STAT[last.type?.text];
+  const line = ([k, label]) => {
+    const vals = [g.away, g.home].map(c => [c, statOf(c, k)]);
+    if (vals.some(([, v]) => v == null)) return '';
+    const marked = hit?.[0] === k;
+    return `${esc(label)} ${vals.map(([c, v]) => { const mine = marked && String(c?.team?.id) === String(last.team?.id);
+      return `<b>${esc(c?.team?.abbreviation)} ${mine ? `<span class="stathit">${esc(v)}</span>` : esc(v)}</b>`; }).join(' · ')}`;
+  };
+  const stats = [line(['shotsTotal', 'SOG']), hit && hit[0] !== 'shotsTotal' ? line(hit) : ''].filter(Boolean).join('<span class="sep">|</span>');
+  return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(nhlClk(g, last))}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, last) : ''}${nhlGoalTag(g, last)}${esc(last.text)}</div></div>` : esc(last.text)}</div>
+    ${stats ? `<div class="small" style="margin-top:8px">${stats}</div>` : ''}</div>`;
 }
 // ESPN rink coordinates are feet from center ice (x −100…100, goal lines at ±89; y −42.5…42.5).
 // Every attempt is flipped onto one half so both teams shoot at the same net.
@@ -2815,20 +2832,19 @@ function nhlPPBadge(g){
   if (!pp) return '';
   const a = view.nx?.teamStats?.[pp.pp.id]?.powerPlayPct, tn = nhlPPTonight(g, pp.pp.id);
   return `<div><span class="ppbar">${esc(pp.pp.abbr)} power play · ${esc(pp.strength)} · ${esc(mmss(pp.left))}</span></div>
-    <div class="small" style="margin-top:4px">${a ? `${esc(a.v)}% this season (${esc(String(a.rank || '').replace(/^Tied-/, 'T-'))}) · ` : ''}${tn.goals} for ${tn.opps} tonight</div>`;
+    <div class="small" style="margin-top:4px">${a ? `PP% ${esc(a.v)}${a.rank ? ` (${esc(String(a.rank).replace(/^Tied-/, 'T-'))})` : ''} · ` : ''}${tn.goals}/${tn.opps} tonight</div>`;
 }
 function nhlPenaltyBox(g){
   if (g.state !== 'in') return '';
   const st = nhlPenaltyState(g), pp = nhlPowerPlay(g);
   if (!st.inBox.length) return ''; // only while someone is serving a penalty
-  const body = t => {
-    const list = st.inBox.filter(x => x.team === t.id).sort((a, b) => a.end - b.end);
-    if (!list.length) return `<div class="empty">Nobody in the box.</div>`;
-    return `<ul class="pvl">${list.map(x => `<li><div class="top"><span class="nm">${esc(x.who)}</span><span class="small">${esc(nhlPenLabel(x.p))}</span><span class="num" style="margin-left:auto"><b>${esc(mmss(x.end - st.now))}</b></span></div>
-      ${x.coincident ? '<div class="meta">Matching penalties, no power play</div>' : !x.strength ? '<div class="meta">Misconduct, team not shorthanded</div>' : ''}</li>`).join('')}</ul>`;
-  };
-  return `<div class="box"><h3>Penalty box ${pp ? `<span class="sub">${esc(pp.pp.name)} on the power play (${esc(pp.strength)}), ${esc(mmss(pp.left))} left</span>` : '<span class="sub">even strength</span>'}</h3>${pp ? nhlSpecialTeams(g, pp) : ''}${twoCols(g, body)}
-    <div class="note">Time left is worked out from the play-by-play and the game clock, so it can be a few seconds off.</div></div>`;
+  // Only who's in the box, soonest out first, each with the team's logo (a team with nobody in the box isn't listed)
+  const list = [...st.inBox].sort((a, b) => a.end - b.end);
+  const team = id => nhlSides(g).find(t => t.id === id);
+  const rows = list.map(x => `<li><div class="top">${img(logoOf(team(x.team)?.team), 'logo', team(x.team)?.abbr)}<span class="nm">${esc(x.who)}</span><span class="small">${esc(nhlPenLabel(x.p))}</span><span class="num" style="margin-left:auto"><b>${esc(mmss(x.end - st.now))}</b></span></div>
+      ${x.coincident ? '<div class="meta">Matching penalties, no power play</div>' : !x.strength ? '<div class="meta">Misconduct, team not shorthanded</div>' : ''}</li>`).join('');
+  return `<div class="box"><h3>Penalty box <span class="sub">${pp ? `${esc(pp.pp.abbr)} PP · ${esc(pp.strength)} · ${esc(mmss(pp.left))} left` : 'even strength'}</span></h3>${pp ? nhlSpecialTeams(g, pp) : ''}<ul class="pvl penbox">${rows}</ul>
+    <div class="note">Times are estimated from the play-by-play.</div></div>`;
 }
 // Season power play (team on it) and penalty kill (team killing it), with NHL ranks, plus the power play tonight
 function nhlPPTonight(g, tid){
@@ -2840,9 +2856,9 @@ function nhlSpecialTeams(g, pp){
   const rk = x => x?.rank ? ` (${x.rank.replace(/^Tied-/, 'T-')})` : '';
   const tn = nhlPPTonight(g, pp.pp.id);
   const parts = [
-    a.powerPlayPct ? `<b>${esc(pp.pp.abbr)} power play</b> ${esc(a.powerPlayPct.v)}%${esc(rk(a.powerPlayPct))} this season` : '',
-    b.penaltyKillPct ? `<b>${esc(pp.sh.abbr)} penalty kill</b> ${esc(b.penaltyKillPct.v)}%${esc(rk(b.penaltyKillPct))}` : '',
-    `<b>${esc(pp.pp.abbr)} tonight</b> ${tn.goals} for ${tn.opps}`,
+    a.powerPlayPct ? `<b>${esc(pp.pp.abbr)} PP%</b> ${esc(a.powerPlayPct.v)}${esc(rk(a.powerPlayPct))}` : '',
+    b.penaltyKillPct ? `<b>${esc(pp.sh.abbr)} PK%</b> ${esc(b.penaltyKillPct.v)}${esc(rk(b.penaltyKillPct))}` : '',
+    `<b>Tonight</b> ${tn.goals}/${tn.opps}`,
   ].filter(Boolean);
   return `<div class="pvl" style="margin:0 0 10px"><div class="meta" style="font-size:14px;color:var(--text)">${parts.join(' · ')}</div></div>`;
 }
