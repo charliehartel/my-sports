@@ -26,7 +26,7 @@ export const TEAMS = {
   // Chicago
   bulls:     { league: 'nba', sport: 'basketball', espnId: '4',  words: ['bulls'], paths: ['bulls', 'chicago-bulls'] },
   bears:     { league: 'nfl', sport: 'football',   espnId: '3',  words: ['bears'], paths: ['bears', 'chicago-bears'] },
-  whitesox:  { league: 'mlb', sport: 'baseball',   espnId: '4',  words: ['white sox'], not: ['red sox'], paths: ['white-sox', 'chicago-white-sox'] },
+  whitesox:  { league: 'mlb', sport: 'baseball',   espnId: '4',  words: ['white sox'], paths: ['white-sox', 'chicago-white-sox'] },
   cubs:      { league: 'mlb', sport: 'baseball',   espnId: '16', words: ['cubs'], paths: ['cubs', 'chicago-cubs'] },
   blackhawks: { league: 'nhl', sport: 'hockey',    espnId: '4',  words: ['blackhawks'], paths: ['blackhawks', 'chicago-blackhawks'] },
   // New York
