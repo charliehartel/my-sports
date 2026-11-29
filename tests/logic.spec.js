@@ -1078,6 +1078,29 @@ test('football drive headers carry the scoring play or takeaway detail', async (
   expect(r).toEqual(['Touchdown · 13-yd pass', 'Interception at STAN 47 · no return', 'Touchdown · 12-yd pass', 'Touchdown · 12-yd pass', 'Downs at SMU 49 · 4th & 1', '']);
 });
 
+test('football punt drive headings show the spot of the punt snap', async ({ page }) => {
+  const { drives } = require('./fixtures/nfl-live-summary.json');
+  const drive = drives.previous.find(d => d.id === '4018730813');
+  const result = await page.evaluate(d => {
+    const punt = d.plays.find(p => p.type.text === 'Punt');
+    const puntReturn = { ...punt, type: { text: 'Punt Return' }, start: { downDistanceText: '4th & 6 at 50' } };
+    const nullified = { ...punt, start: { possessionText: 'DET 25' }, text: `${punt.text} No Play.` };
+    const missingSpot = { ...punt, start: {} };
+    const previous = [
+      { ...d, plays: [...d.plays, nullified] },
+      { ...d, id: 'midfield', end: undefined, plays: [puntReturn] },
+      { ...d, id: 'drive-end', plays: [missingSpot] },
+      { ...d, id: 'missing-spot', end: undefined, plays: [missingSpot] },
+    ];
+    view.open = new Set();
+    view.fresh = new Set();
+    const el = document.createElement('div');
+    el.innerHTML = renderPlays({ league: 'nfl', state: 'post', s: { drives: { previous } }, byId: () => null });
+    return [...el.querySelectorAll('summary .res')].map(x => x.textContent);
+  }, drive);
+  expect(result).toEqual(['Punt from DET 20', 'Punt from 50', 'Punt from DET 20', 'Punt']);
+});
+
 test('timeouts left: basketball and hockey from the plays, football from the live situation', async ({ page }) => {
   const r = await page.evaluate(() => {
     const to = (team, period) => ({ type: { text: 'Full Timeout' }, team: { id: team }, period: { number: period } });
