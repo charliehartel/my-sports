@@ -1035,6 +1035,32 @@ test('NHL goalies against expected, even-strength share adjusted for score, and 
   expect(r.evCOL).toEqual([2, 2]);                   // both before COL led
 });
 
+test('NHL goalies: a relief goalie charged with a goal before his first save; one team\'s direction gives the other\'s', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const away = { homeAway: 'away', score: '0', team: { id: '18', abbreviation: 'SJ' } }, home = { homeAway: 'home', score: '1', team: { id: '17', abbreviation: 'COL' } };
+    const play = (id, type, team, x, extra = {}) => ({ id, type: { text: type }, team: { id: team }, period: { number: 1 }, clock: { displayValue: '5:00' }, coordinate: { x, y: 0 }, strength: { abbreviation: 'even-strength' }, text: type, ...extra });
+    const save = (id, name) => ({ participants: [{ type: 'shooter' }, { type: 'saver', athlete: { id, displayName: name } }] });
+    const plays = [
+      play('0', 'Face Off', '18', 0, { coordinate: null }),        // the opening faceoff, at center
+      play('1', 'Shot', '17', -70, save('start', 'Starter')),     // COL shoots at SJ's starter
+      play('2', 'Goal', '17', -80, { participants: [{ type: 'scorer' }] }), // the relief goalie was already in
+      play('2f', 'Face Off', '18', 0, { coordinate: null }),       // after the goal, at center
+      play('3', 'Shot', '17', -70, save('relief', 'Reliever')),
+      play('4', 'Stoppage', '', 80, { text: 'Puck in Netting' }),
+      play('5', 'Face Off', '18', 0, { coordinate: null }),        // at x = +80: COL's end, though COL attacks −x and SJ hasn't shot
+    ];
+    const g = { league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 1 } }, s: { plays, boxscore: { players: [] } } };
+    view.s = { header: { season: { type: 2 } } };
+    view.nx = { players: {}, roster: { 18: [{ playerId: 'relief', displayName: 'Reliever', position: { $ref: 'x/positions/5' } }, { playerId: 'start', displayName: 'Starter', position: { $ref: 'x/positions/5' } }], 17: [] },
+      lines: { samples: [], seen: {}, goals: { 2: { team: '17', on: { 18: ['relief', 'a1'], 17: ['c1'] } } } } };
+    const ch = nhlChances(g), zones = [...nhlFaceoffZones(g).values()];
+    view.s = null; view.nx = null;
+    return { gk: Object.fromEntries(ch.goalies.map(x => [x.id, x.ga])), zones };
+  });
+  expect(r.gk).toEqual({ start: 0, relief: 1 });
+  expect(r.zones).toEqual(['nz', 'nz', '17']);
+});
+
 test('hockey shots table shows every regulation period like the line score', async ({ page }) => {
   const cells = await page.evaluate(() => {
     const shot = (team, period) => ({ type: { text: 'Shot' }, team: { id: team }, period: { number: period } });

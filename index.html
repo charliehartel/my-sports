@@ -2892,8 +2892,8 @@ function NHL_SCORE_WEIGHT(diff){
 const nhlShotKind = text => ({ tip:/tip-in|deflect/i.test(text), wrap:/wrap-around|wraparound/i.test(text), backhand:/backhand/i.test(text), slap:/slap shot/i.test(text) });
 function nhlChances(g){
   const plays = nhlRegPlays(g), sides = nhlSides(g);
-  const memo = g.s._chances;
-  if (memo && memo.n === plays.length) return memo;
+  const memo = g.s._chances, goalsKnown = Object.keys(view.nx?.lines?.goals || {}).length; // goal personnel can arrive later
+  if (memo && memo.n === plays.length && memo.goalsKnown === goalsKnown) return memo;
   const team = p => String(p.team?.id), other = tid => sides.find(t => t.id !== tid)?.id;
   const unblocked = p => /^(Shot|Goal|Missed)$/.test(p.type?.text || '');
   const shooter = p => unblocked(p) ? team(p) : p.type?.text === 'Blocked' ? other(team(p)) : null; // ESPN credits a block to the blocking team
@@ -2929,12 +2929,25 @@ function nhlChances(g){
     if (p.type?.text === 'Goal') by[tid].goals++;
     if (hd) by[tid].hd++;
     shot.set(p, { xg, hd, dist, angle });
+    // a goal: the goalie on the ice for it (from the goal's personnel, loaded for Lines tonight) if we have it, so a
+    // relief goalie who concedes before making a save isn't missed; otherwise whoever was last in net
+    const onIce = p.type?.text === 'Goal' ? nhlGoalieOnIce(p.id, def) : null;
+    if (onIce) inNet[def] = onIce;
     const gk = inNet[def] || boxGoalie(def);
     if (gk) { const r = goalies[gk.id] ||= { ...gk, team:def, xga:0, ga:0, faced:0 }; r.xga += xg; r.faced++; if (p.type?.text === 'Goal') r.ga++; }
   }
-  // attack direction by team and period (+1: toward x = +89), for faceoff zones
+  // attack direction by team and period (+1: toward x = +89), for faceoff zones; teams switch ends together, so one
+  // team's direction gives the other's
   const dir = Object.fromEntries(Object.entries(side).map(([k, v]) => [k, v < 0 ? -1 : 1]));
-  return (g.s._chances = { n:plays.length, by, shot, goalies:Object.values(goalies), dir });
+  for (const k of Object.keys(dir)) { const [tid, per] = k.split('|'), o = other(tid); if (o && dir[`${o}|${per}`] == null) dir[`${o}|${per}`] = -dir[k]; }
+  return (g.s._chances = { n:plays.length, goalsKnown, by, shot, goalies:Object.values(goalies), dir });
+}
+// The goalie on the ice for a goal, from its personnel (Lines tonight loads every goal's), or null
+function nhlGoalieOnIce(playId, tid){
+  const on = view.nx?.lines?.goals?.[playId]?.on?.[tid] || [];
+  const id = on.find(i => nhlLinePos(tid, i) === 'G');
+  if (!id) return null;
+  return { id:String(id), name:nhlName(tid, id, (view.nx?.roster?.[tid] || []).find(e => String(e.playerId) === String(id))?.displayName || 'Goalie') };
 }
 const fmtGsax = v => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`;
 function nhlGsaxLine(g, ch){
