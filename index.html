@@ -20,6 +20,7 @@
   --mets:#ff5910;--nygiants:#0b2265;--knicks:#006bb6;--yankees:#0c2340;--jets:#125740;
   --bulls:#ce1141;--bears:#0b1c3a;--whitesox:#27251f;--cubs:#0e3386;--blackhawks:#a6192e;
   --shadow:0 1px 2px rgba(0,0,0,.05),0 2px 8px rgba(0,0,0,.04);
+  --court:#f3ede2;--court-paint:#e9dfcc;--court-line:#b9ad98;
   --field:#2f7d3a;--field-line:rgba(255,255,255,.55);--zone:#1b1a18;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
@@ -30,6 +31,7 @@
   --mets:#ff7a3d;--nygiants:#6f8fe0;--knicks:#f58426;--yankees:#8fa3c7;--jets:#4fb37a;
   --bulls:#ff4d6a;--bears:#f26a2e;--whitesox:#c4ced4;--cubs:#5b8def;--blackhawks:#e8475f;
   --shadow:none;--field:#24612d;--zone:#f1efe9;
+  --court:#24221f;--court-paint:#2e2a25;--court-line:#6d665b;
 }}
 :root[data-theme="dark"]{
   --bg:#121212;--surface:#1c1c1e;--surface-2:#26262a;--border:#333338;--text:#f1efe9;--muted:#a7a39a;--faint:#77746d;
@@ -39,6 +41,7 @@
   --mets:#ff7a3d;--nygiants:#6f8fe0;--knicks:#f58426;--yankees:#8fa3c7;--jets:#4fb37a;
   --bulls:#ff4d6a;--bears:#f26a2e;--whitesox:#c4ced4;--cubs:#5b8def;--blackhawks:#e8475f;
   --shadow:none;--field:#24612d;--zone:#f1efe9;
+  --court:#24221f;--court-paint:#2e2a25;--court-line:#6d665b;
 }
 *{box-sizing:border-box}
 html,body{margin:0}
@@ -222,6 +225,20 @@ details.ab>summary::-webkit-details-marker{display:none}
 .dots i{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--muted);display:inline-block}
 .dots i.on{background:var(--accent);border-color:var(--accent)}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
+.legend span{align-items:center}
+.wp{position:relative;height:170px;margin:4px 30px 0 0}
+.wp svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
+.wptag{position:absolute;left:6px;font-size:12px;font-weight:800;color:var(--tc);background:color-mix(in srgb,var(--surface) 75%,transparent);padding:1px 6px;border-radius:6px}
+.wptag.top{top:4px}.wptag.bot{bottom:4px}
+.wp50{position:absolute;right:-2px;top:50%;transform:translate(100%,-50%);font-size:10px;color:var(--faint);padding-left:4px}
+.wpdot{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--tc);border:2px solid var(--surface);transform:translate(-50%,-50%);box-shadow:0 0 0 1px var(--text)}
+.wpnow{font-weight:800;color:var(--tc)}
+.wpper{position:relative;height:18px;margin-right:30px;font-size:11px;color:var(--faint)}
+.wpper span{position:absolute;transform:translateX(-50%);top:3px}
+.stallies{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;margin-bottom:10px}
+.stally{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.stally b{color:var(--text)}
+.stally i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .legend span{display:inline-flex;align-items:center;gap:5px}
 .legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
 .leaders{display:grid;gap:8px}
@@ -1088,15 +1105,44 @@ async function showGame(league, id){
   }
 }
 
+/* Team colors for charts: readable on the current background and clearly different from each other.
+   Similar primaries (Heat and Cavs are both wine red) switch one team to its alternate color. */
+function isDarkTheme(){
+  const t = document.documentElement.dataset.theme;
+  return t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+}
+const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const hexOf = rgb => '#' + rgb.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+const luminance = hex => { const [r, g, b] = rgbOf(hex).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+const mixHex = (hex, to, amt) => hexOf(rgbOf(hex).map((v, i) => v + (rgbOf(to)[i] - v) * amt));
+const colorDist = (a, b) => { const x = rgbOf(a), y = rgbOf(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+function visibleColor(hex){
+  if (!hex) return null;
+  const dark = isDarkTheme(), L = luminance(hex);
+  if (dark && L < .03) return mixHex(hex, '#ffffff', .55);  // near-black on a dark page
+  if (dark && L < .1) return mixHex(hex, '#ffffff', .22);   // dark colors: a little lighter
+  if (!dark && L > .75) return mixHex(hex, '#000000', .35); // near-white or pale on a light page
+  return hex;
+}
+function teamColors(awayTeam, homeTeam){
+  const pick = t => [hexColor(t?.color), hexColor(t?.alternateColor)].filter(Boolean).map(visibleColor);
+  const a = pick(awayTeam), h = pick(homeTeam);
+  let ac = a[0] || '#5b6b8c', hc = h[0] || '#c2410c';
+  if (colorDist(ac, hc) < 70) {
+    const h2 = h.find(c => colorDist(ac, c) >= 70);           // home team's alternate color
+    const a2 = !h2 && a.find(c => colorDist(c, hc) >= 70);    // or the away team's
+    if (h2) hc = h2; else if (a2) ac = a2; else hc = isDarkTheme() ? '#e8e6e1' : '#555a66'; // last resort: neutral
+  }
+  return { ac, hc };
+}
+
 function gameCtx(){
   const s = view.s, comp = s.header.competitions[0];
   const cs = comp.competitors || [];
   const home = cs.find(c => c.homeAway === 'home') || cs[0];
   const away = cs.find(c => c.homeAway === 'away') || cs[1];
   const st = comp.status?.type || {};
-  const color = (c, fallback) => hexColor(c?.team?.color) || fallback;
-  let ac = color(away, '#5b6b8c'), hc = color(home, '#c2410c');
-  if (ac.toLowerCase() === hc.toLowerCase()) hc = hexColor(home?.team?.alternateColor) || '#c2410c';
+  const { ac, hc } = teamColors(away?.team, home?.team);
   return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, ac, hc,
     byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
 }
@@ -1563,23 +1609,43 @@ function nbaAdvanced(g, a, h, vars){
 
 /* ---------- Win probability ---------- */
 function winProb(g){
-  const wp = g.s.winprobability || [];
+  const wp = (g.s.winprobability || []).filter(p => isFinite(p.homeWinPercentage));
   if (wp.length < 2) return '';
-  const W = 600, Hh = 150, n = wp.length;
-  const pts = wp.map((p, i) => [i / (n - 1) * W, (1 - p.homeWinPercentage) * Hh]);
-  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+  const n = wp.length, W = 1000, Hh = 200, mid = Hh / 2;
+  const xs = i => i / (n - 1) * W, ys = v => (1 - v) * Hh;
+  const line = wp.map((p, i) => `${i ? 'L' : 'M'}${xs(i).toFixed(1)},${ys(p.homeWinPercentage).toFixed(1)}`).join('');
+  const area = `${line}L${W},${mid}L0,${mid}Z`;
+  // period of each point, from the plays the points refer to
+  const allPlays = g.s.plays?.length ? g.s.plays : (typeof fbDriveList === 'function' ? fbDriveList(g).flatMap(d => d.plays || []) : []);
+  const perOf = new Map(allPlays.map(p => [String(p.id), periodNumber(p.period?.number)]));
+  const pers = wp.map(p => perOf.get(String(p.playId)) ?? null);
+  for (let i = 1; i < n; i++) if (pers[i] == null) pers[i] = pers[i - 1];
+  const label = fam(g.league) === 'nba' ? nbaPer : g.league === 'nhl' ? (x => x <= 3 ? `P${x}` : nhlPerLabel(x)) : g.league === 'mlb' ? (x => ordinal(x)) : (x => x <= 4 ? `Q${x}` : 'OT');
+  const segs = [];
+  pers.forEach((p, i) => { if (p != null && (!segs.length || segs[segs.length - 1].p !== p)) segs.push({ p, i }); });
+  const dividers = segs.slice(1).map(sg => `<line x1="${xs(sg.i)}" x2="${xs(sg.i)}" y1="0" y2="${Hh}" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('');
+  const perLabels = g.league === 'mlb' ? '' : segs.map((sg, k) => {
+    const a = sg.i / (n - 1), b = (k + 1 < segs.length ? segs[k + 1].i : n - 1) / (n - 1);
+    return b - a > .06 ? `<span style="left:${((a + b) / 2 * 100).toFixed(1)}%">${esc(label(sg.p))}</span>` : '';
+  }).join('');
   const last = wp[n - 1].homeWinPercentage;
-  const leader = last >= 0.5 ? g.home : g.away;
-  const lp = last >= 0.5 ? last : 1 - last;
-  return `<div class="box"><h3>Win probability <span class="sub">${esc(leader?.team?.abbreviation)} ${pct(lp, 1)}</span></h3>
-    <svg viewBox="0 0 ${W} ${Hh}" width="100%" preserveAspectRatio="none" style="height:150px;display:block" role="img" aria-label="Win probability chart">
-      <defs><clipPath id="top"><rect x="0" y="0" width="${W}" height="${Hh/2}"/></clipPath><clipPath id="bot"><rect x="0" y="${Hh/2}" width="${W}" height="${Hh/2}"/></clipPath></defs>
-      <path d="${line}L${W},${Hh/2}L0,${Hh/2}Z" fill="${g.hc}" opacity=".22" clip-path="url(#top)"/>
-      <path d="${line}L${W},${Hh/2}L0,${Hh/2}Z" fill="${g.ac}" opacity=".22" clip-path="url(#bot)"/>
-      <line x1="0" x2="${W}" y1="${Hh/2}" y2="${Hh/2}" stroke="var(--border)" stroke-dasharray="4 4"/>
-      <path d="${line}" fill="none" stroke="var(--text)" stroke-width="2" vector-effect="non-scaling-stroke"/>
-    </svg>
-    <div class="legend"><span><i style="background:${g.hc}"></i>${esc(g.home?.team?.abbreviation)} (top)</span><span><i style="background:${g.ac}"></i>${esc(g.away?.team?.abbreviation)} (bottom)</span></div></div>`;
+  const lead = last >= 0.5 ? { c:g.home, col:g.hc, v:last } : { c:g.away, col:g.ac, v:1 - last };
+  const ha = g.home?.team?.abbreviation, aa = g.away?.team?.abbreviation;
+  return `<div class="box"><h3>Win probability <span class="wpnow" style="--tc:${lead.col}">${esc(lead.c?.team?.abbreviation)} ${pct(lead.v, 1)}</span></h3>
+    <div class="wp">
+      <svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" role="img" aria-label="Win probability: ${esc(lead.c?.team?.abbreviation)} ${pct(lead.v, 1)}">
+        <defs><clipPath id="wpTop"><rect x="0" y="0" width="${W}" height="${mid}"/></clipPath><clipPath id="wpBot"><rect x="0" y="${mid}" width="${W}" height="${mid}"/></clipPath></defs>
+        <path d="${area}" fill="${g.hc}" fill-opacity=".45" clip-path="url(#wpTop)"/>
+        <path d="${area}" fill="${g.ac}" fill-opacity=".45" clip-path="url(#wpBot)"/>
+        ${dividers}
+        <line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+        <path d="${line}" fill="none" stroke="var(--text)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <span class="wptag top" style="--tc:${g.hc}">${esc(ha)}</span><span class="wptag bot" style="--tc:${g.ac}">${esc(aa)}</span>
+      <span class="wp50">50%</span>
+      <span class="wpdot" style="left:100%;top:${((1 - last) * 100).toFixed(1)}%;--tc:${lead.col}"></span>
+    </div>
+    ${perLabels ? `<div class="wpper">${perLabels}</div>` : ''}</div>`;
 }
 
 /* ---------- Leaders ---------- */
@@ -1762,9 +1828,10 @@ function renderGamecast(g){
   const parts = [];
   if (fam(g.league) === 'nfl') parts.push(nflField(g), fbInsights(g));
   if (g.league === 'mlb') parts.push(mlbDiamond(g));
-  if (fam(g.league) === 'nba') parts.push(nbaLive(g), nbaShots(g));
+  if (fam(g.league) === 'nba') parts.push(nbaLive(g));
   if (g.league === 'nhl') parts.push(nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g));
-  parts.push(winProb(g), recentPlays(g), quickCompare(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', leaders(g));
+  // the latest plays come right after the live situation; charts follow
+  parts.push(recentPlays(g), fam(g.league) === 'nba' ? nbaShots(g) : '', winProb(g), quickCompare(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', leaders(g));
   return parts.filter(Boolean).join('');
 }
 function lastPlays(g, n){
@@ -2166,24 +2233,40 @@ function nbaShots(g){
   const all = (g.s.plays || []).filter(p => p.shootingPlay && p.coordinate && Math.abs(p.coordinate.x) < 100 && Math.abs(p.coordinate.y) < 100 && !/free throw/i.test(p.type?.text || ''));
   if (!all.length) return '';
   const periods = all.map(p => p.period?.number);
-  const shots = all.filter(p => (view.period === 'all' || periodNumber(p.period?.number) === Number(view.period)) && (view.shotTeam === 'all' || String(p.team?.id) === view.shotTeam));
-  const S = 8, X = x => x * S, Y = y => (y + 4) * S; // basket ≈ (25, 2), baseline ≈ y -3.25
+  const inPeriod = all.filter(p => view.period === 'all' || periodNumber(p.period?.number) === Number(view.period));
+  const shots = inPeriod.filter(p => view.shotTeam === 'all' || String(p.team?.id) === view.shotTeam);
   const by = [g.away, g.home].map(c => ({ id:String(c?.team?.id), abbr:c?.team?.abbreviation, col:c === g.home ? g.hc : g.ac }));
   const colOf = id => by.find(b => b.id === String(id))?.col || 'var(--muted)';
-  const made = shots.filter(p => p.scoringPlay).length;
-  const dots = shots.map(p => {
-    const c = colOf(p.team?.id);
-    return `<circle cx="${X(p.coordinate.x)}" cy="${Y(p.coordinate.y)}" r="5" fill="${p.scoringPlay ? c : 'none'}" stroke="${c}" stroke-width="2"><title>${esc(p.text)}</title></circle>`;
+  // Court: basket ≈ (25, 2), baseline ≈ y -3.25. Show only as deep as the shots go (at least past the arc).
+  const S = 10, deep = Math.min(44, Math.max(29, ...shots.map(p => p.coordinate.y + 3)));
+  const X = x => x * S, Y = y => (y + 3.25) * S, H = Y(deep);
+  const line = 'stroke="var(--court-line)" stroke-width="2" fill="none"';
+  const court = `<rect x="0" y="0" width="${50*S}" height="${H}" fill="var(--court)"/>
+    <rect x="${X(17)}" y="0" width="${16*S}" height="${Y(15.75)}" fill="var(--court-paint)"/>
+    <rect x="${X(17)}" y="0" width="${16*S}" height="${Y(15.75)}" ${line}/>
+    <path d="M${X(19)},${Y(15.75)} A${6*S},${6*S} 0 0 0 ${X(31)},${Y(15.75)}" ${line}/>
+    <path d="M${X(3)},0 V${Y(10.5)} A${23.75*S},${23.75*S} 0 0 0 ${X(47)},${Y(10.5)} V0" ${line}/>
+    <line x1="${X(22)}" x2="${X(28)}" y1="${Y(-.25)}" y2="${Y(-.25)}" stroke="var(--court-line)" stroke-width="3"/>
+    <circle cx="${X(25)}" cy="${Y(2)}" r="${0.75*S}" fill="none" stroke="#f08a24" stroke-width="2.5"/>
+    <rect x="0" y="0" width="${50*S}" height="${H}" ${line}/>`;
+  const marks = shots.map(p => {
+    const c = colOf(p.team?.id), x = X(p.coordinate.x), y = Y(p.coordinate.y);
+    const tip = `<title>${esc(p.text)}</title>`;
+    return p.scoringPlay
+      ? `<circle cx="${x}" cy="${y}" r="8" fill="${c}" stroke="var(--surface)" stroke-width="2">${tip}</circle>`
+      : `<g stroke="${c}" stroke-width="3" stroke-linecap="round">${tip}<line x1="${x-6}" y1="${y-6}" x2="${x+6}" y2="${y+6}"/><line x1="${x-6}" y1="${y+6}" x2="${x+6}" y2="${y-6}"/></g>`;
   }).join('');
-  const court = `<rect x="0" y="${Y(-3.25)}" width="${50*S}" height="${47*S}" fill="none" stroke="var(--border)" stroke-width="2"/>
-    <rect x="${X(17)}" y="${Y(-3.25)}" width="${16*S}" height="${19*S}" fill="none" stroke="var(--border)" stroke-width="2"/>
-    <circle cx="${X(25)}" cy="${Y(15.75)}" r="${6*S}" fill="none" stroke="var(--border)" stroke-width="2"/>
-    <circle cx="${X(25)}" cy="${Y(2)}" r="${0.75*S}" fill="none" stroke="var(--accent)" stroke-width="2"/>
-    <path d="M${X(3)},${Y(-3.25)} V${Y(10.5)} A${23.75*S},${23.75*S} 0 0 0 ${X(47)},${Y(10.5)} V${Y(-3.25)}" fill="none" stroke="var(--border)" stroke-width="2"/>`;
-  return `<div class="box"><h3>Shot chart <span class="sub">${made}/${shots.length} made · filled = make</span></h3>
+  // per-team tally for the selected period: field goals and threes
+  const tally = by.map(b => {
+    const t = inPeriod.filter(p => String(p.team?.id) === b.id), threes = t.filter(p => p.pointsAttempted === 3 || /three point/i.test(p.text || ''));
+    return `<span class="stally"><i style="background:${b.col}"></i><b>${esc(b.abbr)}</b> ${t.filter(p => p.scoringPlay).length}/${t.length} FG · ${threes.filter(p => p.scoringPlay).length}/${threes.length} 3PT</span>`;
+  }).join('');
+  return `<div class="box"><h3>Shot chart</h3>
+    <div class="stallies">${tally}</div>
     <div class="pchips"><button class="chip" data-shot="all" aria-pressed="${view.shotTeam==='all'}">Both</button>${by.map(b => `<button class="chip" data-shot="${esc(b.id)}" aria-pressed="${view.shotTeam===b.id}"><span class="sw" style="background:${b.col}"></span>${esc(b.abbr)}</button>`).join('')}</div>
     ${periodChips(periods, nbaPer)}
-    <svg viewBox="0 0 ${50*S} ${48*S}" width="100%" style="max-width:520px;display:block;margin:0 auto" role="img" aria-label="Shot chart">${court}${dots}</svg></div>`;
+    <svg viewBox="-4 -4 ${50*S + 8} ${H + 8}" width="100%" style="max-width:520px;display:block;margin:4px auto 0" role="img" aria-label="Shot chart: ${shots.filter(p => p.scoringPlay).length} of ${shots.length} shots made">${court}${marks}</svg>
+    <div class="legend"><span><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="var(--muted)"/></svg>Make</span><span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2L10 10M2 10L10 2" stroke="var(--muted)" stroke-width="2.2" stroke-linecap="round"/></svg>Miss</span></div></div>`;
 }
 
 /* NHL live + shot chart */

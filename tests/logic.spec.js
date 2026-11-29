@@ -1098,3 +1098,16 @@ test('game pages end with stat definitions for their sport', async ({ page }) =>
   expect(r.nfl).toEqual(['TOL']);
   expect(r.mlb).toEqual([]); // nothing of ours to define
 });
+
+// Team colors on charts: two teams with similar primaries (Heat and Cavs, both wine red) get clearly different colors.
+test('chart colors for teams with similar colors are made distinct', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const heat = { color: '98002e', alternateColor: 'f9a01b' }, cavs = { color: '860038', alternateColor: 'bc945c' };
+    const { ac, hc } = teamColors(heat, cavs);
+    return { ac, hc, dist: colorDist(ac, hc), same: teamColors({ color: '002244' }, { color: '002244' }) };
+  });
+  expect(r.dist).toBeGreaterThanOrEqual(70);
+  expect(r.hc).not.toBe(r.ac);
+  expect(colorDistOk(r.same)).toBe(true);
+  function colorDistOk(c) { return c.ac !== c.hc; }
+});

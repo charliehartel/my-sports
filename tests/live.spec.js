@@ -41,3 +41,16 @@ test('live gamecast updates every few seconds, highlights new plays and shows st
   failing = false;
   await expect(page.locator('#livebar')).toContainText('Live · updated', { timeout: 40_000 });
 });
+
+test('gamecast puts the latest plays before the charts', async ({ page }) => {
+  await page.route(/summary\?event=/, async route => {
+    const s = JSON.parse(JSON.stringify(base));
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(s) });
+  });
+  await page.goto(`/#/g/nfl/${EVENT}`);
+  await ready(page, '#livebar');
+  const heads = await page.locator('.panel > .box h3').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
+  const latest = heads.indexOf('Latest plays'), wp = heads.indexOf('Win probability');
+  expect(latest).toBeGreaterThanOrEqual(0);
+  if (wp >= 0) expect(wp).toBeGreaterThan(latest);
+});
