@@ -1318,6 +1318,16 @@ test('a game ESPN hasn\'t made official yet shows final once it can\'t continue'
   expect(r).toEqual(['Final', '', '', '', 'Final/2OT', 'Final', 'Final/OT', '', 'Final', '', 'Final/SO', 'Final', '', 'Final/10', '']);
 });
 
+test('scoreboard cards: a decided game that ESPN still lists as live is final, with a winner', async ({ page }) => {
+  const g = await page.evaluate(() => {
+    const e = { id: '1', date: '2026-11-29T20:00Z', competitions: [{ status: { period: 4, type: { state: 'in', name: 'STATUS_IN_PROGRESS', shortDetail: 'End of 4th' } },
+      competitors: [{ homeAway: 'home', score: '119', team: { id: '5', abbreviation: 'CLE' } }, { homeAway: 'away', score: '124', team: { id: '14', abbreviation: 'MIA' } }] }] };
+    const x = norm(e, { league: 'nba' });
+    return { state: x.state, detail: x.detail, homeWin: x.home.winner, awayWin: x.away.winner };
+  });
+  expect(g).toEqual({ state: 'post', detail: 'Final', homeWin: false, awayWin: true });
+});
+
 test('game pages end with stat definitions for their sport', async ({ page }) => {
   const r = await page.evaluate(() => {
     const terms = league => { const el = document.createElement('div'); el.innerHTML = statGlossary({ league }); return [...el.querySelectorAll('dt')].map(x => x.textContent); };
