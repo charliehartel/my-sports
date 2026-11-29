@@ -483,7 +483,7 @@ test('ESPN text is escaped before it reaches the page', async ({ page }) => {
   expect(r).toEqual({ injected: 0, badSrc: false, text: true });
 });
 
-test('upcoming cards show record, division rank and streak from the standings', async ({ page }) => {
+test('home cards show record, division rank and streak from the standings', async ({ page }) => {
   const r = await page.evaluate(() => {
     const stat = (name, value, displayValue) => ({ name, value, displayValue: displayValue ?? String(value) });
     const entry = (id, abbr, st) => ({ team: { id, abbreviation: abbr, displayName: abbr }, stats: st });
@@ -502,6 +502,8 @@ test('upcoming cards show record, division rank and streak from the standings', 
       entry('2390', 'MIA', [{ name: 'overall', summary: '10-0' }, stat('streak', 10, 'W10')]),
       entry('24', 'STAN', [{ name: 'overall', summary: '7-5' }, stat('streak', 4, 'W4')]),
       entry('150', 'DUKE', [{ name: 'overall', summary: '0-0' }]),
+    ] } }, { name: 'FBS Independents', standings: { entries: [
+      entry('87', 'ND', [{ name: 'overall', summary: '10-2' }, stat('streak', 2, 'W2')]),
     ] } }] };
     const pick = m => Object.fromEntries([...m].map(([id, v]) => [id, v]));
     const out = { nhl: pick(standingsByTeam('nhl', nhl)), nba: pick(standingsByTeam('nba', nba)), mlb: pick(standingsByTeam('mlb', mlb)), cfb: pick(standingsByTeam('college-football', cfb)) };
@@ -514,6 +516,8 @@ test('upcoming cards show record, division rank and streak from the standings', 
     out.pre = [...el.querySelectorAll('.trow .nm')].map(n => n.textContent);
     el.innerHTML = card({ ...g('post'), home: { ...side('9', 'GS'), score: '100', record: '11-9' }, away: { ...side('13', 'LAL'), score: '98', record: '14-6' } });
     out.post = [...el.querySelectorAll('.trow .nm')].map(n => n.textContent);
+    el.innerHTML = card({ ...g('pre'), seasonType: 1 });
+    out.preseason = el.querySelectorAll('.tsub').length;
     const league = 'college-football';
     cardStandings.set(league, { at: Date.now(), value: standingsByTeam(league, cfb) });
     out.cfbCards = ['pre', 'in'].map(state => {
@@ -534,6 +538,7 @@ test('upcoming cards show record, division rank and streak from the standings', 
   expect(r.streaks).toEqual(['Won last game', 'Lost 4 straight', 'Lost last game in OT', 'Lost 2 straight in OT', '', '']);
   expect(r.mlb).toEqual({});
   expect(r.cfb).toEqual({
+    '87': { record: '10-2', rank: '', streak: 'Won 2 straight' },
     '2390': { record: '10-0', rank: '1st in ACC', streak: 'Won 10 straight' },
     '24': { record: '7-5', rank: '2nd in ACC', streak: 'Won 4 straight' },
   });
@@ -541,7 +546,8 @@ test('upcoming cards show record, division rank and streak from the standings', 
   expect(r.cfbCards).toEqual([collegeTeams, collegeTeams]);
   expect(r.pre).toEqual(['LAL14-51st in Pacific · Tied 2 straight', 'GS10-92nd in Pacific · Lost 2 straight']);
   expect(r.nhlRecs).toEqual(['15-6-4, 34 PTS', '12-10-3, 27 PTS']);
-  expect(r.post).toEqual(['LAL14-6', 'GS11-9']); // results keep ESPN's post-game record and no extras
+  expect(r.post).toEqual(['LAL14-61st in Pacific · Tied 2 straight', 'GS11-92nd in Pacific · Lost 2 straight']);
+  expect(r.preseason).toBe(0);
 });
 
 test('break clock: halftime, intermissions, quarter and inning breaks, and timeouts', async ({ page }) => {
