@@ -2897,7 +2897,8 @@ function nhlChances(g){
     const tid = shooter(p);
     if (!tid || !by[tid]) continue;
     by[tid].att++;
-    if (!unblocked(p) || !located(p) || /empty net/i.test(`${p.strength?.text || ''} ${p.text || ''}`)) continue;
+    // empty net: ESPN says so in the strength (its abbreviation 'empty-net', or text) or in the play text
+    if (!unblocked(p) || !located(p) || p.strength?.abbreviation === 'empty-net' || /empty net/i.test(`${p.strength?.text || ''} ${p.text || ''}`)) continue;
     const dir = (side[`${tid}|${p.period?.number}`] ?? p.coordinate.x) < 0 ? -1 : 1;
     const x = p.coordinate.x * dir, y = p.coordinate.y * dir;
     const dist = Math.hypot(89 - x, y), angle = Math.atan2(Math.abs(y), Math.max(89 - x, 0.1)) * 180 / Math.PI;

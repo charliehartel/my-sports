@@ -957,6 +957,7 @@ test('NHL expected goals and high-danger chances', async ({ page }) => {
       shot('Blocked', '17', 2, -60, 5, 'shot blocked by COL'), // ESPN credits the block to COL: an SJ attempt with no xG
       shot('Goal', '17', 1, -75, 1, 'Goal (5) Wrist Shot'), shot('Shot', '17', 1, -30, 10),
       shot('Goal', '17', 3, -10, 0, 'Goal (6) Wrist Shot', { strength: { text: 'Empty Net' } }), // not counted in xG
+      shot('Goal', '17', 3, -80, 0, 'Goal (7) Wrist Shot', { strength: { abbreviation: 'empty-net' } }), // nor this one
     ];
     const g = { league: 'nhl', state: 'in', away, home, ac: '#006d75', hc: '#6f263d', byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 3 } }, s: { plays } };
     view.s = { header: { season: { type: 2 } } };
@@ -976,7 +977,7 @@ test('NHL expected goals and high-danger chances', async ({ page }) => {
   expect(r.tipVsWrist).toBe(true);
   expect(r.sj).toEqual({ att: 6, shots: 5, hd: 3, xg: r.sj.xg });          // the block is an attempt without a shot location
   expect(r.sj.xg).toBeGreaterThan(0.3);
-  expect(r.col).toEqual({ att: 3, shots: 2, hd: 1 });                       // the empty-net goal is an attempt but not a chance
+  expect(r.col).toEqual({ att: 4, shots: 2, hd: 1 });                       // the empty-net goals are attempts but not chances
   expect(r.goalHd).toBe(true);                                             // 9 feet out in the 2nd, toward the other net
   expect(r.rows.map(x => [x[0], x[1], x[3], x[4]])).toEqual([['SJ', '1', '3', '6'], ['COL', '2', '1', '3']]);
 });
