@@ -697,3 +697,56 @@ test('football drive headers carry the scoring play or takeaway detail', async (
   });
   expect(r).toEqual(['Touchdown · 13-yd pass', 'Interception at STAN 47 · no return', 'Touchdown · 12-yd pass', 'Touchdown · 12-yd pass', 'Downs at SMU 49 · 4th & 1', '']);
 });
+
+test('timeouts left: basketball and hockey from the plays, football from the live situation', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const to = (team, period) => ({ type: { text: 'Full Timeout' }, team: { id: team }, period: { number: period } });
+    const home = { homeAway: 'home', team: { id: 'H' } }, away = { homeAway: 'away', team: { id: 'A' } };
+    const g = (league, period, plays) => ({ league, state: 'in', comp: { status: { period } }, s: { plays } });
+    const nbaPlays = [to('H', 1), to('H', 2), to('H', 4), to('H', 4), to('H', 4), to('A', 1)];
+    view.sit = { homeTimeouts: 1, awayTimeouts: 3 };
+    const out = {
+      nbaQ3: timeoutsLeft(g('nba', 3, nbaPlays.slice(0, 2)), home),
+      nbaQ4: timeoutsLeft(g('nba', 4, nbaPlays), home),
+      nbaAway: timeoutsLeft(g('nba', 4, nbaPlays), away),
+      nbaOT: timeoutsLeft(g('nba', 5, [...nbaPlays, to('H', 5)]), home),
+      wnba: timeoutsLeft(g('wnba', 2, [to('H', 1)]), home),
+      nhlUsed: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Home' }]), home),
+      nhlLeft: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Home' }]), away),
+      nfl: timeoutsLeft(g('nfl', 2, []), home),
+      mlb: timeoutsLeft(g('mlb', 5, []), home),
+      final: timeoutsLeft({ league: 'nba', state: 'post', comp: { status: {} }, s: { plays: [] } }, home),
+      dots: tolDots({ left: 2, max: 3 }),
+    };
+    view.sit = null;
+    return out;
+  });
+  expect(r.nbaQ3).toEqual({ left: 5, max: 7 });
+  expect(r.nbaQ4).toEqual({ left: 1, max: 7 }); // 5 used in all, 3 of them in the 4th: at most 4 in the 4th
+  expect(r.nbaAway).toEqual({ left: 4, max: 7 }); // 6 left in all, but only 4 can be used in the 4th
+  expect(r.nbaOT).toEqual({ left: 1, max: 2 });
+  expect(r.wnba).toEqual({ left: 4, max: 5 });
+  expect(r.nhlUsed).toEqual({ left: 0, max: 1 });
+  expect(r.nhlLeft).toEqual({ left: 1, max: 1 });
+  expect(r.nfl).toEqual({ left: 1, max: 3 });
+  expect(r.mlb).toBeNull();
+  expect(r.final).toBeNull();
+  expect(r.dots).toContain('Timeouts left: 2 of 3');
+  expect((r.dots.match(/<i class="on">/g) || []).length).toBe(2);
+});
+
+test('hockey shots table shows every regulation period like the line score', async ({ page }) => {
+  const cells = await page.evaluate(() => {
+    const shot = (team, period) => ({ type: { text: 'Shot' }, team: { id: team }, period: { number: period } });
+    const side = (id, abbr) => ({ team: { id, abbreviation: abbr }, linescores: [{ value: 0 }] });
+    view.s = { header: { season: { type: 2 } } };
+    const g = { league: 'nhl', state: 'in', comp: { status: { period: 1 } }, away: side('A', 'SJ'), home: side('H', 'COL'),
+      s: { plays: [shot('A', 1), shot('H', 1), shot('H', 1)] } };
+    const el = document.createElement('div');
+    el.innerHTML = nhlShotTable(g);
+    view.s = null;
+    return { head: [...el.querySelectorAll('th')].map(t => t.textContent), away: [...el.querySelectorAll('tbody tr')[0].querySelectorAll('td')].map(t => t.textContent) };
+  });
+  expect(cells.head).toEqual(['Shots', '1', '2', '3', 'T']);
+  expect(cells.away).toEqual(['SJ', '1', '', '', '1']);
+});
