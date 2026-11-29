@@ -1668,7 +1668,8 @@ function winProb(g){
 function leaders(g){
   const L = g.s.leaders || [];
   if (!L.length) return '';
-  const cols = [g.away, g.home].map(c => {
+  // my team first, like the other two-column boxes; otherwise away, then home
+  const cols = [g.away, g.home].sort((a, b) => isMine(g.league, b?.team?.id) - isMine(g.league, a?.team?.id)).map(c => {
     const t = L.find(x => String(x.team?.id) === String(c?.team?.id));
     if (!t || !(t.leaders || []).length) return '';
     const rows = t.leaders.slice(0, 4).map(cat => {
