@@ -167,6 +167,7 @@ td.pl{max-width:170px;overflow:hidden;text-overflow:ellipsis}
 @media (prefers-color-scheme:dark){.star{color:#f5c542}}
 .penl{display:inline-block;margin-right:6px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;color:var(--warn)}
 .ppbar{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.ppbar .pprow{display:block;white-space:nowrap}
 /* Hockey: my team's goals get a red goal light; the other team's goals are muted */
 .plays li.goal-mine{background:color-mix(in srgb,#e00000 9%,transparent);box-shadow:inset 4px 0 0 #e00000;margin-left:-10px;padding-left:10px}
 .plays li.goal-mine .txt,.plays li.goal-mine .scr{font-weight:800}
@@ -2945,7 +2946,7 @@ function nhlPPBadge(g){
   const pp = nhlPowerPlay(g);
   if (!pp) return '';
   const a = view.nx?.teamStats?.[pp.pp.id]?.powerPlayPct, tn = nhlPPTonight(g, pp.pp.id);
-  return `<div><span class="ppbar">${esc(pp.pp.abbr)} power play · ${esc(pp.strength)} · ${esc(mmss(pp.left))}</span></div>
+  return `<div><span class="ppbar"><span class="pprow">${esc(pp.pp.abbr)} power play</span> <span class="pprow">${esc(pp.strength)} (${esc(mmss(pp.left))})</span></span></div>
     <div class="small" style="margin-top:4px">${a ? `PP% ${esc(a.v)}${a.rank ? ` (${esc(String(a.rank).replace(/^Tied-/, 'T-'))})` : ''} · ` : ''}${tn.goals}/${tn.opps} tonight</div>`;
 }
 function nhlPenaltyBox(g){
@@ -3147,7 +3148,8 @@ async function nhlLoadLines(id){
   // every goal's skaters, for each line's goals for and against (goals aren't capped: there are only a few)
   await runPool((d.items || []).filter(p => p.scoringPlay && !goals[p.id] && !/shootout/i.test(p.type?.text || '')), 4, async p => {
     // a goal without personnel is still recorded (with nobody on the ice) so it isn't asked for again
-    goals[p.id] = { team:String(p.team?.$ref || '').match(/teams\/(\d+)/)?.[1] || '', on:p.personnel?.$ref ? await nhlPersonnel(p) : {} };
+    goals[p.id] = { team:String(p.team?.$ref || '').match(/teams\/(\d+)/)?.[1] || '', strength:p.strength?.abbreviation,
+      on:p.personnel?.$ref ? await nhlPersonnel(p) : {} };
   });
   if (room <= 0) return;
   const fos = (d.items || []).filter(p => /face ?off/i.test(p.type?.text || '') && p.personnel?.$ref && !x.lines.seen[p.id]);
@@ -3164,22 +3166,25 @@ function nhlLinePos(team, id){
   const e = (x?.roster[team] || []).find(r => String(r.playerId) === String(id));
   return e ? nhlRosterPos(team, e) : '';
 }
-const nhlSkaterCount = (team, list) => (list || []).filter(i => nhlLinePos(team, i) !== 'G').length;
+// Only use complete personnel with a goalie. An extra attacker can otherwise look like a power play.
+function nhlUnitSkaters(team, ids){
+  const players = [...new Set(ids || [])].map(id => ({ id, pos:nhlLinePos(team, id) }));
+  if (players.some(p => !p.pos) || players.filter(p => p.pos === 'G').length !== 1) return [];
+  const skaters = players.filter(p => p.pos !== 'G');
+  return skaters.length >= 3 && skaters.length <= 5 ? skaters : [];
+}
 function nhlLines(tid){
   const x = view.nx;
   if (!x?.lines.samples.length || !x.playersDone) return null;
-  const pos = id => nhlLinePos(tid, id);
-  const isF = id => /^(C|LW|RW|F|W)$/.test(pos(id));
   const F = {}, D = {}, PP = {}, PK = {};
   let n = 0;
   for (const smp of x.lines.samples) {
-    const ids = smp[tid];
-    if (!ids) continue;
     const opp = Object.keys(smp).find(k => k !== tid);
-    const mine = ids.filter(i => pos(i) && pos(i) !== 'G');
-    const theirN = nhlSkaterCount(opp, smp[opp]); // skaters they had out
-    const f = mine.filter(isF).sort(), d = mine.filter(i => pos(i) === 'D').sort();
-    if (mine.length !== ids.filter(i => pos(i) !== 'G').length) continue; // someone we can't place
+    const mine = nhlUnitSkaters(tid, smp[tid]), theirN = nhlUnitSkaters(opp, smp[opp]).length;
+    if (!mine.length || !theirN) continue;
+    const f = mine.filter(p => /^(C|LW|RW|F|W)$/.test(p.pos)).map(p => p.id).sort();
+    const d = mine.filter(p => p.pos === 'D').map(p => p.id).sort();
+    if (mine.length !== f.length + d.length) continue;
     if (f.length === 3 && d.length === 2 && theirN === 5) { F[f] = (F[f] || 0) + 1; D[d] = (D[d] || 0) + 1; n++; } // five-on-five
     else if (mine.length === 5 && theirN === 4) { const k = [...f, ...d]; PP[k] = (PP[k] || 0) + 1; }  // on the power play
     else if (mine.length === 4 && theirN === 5) { const k = [...f, ...d]; PK[k] = (PK[k] || 0) + 1; }  // killing a penalty
@@ -3199,17 +3204,24 @@ function nhlLines(tid){
 }
 /* Goals for and against by unit. Each goal goes to the one unit of each kind (forward line, defense pair,
    power-play unit, penalty-kill unit) with most of its players on the ice: a strict majority, and no tie, so a goal
-   scored mid-change still lands on the line that was mostly out there. Lines and pairs only take even-strength goals,
-   power-play units goals while their team had more skaters, penalty-kill units while it had fewer. */
+   scored mid-change still lands on the line that was mostly out there. Credit depends on valid personnel and
+   agreement with the goal's reported strength when available. Lines and pairs only take five-on-five goals. */
 function nhlGoalCredit(tid, l){
   const credit = new Map(), units = [[l.fwd, 'ev'], [l.def, 'ev'], [l.pp, 'pp'], [l.pk, 'pk']];
   for (const gl of Object.values(view.nx?.lines.goals || {})) {
-    const on = gl.on[tid] || [], opp = Object.keys(gl.on).find(k => k !== tid);
-    const diff = nhlSkaterCount(tid, on) - nhlSkaterCount(opp, gl.on[opp]);
-    const kind = diff === 0 ? 'ev' : diff > 0 ? 'pp' : 'pk';
+    const opp = Object.keys(gl.on).find(k => k !== tid);
+    if (!gl.team || !opp || gl.team !== tid && gl.team !== opp) continue;
+    const mine = nhlUnitSkaters(tid, gl.on[tid]), theirs = nhlUnitSkaters(opp, gl.on[opp]);
+    if (!mine.length || !theirs.length) continue;
+    const diff = mine.length - theirs.length;
+    const kind = diff > 0 ? 'pp' : diff < 0 ? 'pk' : mine.length === 5 ? 'ev' : '';
+    const goalDiff = gl.team === tid ? diff : -diff;
+    const strength = goalDiff > 0 ? 'power-play' : goalDiff < 0 ? 'short-handed' : 'even-strength';
+    if (!kind || (gl.strength && gl.strength !== strength)) continue;
+    const on = new Set(mine.map(p => p.id));
     for (const [list, k] of units) {
       if (k !== kind || !list.length) continue;
-      const scored = list.map(u => [u, u.ids.filter(i => on.includes(i)).length]).sort((a, b) => b[1] - a[1]);
+      const scored = list.map(u => [u, u.ids.filter(i => on.has(i)).length]).sort((a, b) => b[1] - a[1]);
       const [best, n] = scored[0];
       if (n * 2 <= best.ids.length || scored[1]?.[1] === n) continue;
       const c = credit.get(best) || { gf:0, ga:0 };
@@ -3232,9 +3244,9 @@ function nhlLinesBox(g){
     ...l.pp.map((x, i) => [`PP${i + 1}`, x]), ...l.pk.map((x, i) => [`PK${i + 1}`, x])].map(([lab, x]) =>
     `<li class="lnrow"><span class="tagx">${lab}</span><span class="lnames">${x.ids.map(i => `<span>${esc(nhlShort(t.id, i))}</span>`).join(' – ')}</span><span class="lrk">${goals(t, x)}${goals(t, x) ? ' · ' : ''}${x.c} FO</span></li>`).join('')}</ul>`;
   const total = Math.max(...ls.map(l => l?.n || 0));
-  return `<div class="box"><h3>Lines tonight <span class="sub">from who was on the ice at faceoffs (${total} at five-on-five) · GF/GA: goals with most of that unit on the ice</span></h3>
+  return `<div class="box"><h3>Lines tonight <span class="sub">${total} five-on-five faceoffs sampled</span></h3>
     <div class="two">${sides.map((t, i) => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.name)}</div>${body(t, ls[i])}</div>`).join('')}</div>
-    <div class="note">Worked out from faceoff lineups, so lines that rarely take a faceoff together may be missing or mixed.</div></div>`;
+    <div class="note">FO counts faceoffs together. GF/GA credits the closest matching unit with a majority of its players on the ice and both goalies in net. At five-on-five, a forward line and a defense pair can each get credit.</div></div>`;
 }
 // Players on the ice right now (live)
 function nhlOnIce(g){
