@@ -713,9 +713,14 @@ test('NHL: a likely TV timeout at the first stoppage past 6, 10 or 14 minutes, e
       icing: kind([play('Stoppage', '11:15', 'Icing')]),
       beforeMark: kind([play('Stoppage', '5:30', 'Offside')]),
       playing: kind([play('Stoppage', '11:15', 'Puck in Crowd'), play('Face Off', '11:15', 'faceoff')]),
+      // a minor at 5:00: the 6:10 stoppage is on the power play, so the TV timeout waits for 7:10, at even strength
+      afterPP: kind([{ ...play('Interference', '5:00', 'Interference'), team: { id: '17' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' } },
+        play('Stoppage', '6:10', 'Offside'), play('Face Off', '6:10', 'faceoff'), play('Stoppage', '7:10', 'Puck in Crowd')]),
+      duringPP: kind([{ ...play('Interference', '5:00', 'Interference'), team: { id: '17' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' } },
+        play('Stoppage', '6:10', 'Offside')]),
     };
     view.s = null;
     return out;
   });
-  expect(r).toEqual({ first: 'TV timeout', second: null, icing: null, beforeMark: null, playing: null });
+  expect(r).toEqual({ first: 'TV timeout', second: null, icing: null, beforeMark: null, playing: null, afterPP: 'TV timeout', duringPP: null });
 });

@@ -885,7 +885,8 @@ function timeoutLength(g, plays, play, fallback){
 }
 /* NHL TV timeouts come at the first stoppage after 6, 10 and 14 minutes of each period, but ESPN often doesn't log them.
    So when play is stopped and this is the first stoppage past one of those marks, expect a TV timeout. None comes
-   after an icing or during a power play, and a team timeout or one ESPN did log at that mark counts as it. */
+   after an icing or during a power play (it waits for the next even-strength stoppage), and a team timeout or one
+   ESPN did log at that mark counts as it. */
 const NHL_TV_MARKS = [6, 10, 14];
 function nhlLikelyTvTimeout(g, plays, last){
   if (g.league !== 'nhl' || last?.type?.text !== 'Stoppage' || /icing|timeout/i.test(last.text || '')) return false;
@@ -894,11 +895,14 @@ function nhlLikelyTvTimeout(g, plays, last){
   const at = p => nhlElapsed(p) - (per - 1) * 20; // minutes into the period
   const now = at(last), mark = [...NHL_TV_MARKS].reverse().find(m => now >= m);
   if (mark == null) return false;
-  // an earlier stoppage past this mark (other than an icing) already was, or skipped, the TV timeout
+  // A power play at that moment (uneven numbers on the ice) puts the TV timeout off to a later stoppage
+  const pen = nhlPenaltyState(g);
+  const uneven = p => { const on = pen.activeAt(nhlElapsed(p)), teams = nhlSides(g).map(t => on.filter(x => x.team === t.id).length); return teams[0] !== teams[1]; };
+  // an earlier eligible stoppage past this mark already was the TV timeout, as is a timeout logged there
   const earlier = plays.filter(p => p !== last && p.period?.number === per && at(p) >= mark && at(p) <= now &&
-    (p.type?.text === 'Stoppage' && !/icing/i.test(p.text || '') || /timeout/i.test(p.text || '')));
+    (/timeout/i.test(p.text || '') || p.type?.text === 'Stoppage' && !/icing/i.test(p.text || '') && !uneven(p)));
   if (earlier.length) return false;
-  return !nhlPowerPlay(g);
+  return !uneven(last);
 }
 function breakInfo(g){
   if (g.state !== 'in') return null;
@@ -2757,7 +2761,7 @@ function nhlPenaltyState(g){
     if (minor) minor.end = minor.m === 4 && minor.end - t > 2 ? t + 2 : t;
   }
   const now = nhlGameNow(g);
-  return { pens, now, active:active(now), inBox:pens.filter(x => x.t <= now && now < x.end) };
+  return { pens, now, active:active(now), activeAt:t => active(t), inBox:pens.filter(x => x.t <= now && now < x.end) };
 }
 function nhlPowerPlay(g){
   if (g.state !== 'in') return null;
