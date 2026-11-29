@@ -86,7 +86,7 @@ h2.sec .count{color:var(--faint);font-weight:500}
 .trow img,.logo{width:26px;height:26px;object-fit:contain;flex:none}
 .trow .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .trow .rec{color:var(--faint);font-size:12px;margin-left:4px}
-.trow .tsub{display:block;color:var(--faint);font-size:11.5px;overflow:hidden;text-overflow:ellipsis}
+.trow .tsub{display:block;color:var(--faint);font-size:11.5px;white-space:normal;overflow-wrap:anywhere}
 .trow .sc{font-weight:700;font-size:18px;min-width:2ch;text-align:right}
 .trow.lose{color:var(--muted)}
 .trow.win .nm{font-weight:700}
@@ -587,10 +587,11 @@ function norm(e, t){
   const st = (c.status || e.status || {}).type || {};
   const comps = c.competitors || [];
   let hc = comps.find(x => x.homeAway==='home'), ac = comps.find(x => x.homeAway==='away');
-  const done = decidedFinal(t.league, c.status || e.status, ac?.score, hc?.score, e.season?.type);
+  const done = decidedFinal(t.league, c.status || e.status, ac?.score, hc?.score, e.seasonType?.type ?? e.season?.type);
   if (done) [hc, ac] = withWinners(hc, ac);
   const g = {
     id:e.id, team:t, league:t.league, date:new Date(e.date), state:done ? 'post' : st.state || 'pre', completed:!!st.completed || !!done,
+    season:e.season?.year, seasonType:e.seasonType?.type ?? e.season?.type,
     detail:done || st.shortDetail || st.detail || '', home:side(hc), away:side(ac), broadcast:bcOf(c), venue:c.venue?.fullName || '',
   };
   g.bay = bayArea(g.league, g.date, bcList(c), g.home, g.away);
@@ -788,10 +789,13 @@ function buckets(games, filter){
   return { live, today, recent, upcoming };
 }
 /* ---------- Standings on game cards ---------- */
-// Upcoming and live cards show each team's record (NHL with points, as ESPN shows on finals), division rank and win/loss streak from the league standings
-// (team schedules leave records off future NBA and NHL games). One standings request per league, every 30 minutes.
+// Home cards show the latest standings and streak in the game's season. The standings also fill in missing records.
 const STANDINGS_MS = 30*60e3;
-const cardStandings = new Map(); // league -> cache entry whose value is Map(teamId -> { record, rank, streak })
+const cardStandings = new Map(), cardSoccerForm = new Map();
+const cardStandingsKey = g => g.season ? `${g.league}:${g.season}` : g.league;
+const cardHasStandings = g => isSoccer(g.league) || g.seasonType == null || [2, 3].includes(Number(g.seasonType));
+const soccerFormSeason = g => g.season || g.date.getFullYear();
+const soccerFormKey = (g, id) => `${soccerFormSeason(g)}:${id}`;
 // Conference and division names, shortened: "Atlantic Coast Conference" → "ACC", "Pacific Division" → "Pacific"
 const CONF_SHORT = { 'Atlantic Coast':'ACC', Southeastern:'SEC', 'Mid-American':'MAC', 'Mountain West':'MW', 'American Athletic':'American', 'Conference USA':'C-USA', 'FBS Independents':'Ind.', Metropolitan:'Metro' };
 const shortGroup = n => { const x = groupLabel(n); return CONF_SHORT[x] || x; };
@@ -799,10 +803,10 @@ const groupLabel = n => String(n || '').replace(/^American League\b/, 'AL').repl
   .replace(/\s+(Division|Conference)$/i, '');
 // ESPN streaks: W3, L1, T2 (NFL ties), OT2 / OTL2 (NHL overtime losses)
 function streakText(v){
-  const m = String(v || '').toUpperCase().match(/^(W|L|T|OTL|OT)(\d+)$/);
+  const m = String(v || '').toUpperCase().match(/^(W|L|T|D|OTL|OT)(\d+)$/);
   if (!m || +m[2] < 1) return '';
   const n = +m[2], ot = m[1].startsWith('OT');
-  const verb = { W:'Won', L:'Lost', T:'Tied' }[m[1]] || 'Lost';
+  const verb = { W:'Won', L:'Lost', T:'Tied', D:'Drew' }[m[1]] || 'Lost';
   return (n === 1 ? `${verb} last game` : `${verb} ${n} straight`) + (ot ? ' in OT' : '');
 }
 function standingsByTeam(league, d){
@@ -811,6 +815,7 @@ function standingsByTeam(league, d){
     if (n.standings?.entries?.length && !kids.length) leaves.push(n); kids.forEach(walk); };
   walk(d || {});
   for (const gr of leaves) {
+    const group = /independent/i.test(gr.name || '') ? '' : shortGroup(gr.name);
     const rows = standRows(gr.standings.entries);
     if (league !== 'college-football') rows.sort(rankOrder(league)); // ESPN lists divisions in no set order; college keeps ESPN's
     rows.forEach((r, i) => {
@@ -819,30 +824,80 @@ function standingsByTeam(league, d){
       const record = league === 'college-football' ? (r.st.overall?.summary || `${r.w}-${r.l}`)
         : league === 'nhl' ? `${r.w}-${r.l}-${otl}, ${r.st.points?.value ?? (2 * r.w + otl)} PTS`
         : isSoccer(league) ? `${r.w}-${r.l}-${r.t}, ${r.st.points?.value ?? (3 * r.w + r.t)} PTS` : r.t ? `${r.w}-${r.l}-${r.t}` : `${r.w}-${r.l}`;
-      out.set(r.id, { record, rank:`${ordinal(i + 1)} in ${shortGroup(gr.name)}`, streak:streakText(r.st.streak?.displayValue) });
+      out.set(r.id, { record, rank:group ? `${ordinal(i + 1)} in ${group}` : '', streak:streakText(r.st.streak?.displayValue) });
     });
   }
   return out;
 }
-function loadCardStandings(league){
-  return cachedResponse(cardStandings, league, STANDINGS_MS, () =>
-    getJSON(`https://site.api.espn.com/apis/v2/sports/${SPORT[league]}/${league}/standings?level=3`).then(d => standingsByTeam(league, d)));
+function loadCardStandings(g){
+  const { league, season } = g;
+  return cachedResponse(cardStandings, cardStandingsKey(g), STANDINGS_MS, async () => {
+    const query = season ? `&season=${encodeURIComponent(season)}` : '';
+    const d = await getJSON(`https://site.api.espn.com/apis/v2/sports/${SPORT[league]}/${league}/standings?level=3${query}`);
+    if (season && d.season?.year && Number(d.season.year) !== Number(season)) throw new Error('Wrong season for standings');
+    return standingsByTeam(league, d);
+  });
 }
-// Leagues with an upcoming or live game this week; returns true when new standings arrived.
+function soccerScheduleStreak(events, id){
+  const results = [], seen = new Set();
+  for (const event of events) {
+    const comp = event.competitions?.[0], status = (comp?.status || event.status)?.type;
+    if (!status?.completed || /cancel|abandon|postpon/i.test(status.name || '')) continue;
+    const time = Date.parse(event.date);
+    if (!Number.isFinite(time) || (event.id && seen.has(event.id))) continue;
+    const teams = comp?.competitors || [];
+    const mine = teams.find(t => String(t.team?.id) === id), other = teams.find(t => t !== mine);
+    const a = num(scoreOf(mine?.score)), b = num(scoreOf(other?.score));
+    if (a == null || b == null) continue;
+    const result = mine.winner ? 'W' : other.winner ? 'L' : a === b ? 'D' : a > b ? 'W' : 'L';
+    if (event.id) seen.add(event.id);
+    results.push({ result, time });
+  }
+  results.sort((a, b) => b.time - a.time);
+  if (!results.length) return '';
+  const first = results[0].result, end = results.findIndex(r => r.result !== first);
+  return streakText(first + (end < 0 ? results.length : end));
+}
+// MLS standings don't include streaks. Use a team's schedule, sharing the tracked team's existing request when possible.
+function loadSoccerCardForm(g, id){
+  const season = soccerFormSeason(g);
+  return cachedResponse(cardSoccerForm, soccerFormKey(g, id), STANDINGS_MS, async () => {
+    const url = `${API}/soccer/${g.league}/teams/${encodeURIComponent(id)}/schedule`;
+    const cached = homeSchedules.get(url), data = cached?.value;
+    const d = Number(data?.season?.year) === Number(season) && Date.now() - cached.at < STANDINGS_MS
+      ? data : await getEvents(`${url}?season=${encodeURIComponent(season)}`);
+    return soccerScheduleStreak(d.events.filter(e => !e.season?.year || Number(e.season.year) === Number(season)), id);
+  });
+}
+// Only request information for cards that can appear on the home page, even if the only game is already final.
 async function fillCardStandings(games){
-  const now = Date.now();
-  const leagues = [...new Set(games.filter(g => g.state === 'in' || (g.state === 'pre' && g.date - now <= 7*24*H)).map(g => g.league))];
-  const before = leagues.map(l => cardStandings.get(l)?.at);
-  await Promise.allSettled(leagues.map(loadCardStandings));
-  return leagues.some((l, i) => cardStandings.get(l)?.at !== before[i]);
+  const cards = Object.values(buckets(games, 'all')).flat().filter(cardHasStandings);
+  const standings = new Map(cards.map(g => [cardStandingsKey(g), g]));
+  const forms = new Map();
+  for (const g of cards.filter(g => isSoccer(g.league))) for (const s of [g.away, g.home]) {
+    if (s.id) forms.set(soccerFormKey(g, s.id), [g, String(s.id)]);
+  }
+  let changed = false;
+  const refresh = async (cache, key, load) => {
+    const before = cache.get(key)?.at;
+    await load();
+    if (cache.get(key)?.at !== before) changed = true;
+  };
+  await Promise.allSettled([
+    ...[...standings].map(([key, g]) => refresh(cardStandings, key, () => loadCardStandings(g))),
+    ...[...forms].map(([key, [g, id]]) => refresh(cardSoccerForm, key, () => loadSoccerCardForm(g, id))),
+  ]);
+  return changed;
 }
-const cardStanding = (g, s) => (g.state === 'pre' || g.state === 'in') && s.id ? cardStandings.get(g.league)?.value?.get(String(s.id)) : null;
 function teamRow(s, g){
   const showScore = g.state !== 'pre' && s.score != null;
   const cls = g.state === 'post' && showScore ? (s.winner ? 'win' : 'lose') : '';
-  const sd = cardStanding(g, s);
-  const sub = sd ? [sd.rank, sd.streak].filter(Boolean).join(' · ') : '';
-  return `<div class="trow ${cls}">${teamLink(g.team.league, { id:s.id, displayName:s.name, abbreviation:s.abbr }, img(s.logo, '', s.abbr), true)}<span class="nm">${esc(s.short || s.name)}<span class="rec">${esc(((g.league === 'nhl' || isSoccer(g.league)) && sd?.record) || s.record || sd?.record || '')}</span>${sub ? `<span class="tsub">${esc(sub)}</span>` : ''}</span>${showScore ? `<span class="sc">${esc(s.score)}</span>` : ''}</div>`;
+  const soccer = isSoccer(g.league);
+  const sd = cardHasStandings(g) && s.id ? cardStandings.get(cardStandingsKey(g))?.value?.get(String(s.id)) : null;
+  const streak = sd?.streak || (soccer && s.id ? cardSoccerForm.get(soccerFormKey(g, s.id))?.value : '');
+  const sub = [sd?.rank, streak].filter(Boolean).join(' · ');
+  const record = (g.state !== 'post' && (g.league === 'nhl' || soccer) ? sd?.record : '') || s.record || sd?.record || '';
+  return `<div class="trow ${cls}">${teamLink(g.team.league, { id:s.id, displayName:s.name, abbreviation:s.abbr }, img(s.logo, '', s.abbr), true)}<span class="nm">${esc(s.short || s.name)}<span class="rec">${esc(record)}</span>${sub ? `<span class="tsub" title="Latest standings and streak for this season">${esc(sub)}</span>` : ''}</span>${showScore ? `<span class="sc">${esc(s.score)}</span>` : ''}</div>`;
 }
 function card(g){
   let status;

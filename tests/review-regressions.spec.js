@@ -99,6 +99,77 @@ test('team data from the previous route cannot replace the current team or tab',
   expect(requests).toBe(1);
 });
 
+test('home fetches standings for final-only leagues and keeps each card in its season', async ({ page }) => {
+  const now = new Date('2026-11-29T22:00:00Z');
+  await page.clock.install({ time:now });
+  const event = (id, hoursAgo, year) => {
+    const date = new Date(now - hoursAgo * 3600e3).toISOString();
+    return { id, date, season:{ year, type:2 }, competitions:[{
+      date, status:{ type:{ state:'post', completed:true, shortDetail:'Final' } },
+      competitors:[{ team:TEAM_A, homeAway:'home', score:'100', winner:true,
+        records:[{ type:'total', summary:'11-8' }] }, { team:TEAM_B, homeAway:'away', score:'97' }],
+    }] };
+  };
+  await page.route(/\/nba\/teams\/cle\/schedule\?seasontype=2$/, r => r.fulfill({ json:{ events:[
+    event('101', 1, 2027), event('102', 25, 2027), event('103', 26, 2026), event('104', 72, 2025),
+  ] } }));
+  const requests = [];
+  await page.route(/\/nba\/standings\?/, r => {
+    const year = Number(new URL(r.request().url()).searchParams.get('season'));
+    requests.push(year);
+    const entries = [TEAM_A, TEAM_B].map((team, i) => ({ team, stats:[
+      { name:'wins', value:12 - i }, { name:'losses', value:8 + i },
+      { name:'streak', displayValue:year === 2027 ? 'W2' : 'L3' },
+    ] }));
+    return r.fulfill({ json:{ season:{ year }, children:[{ name:'Central', standings:{ entries } }] } });
+  });
+  await page.goto('/#/');
+  const card = id => page.locator(`.card[href="#/g/nba/${id}"]`);
+  await expect(card(101).locator('.tsub')).toHaveText(['2nd in Central · Won 2 straight', '1st in Central · Won 2 straight']);
+  await expect(card(102).locator('.tsub')).toHaveText(['2nd in Central · Won 2 straight', '1st in Central · Won 2 straight']);
+  await expect(card(103).locator('.tsub')).toHaveText(['2nd in Central · Lost 3 straight', '1st in Central · Lost 3 straight']);
+  await expect(card(101).locator('.win .rec')).toHaveText('11-8');
+  await expect(card(104)).toHaveCount(0);
+  expect(requests.sort()).toEqual([2026, 2027]);
+});
+
+test('MLS cards derive streaks from completed matches and reuse the tracked schedule', async ({ page }) => {
+  const now = new Date('2026-11-29T22:00:00Z');
+  await page.clock.install({ time:now });
+  const team = id => ({ id, abbreviation:'T' + id });
+  const event = (id, hoursAgo, status, score, winner = null) => ({
+    id, date:new Date(now - hoursAgo * 3600e3).toISOString(), season:{ year:2026, type:13842 },
+    competitions:[{ status:{ type:status }, competitors:['191', '301'].map((id, i) => ({
+      team:team(id), homeAway:i ? 'home' : 'away', score:String(score[i]), winner:id === winner,
+    })) }],
+  });
+  const final = { state:'post', completed:true, name:'STATUS_FULL_TIME' };
+  const current = event('203', 1, final, [1, 1], '191'); // decided on penalties
+  const schedule = { season:{ year:2026 }, events:[
+    event('201', 9*24, final, [0, 1]), event('202', 7*24, final, [1, 0]), current, current,
+    event('204', -1, { state:'pre', completed:false }, [0, 0]),
+  ] };
+  let requests = 0;
+  await page.route(/\/soccer\/usa\.1\/teams\/301\/schedule\?season=2026$/, r => {
+    requests++;
+    return r.fulfill({ json:schedule });
+  });
+  await page.goto('/#/');
+  const output = await page.evaluate(({ current, schedule }) => {
+    const tracked = { league:'usa.1', key:'quakes', color:'blue' };
+    homeSchedules.set(API + '/soccer/usa.1/teams/191/schedule', { at:Date.now(), value:schedule });
+    return (async () => {
+      const games = [norm(current, tracked)];
+      const first = await fillCardStandings(games), second = await fillCardStandings(games);
+      const el = document.createElement('div');
+      el.innerHTML = card(games[0]);
+      return { first, second, streaks:[...el.querySelectorAll('.tsub')].map(e => e.textContent) };
+    })();
+  }, { current, schedule });
+  expect(output).toEqual({ first:true, second:false, streaks:['Won 2 straight', 'Lost 2 straight'] });
+  expect(requests).toBe(1);
+});
+
 test('a hung ESPN request times out and home renders the available data', async ({ page }) => {
   await page.clock.install();
   const received = deferred(), release = deferred();
