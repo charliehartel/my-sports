@@ -419,10 +419,12 @@ test('preview milestones: skips out players and negative paces, counts this game
     const p = (id, name, vals) => ({ id, name, pos: 'QB', vals: Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, { value: v }])) });
     view.px = { playersDone: true, careerDone: true, logs: {},
       players: {
-        '25': { passing: [p('q1', 'Starter', { passingYards: 3000, passingTouchdowns: 20, gamesPlayed: 10 }), p('q2', 'Hurt QB', { passingYards: 3500, passingTouchdowns: 25, gamesPlayed: 10 })],
-                rushing: [p('q1', 'Starter', { rushingYards: -20, gamesPlayed: 10 })] },
+        '25': { passing: [p('q1', 'Starter', { passingYards: 3000, passingTouchdowns: 20, sacks: 20, gamesPlayed: 10 }), p('q2', 'Hurt QB', { passingYards: 3500, passingTouchdowns: 25, gamesPlayed: 10 })],
+                rushing: [p('q1', 'Starter', { rushingYards: -20, gamesPlayed: 10 })],
+                receiving: [p('w1', 'Slot Guy', { receptions: 50, gamesPlayed: 10 })] },
         '13': {} },
-      career: { q1: { passingYards: 19800, passingTouchdowns: 99, rushingYards: 990, gamesPlayed: 49 }, q2: { passingYards: 29900, gamesPlayed: 99 } } };
+      // q1's 98 "sacks" are sacks he took (2 from 100: no milestone); w1 is 15 receptions from 400 at 5 a game (3 games: past the limit)
+      career: { q1: { passingYards: 19800, passingTouchdowns: 99, rushingYards: 990, gamesPlayed: 49, sacks: 98 }, q2: { passingYards: 29900, gamesPlayed: 99 }, w1: { receptions: 385, gamesPlayed: 60 } } };
     const g = { league: 'nfl', s: { injuries: [{ team: { id: '25' }, injuries: [{ status: 'Out', athlete: { id: 'q2' } }] }] },
       away: { team: { id: '25', abbreviation: 'SF' } }, home: { team: { id: '13', abbreviation: 'LV' } } };
     const el = document.createElement('div'); el.innerHTML = pxMilestones(g);
