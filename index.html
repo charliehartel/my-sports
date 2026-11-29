@@ -1092,9 +1092,8 @@ async function showGame(league, id){
     }
     const extraFail = e => console.warn(`Extra game data didn't load: ${e.message}`);
     if (league === 'nhl') loadNhlExtra(gameCtx(), state).catch(extraFail);
-    else if (state === 'pre' && (fam(league) === 'nba' || fam(league) === 'nfl')) pxLoad(gameCtx()).catch(extraFail);
-    else if (fam(league) === 'nfl') fbLoadInsights(gameCtx()).catch(extraFail); // players' earlier games, for the insights
-    if (state !== 'pre' && game.tab === 'preview' && (fam(league) === 'nba' || fam(league) === 'nfl')) pxLoad(gameCtx()).catch(extraFail); // the Pregame tab
+    else if (pxFamily(league)) pxLoad(gameCtx()).catch(extraFail); // season stats and game logs: streaks on every tab, and the preview
+    if ((fam(league) === 'nfl' || fam(league) === 'nba' || league === 'mlb') && state !== 'pre') fbLoadInsights(gameCtx()).catch(extraFail); // players' earlier games, for the insights
   } catch (e) {
     if (!active()) return;
     if (!$('#app .score-hero')) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="err">Couldn't load this game (${esc(e.message)}). Retrying…</div>`;
@@ -1326,7 +1325,7 @@ function wireGame(){
     // Load preview details when the Pregame tab first opens.
     if (game.tab !== 'preview' || !game.s) return;
     if (game.league === 'nhl') loadNhlLeaderRanks(gameCtx()).catch(e => console.warn(e.message));
-    else if (fam(game.league) === 'nba' || fam(game.league) === 'nfl') pxLoad(gameCtx()).catch(e => console.warn(e.message));
+    else if (pxFamily(game.league)) pxLoad(gameCtx()).catch(e => console.warn(e.message));
   });
   $('#app').querySelectorAll('details[data-id]').forEach(d => d.addEventListener('toggle', () => {
     const id = d.dataset.id;
@@ -1691,7 +1690,7 @@ function scoringSummary(g){
 }
 
 function renderSummary(g){
-  return [g.league === 'nhl' ? nhlThreeStars(g) : '', g.league === 'nhl' ? nhlChancesBox(g) : '', g.league === 'nhl' ? nhlInsights(g) : '', fam(g.league) === 'nfl' ? fbInsights(g) : '', winProb(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', g.league === 'nhl' ? nhlStreaks(g) : '', g.league === 'nhl' ? nhlMilestones(g) : '', leaders(g)].filter(Boolean).join('') || `<div class="empty">No summary available.</div>`;
+  return [g.league === 'nhl' ? nhlThreeStars(g) : '', g.league === 'nhl' ? nhlChancesBox(g) : '', g.league === 'nhl' ? nhlInsights(g) : '', fam(g.league) === 'nfl' ? fbInsights(g) : fam(g.league) === 'nba' ? ballInsights(g) : g.league === 'mlb' ? baseInsights(g) : isSoccer(g.league) ? soccerInsights(g) : '', winProb(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', g.league === 'nhl' ? nhlStreaks(g) : pxFamily(g.league) ? pxStreaks(g) : '', g.league === 'nhl' ? nhlMilestones(g) : '', leaders(g)].filter(Boolean).join('') || `<div class="empty">No summary available.</div>`;
 }
 
 /* ---------- Play-by-play ---------- */
@@ -1827,8 +1826,10 @@ function renderPlays(g){
 function renderGamecast(g){
   const parts = [];
   if (fam(g.league) === 'nfl') parts.push(nflField(g), fbInsights(g));
-  if (g.league === 'mlb') parts.push(mlbDiamond(g));
-  if (fam(g.league) === 'nba') parts.push(nbaLive(g));
+  if (g.league === 'mlb') parts.push(mlbDiamond(g), baseInsights(g));
+  if (fam(g.league) === 'nba') parts.push(nbaLive(g), ballInsights(g));
+  if (isSoccer(g.league)) parts.push(soccerInsights(g));
+  if (pxFamily(g.league)) parts.push(pxStreaks(g));
   if (g.league === 'nhl') parts.push(nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g));
   // the latest plays come right after the live situation; charts follow
   parts.push(recentPlays(g), fam(g.league) === 'nba' ? nbaShots(g) : '', winProb(g), quickCompare(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', leaders(g));
@@ -1966,9 +1967,148 @@ function fbInsightPlayers(g){
   }
   return [...ids];
 }
+/* ---------- In-game insights, every sport: the three that stand out most ----------
+   Each candidate has a score and a topic ("who"); the box shows the top three, one per topic. Player items compare this
+   game with his earlier games this season (ESPN game logs, which don't include this game). */
+function insightsBox(found, sub = 'this game against the season so far'){
+  const seen = new Set(), top = found.filter(Boolean).sort((a, b) => b.score - a.score).filter(f => !seen.has(f.who) && seen.add(f.who)).slice(0, 3);
+  return top.length ? `<div class="box"><h3>In-game insights <span class="sub">${esc(sub)}</span></h3><ul class="pvl">${top.map(f => `<li>${esc(f.text)}</li>`).join('')}</ul></div>` : '';
+}
+// Players whose game logs the insights need, by sport
+function insightPlayers(g){
+  if (fam(g.league) === 'nfl') return fbInsightPlayers(g);
+  if (fam(g.league) === 'nba') return ballInsightRows(g).filter(r => r.value >= r.min * .75).map(r => r.id);
+  if (g.league === 'mlb') return baseInsightRows(g).filter(r => r.value >= r.min).map(r => r.id);
+  return [];
+}
+// A player's number tonight against his season: a season high, or well above his average (min: the floor to mention)
+function vsSeason(r, log, key, one, many){
+  if (!log?.length || !(key in log[0].st)) return null;
+  const n = log.length, vals = log.map(e => PX_N(e, key)), best = Math.max(...vals), avg = vals.reduce((a, b) => a + b, 0) / n;
+  const unit = c => `${c} ${c === 1 ? one : many}`;
+  if (r.value < r.min) return null;
+  if (n >= 5 && r.value > best) return { who:r.id, score:2 + r.value / Math.max(best, 1), text:`${r.name} (${r.team}) has ${unit(r.value)}, his most this season (previous best: ${best}).` };
+  if (n >= 3 && avg > 0 && r.value >= 1.7 * avg) return { who:r.id, score:r.value / avg, text:`${r.name} (${r.team}) has ${unit(r.value)}, well above his ${avg >= 10 ? Math.round(avg) : avg.toFixed(1)} per game.` };
+  return null;
+}
+const teamStatsOf = (g, t) => Object.fromEntries((t?.statistics || []).map(x => [x.name, x.displayValue]));
+
+/* Basketball: points, rebounds, assists, threes, blocks and steals against the season; a triple-double; shooting,
+   turnovers and rebounding from the team box score. */
+const BALL_INS = [['points', 'points', 'point', 'points', 20], ['rebounds', 'totalRebounds', 'rebound', 'rebounds', 10], ['assists', 'assists', 'assist', 'assists', 8],
+  ['threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'three', 'threes', 4],
+  ['blocks', 'blocks', 'block', 'blocks', 4], ['steals', 'steals', 'steal', 'steals', 4]];
+function ballInsightRows(g){
+  const rows = [];
+  for (const t of g.s.boxscore?.players || []) for (const cat of t.statistics || []) {
+    const keys = cat.keys || [];
+    for (const a of cat.athletes || []) {
+      if (!a.athlete?.id || a.didNotPlay) continue;
+      const val = k => { const i = keys.indexOf(k); return i < 0 ? 0 : parseFloat(String(a.stats?.[i] ?? '').split('-')[0]) || 0; };
+      for (const [box, log, one, many, min] of BALL_INS) {
+        const v = val(box);
+        if (v > 0) rows.push({ id:String(a.athlete.id), name:a.athlete.displayName, team:t.team?.abbreviation, box, log, one, many, min, value:v,
+          triple:['points', 'rebounds', 'assists', 'steals', 'blocks'].filter(k => val(k) >= 10).length >= 3 });
+      }
+    }
+  }
+  return rows;
+}
+function ballInsights(g){
+  if (g.state === 'pre') return '';
+  const found = [], logs = view.fbi?.logs || {};
+  for (const r of ballInsightRows(g)) {
+    if (r.triple && r.box === 'points') found.push({ who:r.id, score:6, text:`${r.name} (${r.team}) has a triple-double.` });
+    found.push(vsSeason(r, logs[r.id], r.log, r.one, r.many));
+  }
+  const [A, H] = orderedTeams(g);
+  if (A && H) {
+    const sa = teamStatsOf(g, A), sh = teamStatsOf(g, H), ab = t => t.team?.abbreviation, num = (st, k) => Number(st[k]);
+    for (const [t, st] of [[A, sa], [H, sh]]) {
+      const [m, att] = String(st['threePointFieldGoalsMade-threePointFieldGoalsAttempted'] || '').split('-').map(Number);
+      if (att >= 15 && m / att >= .5) found.push({ who:'3p' + ab(t), score:2.5 + (m / att - .5) * 10, text:`${ab(t)} is ${m} for ${att} from three.` });
+      else if (att >= 15 && m / att <= .25) found.push({ who:'3p' + ab(t), score:2.5 + (.25 - m / att) * 10, text:`${ab(t)} is ${m} for ${att} from three.` });
+    }
+    const tov = [num(sa, 'totalTurnovers') || num(sa, 'turnovers'), num(sh, 'totalTurnovers') || num(sh, 'turnovers')];
+    if (tov.every(v => !isNaN(v)) && Math.abs(tov[0] - tov[1]) >= 6) {
+      const [w, l, wv, lv] = tov[0] < tov[1] ? [A, H, tov[0], tov[1]] : [H, A, tov[1], tov[0]];
+      found.push({ who:'to', score:2.5 + (lv - wv) / 4, text:`${ab(w)} is winning the turnover battle: ${lv} ${ab(l)} turnovers to ${wv}${num(sa, 'turnoverPoints') >= 0 ? '' : ''}.` });
+    }
+    const reb = [num(sa, 'totalRebounds'), num(sh, 'totalRebounds')];
+    if (reb.every(v => !isNaN(v)) && Math.abs(reb[0] - reb[1]) >= 10) {
+      const [w, wv, lv] = reb[0] > reb[1] ? [A, reb[0], reb[1]] : [H, reb[1], reb[0]];
+      found.push({ who:'reb', score:2 + (wv - lv) / 8, text:`${ab(w)} is dominating the glass, ${wv}–${lv} in rebounds.` });
+    }
+  }
+  return insightsBox(found);
+}
+
+/* Baseball: home runs, hits, RBIs and a pitcher's strikeouts against the season; a long scoreless outing; a no-hit bid. */
+const BASE_INS = [['batting', 'homeRuns', 'homeRuns', 'home run', 'home runs', 2], ['batting', 'hits', 'hits', 'hit', 'hits', 3], ['batting', 'RBIs', 'RBIs', 'RBI', 'RBIs', 4],
+  ['pitching', 'strikeouts', 'strikeouts', 'strikeout', 'strikeouts', 8]];
+function baseInsightRows(g){
+  const rows = [];
+  for (const t of g.s.boxscore?.players || []) for (const cat of t.statistics || []) {
+    const keys = cat.keys || [];
+    for (const a of cat.athletes || []) {
+      if (!a.athlete?.id) continue;
+      const val = k => { const i = keys.indexOf(k); return i < 0 ? 0 : parseFloat(String(a.stats?.[i] ?? '')) || 0; };
+      for (const [type, box, log, one, many, min] of BASE_INS) {
+        if (cat.type !== type || !val(box)) continue;
+        rows.push({ id:String(a.athlete.id), name:a.athlete.displayName, team:t.team?.abbreviation, type, box, log, one, many, min, value:val(box),
+          ip:type === 'pitching' ? val('fullInnings.partInnings') : 0, er:type === 'pitching' ? val('earnedRuns') : 0, runs:type === 'pitching' ? val('runs') : 0, h:type === 'pitching' ? val('hits') : 0 });
+      }
+      // pitchers without a strikeout still count for scoreless outings and no-hit bids
+      if (cat.type === 'pitching' && !val('strikeouts')) rows.push({ id:String(a.athlete.id), name:a.athlete.displayName, team:t.team?.abbreviation, type:'pitching', box:'strikeouts', log:'strikeouts', one:'strikeout', many:'strikeouts', min:8, value:0, ip:val('fullInnings.partInnings'), er:val('earnedRuns'), runs:val('runs'), h:val('hits') });
+    }
+  }
+  return rows;
+}
+function baseInsights(g){
+  if (g.state === 'pre') return '';
+  const found = [], logs = view.fbi?.logs || {}, live = g.state === 'in';
+  for (const r of baseInsightRows(g)) {
+    if (r.type === 'pitching') {
+      if (r.ip >= 5 && r.h === 0) found.push({ who:r.id, score:7, text:`${r.name} (${r.team}) ${live ? "hasn't allowed a hit" : 'allowed no hits'} through ${r.ip} innings.` });
+      // no runs at all: unearned runs aren't scoreless
+      else if (r.ip >= 7 && r.runs === 0) found.push({ who:r.id, score:3.5, text:`${r.name} (${r.team}) has thrown ${r.ip} scoreless innings.` });
+    }
+    if (r.box === 'homeRuns' && r.value >= 2) {
+      const multi = (logs[r.id] || []).filter(e => PX_N(e, 'homeRuns') >= 2).length;
+      found.push({ who:r.id, score:4 + r.value, text:`${r.name} (${r.team}) has ${r.value} home runs${logs[r.id] ? `, ${multi ? `his ${ordinal(multi + 1)} multi-homer game this season` : 'his first multi-homer game this season'}` : ''}.` });
+      continue;
+    }
+    if (r.value) found.push(vsSeason(r, logs[r.id], r.log, r.one, r.many));
+  }
+  return insightsBox(found);
+}
+
+/* Soccer: ESPN has no player game logs for MLS, so team stats and the scoresheet: a brace or hat trick, possession,
+   shots on target, a busy keeper. */
+function soccerInsights(g){
+  if (g.state === 'pre') return '';
+  const found = [], [A, H] = orderedTeams(g);
+  const goals = {};
+  for (const p of g.s.plays || []) if (p.scoringPlay && !/own goal/i.test(p.text || '')) { const who = (p.text || '').match(/^Goal!.*?\.\s*([^(]+?)\s*\(/)?.[1] || (p.text || '').split(/[(]/)[0]; if (who) goals[who] = (goals[who] || 0) + 1; }
+  for (const [who, n] of Object.entries(goals)) if (n >= 2) found.push({ who, score:n >= 3 ? 7 : 5, text:`${who.trim()} has ${n >= 3 ? `a hat trick (${n} goals)` : 'scored twice'}.` });
+  if (A && H) {
+    const sa = teamStatsOf(g, A), sh = teamStatsOf(g, H), ab = t => t.team?.abbreviation, sc = t => Number(scoreOf(t.score ?? g.byId(t.team?.id)?.score)) || 0;
+    const pos = [Number(sa.possessionPct), Number(sh.possessionPct)];
+    if (pos.every(v => !isNaN(v))) { const [t, v] = pos[0] >= pos[1] ? [A, pos[0]] : [H, pos[1]]; if (v >= 62) found.push({ who:'pos', score:2 + (v - 62) / 5, text:`${ab(t)} has ${Math.round(v)}% of the possession.` }); }
+    const on = [Number(sa.shotsOnTarget), Number(sh.shotsOnTarget)];
+    if (on.every(v => !isNaN(v)) && Math.abs(on[0] - on[1]) >= 4) {
+      const [w, l, wv, lv] = on[0] > on[1] ? [A, H, on[0], on[1]] : [H, A, on[1], on[0]];
+      found.push({ who:'sot', score:2.5 + (wv - lv) / 4 + (sc(g.byId(w.team?.id)) <= sc(g.byId(l.team?.id)) ? .5 : 0), text:sc(g.byId(w.team?.id)) <= sc(g.byId(l.team?.id))
+        ? `${ab(w)} leads ${wv}–${lv} in shots on target but isn't ahead.` : `${ab(w)} leads ${wv}–${lv} in shots on target.` });
+    }
+    for (const [t, st] of [[A, sa], [H, sh]]) { const sv = Number(st.saves); if (sv >= 6) found.push({ who:'sv' + ab(t), score:2 + (sv - 6) / 2, text:`${ab(t)}'s keeper has made ${sv} saves.` }); }
+  }
+  return insightsBox(found, 'from the match stats');
+}
+
 async function fbLoadInsights(g){
   const game = view, x = game.fbi ||= { logs:{}, tried:new Set() };
-  const want = fbInsightPlayers(g).filter(id => !x.tried.has(id));
+  const want = insightPlayers(g).filter(id => !x.tried.has(id));
   if (!want.length) return;
   want.forEach(id => x.tried.add(id)); // reserve queued requests before any overlapping refresh
   await runPool(want, 4, async id => {
@@ -2016,8 +2156,7 @@ function fbInsights(g){
       else if (c / a >= .6) found.push({ who:'3d' + ab(t), score:3, text:`${ab(t)} is converting third downs: ${c} for ${a}.` });
     }
   }
-  const seen = new Set(), top = found.sort((a, b) => b.score - a.score).filter(f => !seen.has(f.who) && seen.add(f.who)).slice(0, 3);
-  return top.length ? `<div class="box"><h3>In-game insights <span class="sub">this game against the season so far</span></h3><ul class="pvl">${top.map(f => `<li>${esc(f.text)}</li>`).join('')}</ul></div>` : '';
+  return insightsBox(found);
 }
 /* Football play tags: what the scoring play or turnover was, at a glance.
    "Touchdown · 49-yd pass", "FG · 51 yd", "Missed FG · 47 yd", "Interception at STAN 39 · 1-yd return", "Fumble · SMU recovers at SMU 8" */
@@ -2330,7 +2469,7 @@ function nhlShots(g){
 /* ---------- Preview (upcoming) ---------- */
 function renderPreview(g){
   if (g.league === 'nhl') return nhlPreview(g);
-  if (fam(g.league) === 'nba' || fam(g.league) === 'nfl') return pxPreview(g);
+  if (pxFamily(g.league)) return pxPreview(g);
   const s = g.s, out = [];
   const date = new Date(g.comp.date);
   const odds = s.pickcenter?.[0];
@@ -2433,7 +2572,9 @@ async function loadNhlExtra(g, state){
 // A player's games this season, newest first, each with its stats by name. Games on or after this one are left out.
 function nhlGameLog(d, before){
   const names = d.names || [];
-  return (d.seasonTypes?.[0]?.categories || []).flatMap(c => c.events || []).map(e => {
+  // every season type but the preseason: baseball's log lists the postseason before the regular season
+  const types = (d.seasonTypes || []).filter(t => !/preseason|spring/i.test(t.displayName || ''));
+  return (types.length ? types : (d.seasonTypes || []).slice(0, 1)).flatMap(t => t.categories || []).flatMap(c => c.events || []).map(e => {
     const m = d.events?.[e.eventId] || {};
     return { id:e.eventId, date:new Date(m.gameDate), result:m.gameResult, opp:m.opponent?.abbreviation, at:m.atVs,
              st:Object.fromEntries(names.map((n, i) => [n, e.stats?.[i]])) };
@@ -2717,7 +2858,9 @@ function nhlScratchNote(g){
 const pxCore = g => `https://sports.core.api.espn.com/v2/sports/${SPORT[g.league]}/leagues/${g.league}`;
 const pxWeb = g => `https://site.web.api.espn.com/apis/common/v3/sports/${SPORT[g.league]}/${g.league}`;
 const pxBall = g => fam(g.league) === 'nba';
-const PX_LEAGUE = { nba:'NBA', wnba:'WNBA', nfl:'NFL', 'college-football':'FBS' };
+const pxBase = g => g.league === 'mlb';
+const pxFamily = league => fam(league) === 'nba' || fam(league) === 'nfl' || league === 'mlb'; // leagues with player streaks
+const PX_LEAGUE = { nba:'NBA', wnba:'WNBA', nfl:'NFL', 'college-football':'FBS', mlb:'MLB' };
 const pxSides = g => [g.away, g.home].filter(Boolean).map(c => ({ id:String(c.team?.id), abbr:c.team?.abbreviation, name:c.team?.displayName, team:c.team }))
   .sort((a, b) => isMine(g.league, b.id) - isMine(g.league, a.id));
 const pxCols = (g, fn) => `<div class="two">${pxSides(g).map(t => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.name)}</div>${fn(t)}</div>`).join('')}</div>`;
@@ -2732,7 +2875,7 @@ const PX_RANK_STAT = { pointsPerGame:'avgPoints', assistsPerGame:'avgAssists', r
 async function pxLoad(g){
   const game = view, season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
   const x = game.px ||= { players:{}, playerErrors:new Set(), ranks:{}, logs:{}, career:{}, playersDone:false, done:false, careerDone:false };
-  const redraw = () => { if (isCurrentGame(game) && game.tab === 'preview') renderGame(); };
+  const redraw = () => { if (isCurrentGame(game)) renderGame(); };
 
   x.playerRequest ||= Promise.all(pxSides(g).filter(t => !Object.hasOwn(x.players, t.id)).map(async t => {
     try {
@@ -2743,12 +2886,12 @@ async function pxLoad(g){
   })).finally(() => { x.playerRequest = null; });
   await x.playerRequest;
   x.playersDone = true;
-  if (!isCurrentGame(game) || game.tab !== 'preview') return;
+  if (!isCurrentGame(game)) return;
   redraw();
 
   // Player stats can recover while an earlier batch is still fetching ranks or career totals.
   if (x.detailsRequest) await x.detailsRequest;
-  if (!isCurrentGame(game) || game.tab !== 'preview' || x.detailsRequest) return;
+  if (!isCurrentGame(game) || x.detailsRequest) return;
   x.detailsRequest = pxLoadDetails(game, gameCtx(), x, redraw).finally(() => { x.detailsRequest = null; });
   await x.detailsRequest;
 }
@@ -2770,7 +2913,7 @@ async function pxLoadDetails(game, g, x, redraw){
   ]);
   x.done = true;
   redraw();
-  if (!isCurrentGame(game) || g.league === 'college-football') return; // college careers aren't milestone material
+  if (!isCurrentGame(game) || g.league === 'college-football' || pxBase(g) || game.tab !== 'preview') return; // milestones are for the preview; not college or baseball
   const ids = [...new Set(sides.flatMap(t => pxMilestonePlayers(g, t.id).map(p => String(p.id))))];
   await runPool(ids.filter(aid => !Object.hasOwn(x.career, aid)), 8, async aid => {
     const d = await getJSON(`${pxCore(g)}/athletes/${aid}/statistics/0`);
@@ -2786,10 +2929,12 @@ function pxCandidates(g, tid){
   const P = view.px?.players[tid] || {}, out = pxOutIds(g, tid);
   const top = (cat, k, n, role) => [...(P[cat] || [])].sort((a, b) => pxN(b, k) - pxN(a, k)).filter(p => pxN(p, k) > 0 && !out.has(String(p.id))).slice(0, n).map((p, i) => ({ p, role, rank:i + 1 }));
   if (pxBall(g)) return top('game', 'avgPoints', 8, 'ball');
+  if (pxBase(g)) return [...top('batting', 'plateAppearances', 9, 'bat'), ...top('pitching', 'gamesStarted', 5, 'sp')];
   return [...top('passing', 'passingYards', 1, 'qb'), ...top('rushing', 'rushingYards', 2, 'rb'), ...top('receiving', 'receivingYards', 4, 'wr'), ...top('defensive', 'sacks', 2, 'def')];
 }
 function pxMilestonePlayers(g, tid){
   const P = view.px?.players[tid] || {};
+  if (pxBase(g)) return [];
   if (pxBall(g)) return (P.game || []).filter(p => pxN(p, 'gamesPlayed') > 0);
   const by = (cat, k, n) => [...(P[cat] || [])].sort((a, b) => pxN(b, k) - pxN(a, k)).slice(0, n);
   return [...by('passing', 'passingYards', 2), ...by('rushing', 'rushingYards', 3), ...by('receiving', 'receivingYards', 5), ...by('defensive', 'sacks', 4)];
@@ -2803,6 +2948,13 @@ function pxPlayer(g, tid, aid){
     if (i < 0) return null;
     const p = rows[i];
     return { p, rank:i + 1, line:`${pxD(p, 'gamesPlayed')} GP · ${pxD(p, 'avgPoints')} PTS, ${pxD(p, 'avgRebounds')} REB, ${pxD(p, 'avgAssists')} AST · ${ordinal(i + 1)} on team in scoring` };
+  }
+  if (pxBase(g)) {
+    const bat = [...(P.batting || [])].sort((a, b) => pxN(b, 'OPS') - pxN(a, 'OPS')), pit = [...(P.pitching || [])].sort((a, b) => pxN(b, 'innings') - pxN(a, 'innings'));
+    const bi = bat.findIndex(p => String(p.id) === String(aid)), pi = pit.findIndex(p => String(p.id) === String(aid));
+    if (pi >= 0 && (bi < 0 || pxN(pit[pi], 'innings') >= 10)) { const p = pit[pi]; return { p, rank:pi + 1, line:`${pxD(p, 'gamesPlayed')} G · ${pxD(p, 'wins')}-${pxD(p, 'losses')}, ${pxD(p, 'ERA')} ERA, ${pxD(p, 'strikeouts')} K in ${pxD(p, 'innings')} IP` }; }
+    if (bi >= 0) { const p = bat[bi]; return { p, rank:bi + 1, line:`${pxD(p, 'gamesPlayed')} G · ${pxD(p, 'avg')} AVG, ${pxD(p, 'homeRuns')} HR, ${pxD(p, 'RBIs')} RBI, ${pxD(p, 'OPS')} OPS` }; }
+    return null;
   }
   let best = null;
   for (const [cat, k, label] of PX_FB) {
@@ -2858,49 +3010,124 @@ function pxLeaders(g){
   };
   return `<div class="box"><h3>Season leaders <span class="sub">with league rank</span></h3>${pxCols(g, body)}</div>`;
 }
-// Streaks from game logs (games played, newest first)
+// Streaks from game logs (games played, newest first). Each has a kind (and a length n for an unbroken run), so a
+// live game can say what it has done to it.
+const PX_N = (e, k) => { const v = e.st[k]; if (v == null) return 0; const n = parseFloat(String(v).split('-')[0]); return isNaN(n) ? 0 : n; };
 function pxStreaksFor(g, c){
   let evs = view.px?.logs[String(c.p.id)] || [];
-  const N = (e, k) => { const v = e.st[k]; if (v == null) return 0; const n = parseFloat(String(v).split('-')[0]); return isNaN(n) ? 0 : n; };
+  const N = PX_N;
   if (pxBall(g)) evs = evs.filter(e => N(e, 'minutes') > 0); // skip games he didn't play
+  if (c.role === 'bat') evs = evs.filter(e => N(e, 'atBats') + N(e, 'walks') + N(e, 'hitByPitch') > 0);
   if (!evs.length) return [];
   const run = f => { let n = 0; for (const e of evs) { if (f(e)) n++; else break; } return n; };
   const avg = (n, f) => evs.slice(0, n).reduce((s2, e) => s2 + f(e), 0) / Math.min(n, evs.length);
-  const out = [], push = (hot, text) => out.push({ hot, text });
+  const out = [], push = (hot, kind, n, text) => out.push({ hot, kind, n, text });
   if (c.role === 'ball') {
     const pts = e => N(e, 'points');
     const dd = e => ['points', 'totalRebounds', 'assists', 'steals', 'blocks'].filter(k => N(e, k) >= 10).length >= 2;
     const r20 = run(e => pts(e) >= 20), rdd = run(dd), r3 = run(e => N(e, 'threePointFieldGoalsMade-threePointFieldGoalsAttempted') >= 3);
-    if (r20 >= 3) push(true, `20+ points in ${r20} straight games`);
-    if (rdd >= 3) push(true, `double-doubles in ${rdd} straight games`);
-    if (r3 >= 4) push(true, `3+ threes in ${r3} straight games`);
+    if (r20 >= 3) push(true, 'pts20', r20, `20+ points in ${r20} straight games`);
+    if (rdd >= 3) push(true, 'dd', rdd, `double-doubles in ${rdd} straight games`);
+    if (r3 >= 4) push(true, 'threes', r3, `3+ threes in ${r3} straight games`);
     const season = pxN(c.p, 'avgPoints'), l5 = avg(5, pts);
-    if (evs.length >= 5 && season >= 8 && l5 - season >= 5 && r20 < 3) push(true, `averaging ${l5.toFixed(1)} points over his last 5 (${season.toFixed(1)} this season)`);
-    if (evs.length >= 5 && c.rank <= 5 && season - l5 >= 5) push(false, `averaging ${l5.toFixed(1)} points over his last 5 (${season.toFixed(1)} this season)`);
+    if (evs.length >= 5 && season >= 8 && l5 - season >= 5 && r20 < 3) push(true, 'ptsAvg', 0, `averaging ${l5.toFixed(1)} points over his last 5 (${season.toFixed(1)} this season)`);
+    if (evs.length >= 5 && c.rank <= 5 && season - l5 >= 5) push(false, 'ptsAvg', 0, `averaging ${l5.toFixed(1)} points over his last 5 (${season.toFixed(1)} this season)`);
+    return out;
+  }
+  if (c.role === 'bat') {
+    const onBase = e => N(e, 'hits') + N(e, 'walks') + N(e, 'hitByPitch') > 0;
+    const rh = run(e => N(e, 'hits') > 0), rob = run(onBase), rhr = run(e => N(e, 'homeRuns') > 0), dry = run(e => !N(e, 'hits'));
+    if (rh >= 6) push(true, 'hits', rh, `${rh}-game hitting streak`);
+    if (rob >= 10 && rob > rh + 2) push(true, 'onBase', rob, `on base in ${rob} straight games`);
+    if (rhr >= 2) push(true, 'hr', rhr, `home runs in ${rhr} straight games`);
+    const l7 = evs.slice(0, 7), ab = l7.reduce((t, e) => t + N(e, 'atBats'), 0), h = l7.reduce((t, e) => t + N(e, 'hits'), 0);
+    if (l7.length === 7 && ab >= 20 && h / ab >= .400 && rh < 6) push(true, 'hitsAvg', 0, `${h} for ${ab} (${(h / ab).toFixed(3).replace(/^0/, '')}) over his last 7 games`);
+    if (c.rank <= 5 && dry >= 4) push(false, 'noHits', dry, `hitless in ${dry} straight games`);
+    else if (c.rank <= 5 && l7.length === 7 && ab >= 20 && h / ab < .150) push(false, 'hitsAvg', 0, `${h} for ${ab} over his last 7 games`);
+    return out;
+  }
+  if (c.role === 'sp') {
+    // his last three outings, short ones included (ESPN's log doesn't mark starts; these are pitchers who start)
+    const starts = evs.slice(0, 3);
+    if (starts.length === 3) {
+      const ip = starts.reduce((t, e) => t + Math.floor(N(e, 'innings')) + (N(e, 'innings') % 1) * 10 / 3, 0), er = starts.reduce((t, e) => t + N(e, 'earnedRuns'), 0), era = ip ? er * 9 / ip : 0;
+      if (era <= 1.5) push(true, 'era', 0, `${era.toFixed(2)} ERA over his last 3 starts (${er} ER in ${Math.round(ip)} IP)`);
+      if (era >= 6.5) push(false, 'era', 0, `${era.toFixed(2)} ERA over his last 3 starts (${er} ER in ${Math.round(ip)} IP)`);
+    }
     return out;
   }
   const tds = e => N(e, 'rushingTouchdowns') + N(e, 'receivingTouchdowns');
   if (c.role === 'qb') {
     const r300 = run(e => N(e, 'passingYards') >= 300), r2 = run(e => N(e, 'passingTouchdowns') >= 2), clean = run(e => !N(e, 'interceptions')), picks = run(e => N(e, 'interceptions') >= 1);
-    if (r300 >= 2) push(true, `300+ passing yards in ${r300} straight games`);
-    if (r2 >= 3) push(true, `2+ TD passes in ${r2} straight games`);
-    if (clean >= 4) push(true, `no interceptions in ${clean} straight games`);
-    if (picks >= 3) push(false, `an interception in ${picks} straight games`);
+    if (r300 >= 2) push(true, 'pass300', r300, `300+ passing yards in ${r300} straight games`);
+    if (r2 >= 3) push(true, 'tdPass2', r2, `2+ TD passes in ${r2} straight games`);
+    if (clean >= 4) push(true, 'noInt', clean, `no interceptions in ${clean} straight games`);
+    if (picks >= 3) push(false, 'int', picks, `an interception in ${picks} straight games`);
   } else if (c.role === 'rb' || c.role === 'wr') {
     const k = c.role === 'rb' ? 'rushingYards' : 'receivingYards', what = c.role === 'rb' ? 'rushing' : 'receiving';
     const r100 = run(e => N(e, k) >= 100), rtd = run(e => tds(e) > 0);
-    if (r100 >= 2) push(true, `100+ ${what} yards in ${r100} straight games`);
-    if (rtd >= 3) push(true, `a touchdown in ${rtd} straight games`);
+    if (r100 >= 2) push(true, c.role === 'rb' ? 'rush100' : 'rec100', r100, `100+ ${what} yards in ${r100} straight games`);
+    if (rtd >= 3) push(true, 'td', rtd, `a touchdown in ${rtd} straight games`);
     const gp = pxN(c.p, 'gamesPlayed'), season = gp ? pxN(c.p, k) / gp : 0, l3 = avg(3, e => N(e, k));
-    if (c.rank === 1 && evs.length >= 3 && season >= 50 && l3 <= season * .5) push(false, `${Math.round(l3)} ${what} yards a game over his last 3 (${Math.round(season)} this season)`);
+    if (c.rank === 1 && evs.length >= 3 && season >= 50 && l3 <= season * .5) push(false, c.role === 'rb' ? 'rushAvg' : 'recAvg', 0, `${Math.round(l3)} ${what} yards a game over his last 3 (${Math.round(season)} this season)`);
   } else if (c.role === 'def') {
     const rs = run(e => N(e, 'sacks') > 0);
-    if (rs >= 3) push(true, `a sack in ${rs} straight games`);
+    if (rs >= 3) push(true, 'sack', rs, `a sack in ${rs} straight games`);
   }
   return out;
 }
+// Tonight's numbers for each player in the box score: { athleteId: { stat: value } } (made-attempted pairs: made).
+// Stats with the same name in two categories are kept apart: a pitcher's hits allowed (p_hits), a defender's
+// interceptions (def_interceptions) and a quarterback's sacks taken (passing_sacks…).
+const pxStatKey = (cat, k) => cat.type === 'pitching' ? 'p_' + k : cat.name === 'interceptions' ? 'def_' + k : cat.name === 'passing' && /^sacks/.test(k) ? 'passing_' + k : k;
+function pxTonight(g){
+  const out = {};
+  for (const t of g.s.boxscore?.players || []) for (const cat of t.statistics || []) {
+    const keys = (cat.keys || []).map(k => pxStatKey(cat, k));
+    for (const a of cat.athletes || []) {
+      if (!a.athlete?.id || a.didNotPlay) continue;
+      const r = out[String(a.athlete.id)] ||= {};
+      keys.forEach((k, i) => { const n = parseFloat(String(a.stats?.[i] ?? '').split('-')[0]); if (!isNaN(n)) r[k] = (r[k] || 0) + n; });
+      if (cat.type) r['_' + cat.type] = 1; // baseball: batted or pitched tonight
+    }
+  }
+  return out;
+}
+// What tonight's game has done to a streak so far: { cls, text } or null
+function pxStreakTonight(g, tid, r, tn){
+  if (!tn) return null;
+  const live = g.state === 'in', v = k => tn[k] || 0;
+  const ext = () => ({ cls:'ok', text:`extended to ${r.n + 1} tonight` }), ended = () => ({ cls:'out', text:`ended at ${r.n} tonight` });
+  const sofar = (k, unit) => ({ cls:'', text:`${v(k)} ${unit} so far tonight` });
+  // a run that tonight extends once it reaches a mark, and ends if the game finishes short of it
+  const mark = (ok, unitKey, unit) => ok ? ext() : live ? sofar(unitKey, unit) : ended();
+  const dd = ['points', 'rebounds', 'assists', 'steals', 'blocks'].filter(k => v(k) >= 10).length >= 2;
+  switch (r.kind) {
+    case 'pts20': return mark(v('points') >= 20, 'points', 'points');
+    case 'dd': return dd ? ext() : live ? null : ended();
+    case 'threes': return mark(v('threePointFieldGoalsMade-threePointFieldGoalsAttempted') >= 3, 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'threes');
+    case 'ptsAvg': return { cls:'', text:`${v('points')} tonight` };
+    case 'hits': return mark(v('hits') > 0, 'hits', 'hits');
+    case 'onBase': return v('hits') + v('walks') > 0 ? ext() : live ? { cls:'', text:'not on base yet tonight' } : ended();
+    case 'hr': return v('homeRuns') ? ext() : live ? { cls:'', text:'no home run yet tonight' } : ended();
+    case 'hitsAvg': return { cls:'', text:`${v('hits')} for ${v('atBats')} tonight` };
+    case 'noHits': return v('hits') ? { cls:'ok', text:`snapped tonight (${v('hits')} hit${v('hits') === 1 ? '' : 's'})` } : live ? { cls:'', text:'still looking tonight' } : { cls:'out', text:`now ${r.n + 1} games` };
+    case 'era': return tn._pitching ? { cls:'', text:`${v('p_earnedRuns')} ER in ${v('p_fullInnings.partInnings')} IP tonight` } : null;
+    case 'pass300': return mark(v('passingYards') >= 300, 'passingYards', 'passing yards');
+    case 'tdPass2': return mark(v('passingTouchdowns') >= 2, 'passingTouchdowns', 'TD passes');
+    case 'noInt': return v('interceptions') ? ended() : live ? { cls:'', text:'none yet tonight' } : ext();
+    case 'int': return v('interceptions') ? { cls:'out', text:`now ${r.n + 1} straight` } : live ? { cls:'', text:'none yet tonight' } : { cls:'ok', text:'snapped tonight' };
+    case 'rush100': return mark(v('rushingYards') >= 100, 'rushingYards', 'rushing yards');
+    case 'rec100': return mark(v('receivingYards') >= 100, 'receivingYards', 'receiving yards');
+    case 'td': return v('rushingTouchdowns') + v('receivingTouchdowns') ? ext() : live ? { cls:'', text:'no touchdown yet tonight' } : ended();
+    case 'rushAvg': return { cls:'', text:`${v('rushingYards')} tonight` };
+    case 'recAvg': return { cls:'', text:`${v('receivingYards')} tonight` };
+    case 'sack': return v('sacks') ? ext() : live ? { cls:'', text:'no sack yet tonight' } : ended();
+  }
+  return null;
+}
 function pxStreaks(g){
-  const x = view.px;
+  const x = view.px, pre = g.state === 'pre', tonight = pre ? {} : pxTonight(g);
   const latest = Object.values(x?.logs || {}).map(l => l[0]?.date).filter(Boolean).sort((a, b) => b - a)[0];
   const body = t => {
     if (x?.playerErrors.has(t.id)) return `<div class="empty">Recent games unavailable.</div>`;
@@ -2911,11 +3138,22 @@ function pxStreaks(g){
       const key = c.p.id + '|' + s2.text;
       if (!seenRow.has(key)) { seenRow.add(key); rows.push({ name:c.p.name, pos:c.p.pos, id:String(c.p.id), ...s2 }); }
     }
-    if (!rows.length) return `<div class="empty">No notable streaks.</div>`;
-    rows.sort((a, b) => b.hot - a.hot);
-    return `<ul class="pvl">${rows.map(r => `<li><div class="top"><span class="tagx ${r.hot ? 'hot' : 'cold'}">${r.hot ? 'Hot' : 'Cold'}</span><span class="nm">${esc(r.name)}</span><span class="small">${esc(r.pos || '')}</span>${out.has(r.id) ? '<span class="tagx out">Out</span>' : ''}</div><div class="meta">${esc(r.text)}</div></li>`).join('')}</ul>`;
+    // once the game is on, only players who are playing tonight
+    const shown = pre ? rows : rows.filter(r => tonight[r.id]);
+    if (!shown.length) return `<div class="empty">No notable streaks${pre ? '' : ' among tonight’s players'}.</div>`;
+    shown.sort((a, b) => b.hot - a.hot);
+    const players = [];
+    for (const r of shown) { const have = players.find(p2 => p2.id === r.id && p2.hot === r.hot); have ? have.list.push(r) : players.push({ ...r, list:[r] }); }
+    return `<ul class="pvl">${players.map(pl => {
+      const lines = pl.list.map(r => {
+        const tn = pre ? null : pxStreakTonight(g, t.id, r, tonight[r.id]);
+        return `<div class="meta">${esc(r.text)}${pre ? '' : ' coming into tonight'}${tn ? ` <span class="tagx ${tn.cls}">${esc(tn.text)}</span>` : ''}</div>`;
+      }).join('');
+      return `<li><div class="top"><span class="tagx ${pl.hot ? 'hot' : 'cold'}">${pl.hot ? 'Hot' : 'Cold'}</span><span class="nm">${esc(pl.name)}</span><span class="small">${esc(pl.pos || '')}</span>${pre && out.has(pl.id) ? '<span class="tagx out">Out</span>' : ''}</div>${lines}</li>`;
+    }).join('')}</ul>`;
   };
-  return `<div class="box"><h3>Streaks <span class="sub">${pxBall(g) ? 'top scorers' : 'quarterback, top rushers, receivers and pass rushers'}, games played${latest ? `, through ${shortDate(latest)}` : ''}</span></h3>${pxCols(g, body)}</div>`;
+  const who = pxBall(g) ? 'top scorers' : pxBase(g) ? 'regular hitters and starting pitchers' : 'quarterback, top rushers, receivers and pass rushers';
+  return `<div class="box"><h3>Streaks <span class="sub">${pre ? `${who}, games played${latest ? `, through ${shortDate(latest)}` : ''}` : 'coming into tonight, and what this game has done to them'}</span></h3>${pxCols(g, body)}</div>`;
 }
 // Career milestones within about 5 games at this season's pace
 const PX_MS = {
@@ -2926,7 +3164,7 @@ const PX_MS = {
       ['receivingTouchdowns', 'receiving TDs', 25, 'receivingTouchdowns'], ['sacks', 'sacks', 10, 'sacks'], ['gamesPlayed', 'games', 50, null]],
 };
 function pxMilestones(g){
-  if (g.league === 'college-football') return '';
+  if (g.league === 'college-football' || pxBase(g)) return ''; // no career milestones for college or baseball
   const x = view.px, out = [];
   if (!x?.playersDone) return '';
   for (const t of pxSides(g)) {
@@ -3268,50 +3506,50 @@ function nhlInsights(g){
     const [w, l] = a > h ? [A, H] : [H, A];
     return { w, l, wv:Math.max(a, h), lv:Math.min(a, h), share:Math.max(a, h) / (a + h), label };
   };
-  const out = [];
+  const out = [], add = (score, who, text) => out.push({ score, who, text });
   const sc = Object.fromEntries(sides.map(t => [t.id, Number(scoreOf(g.byId(t.id)?.score)) || 0])); // by team id (sides are my team first)
   // who's carrying play: shot attempts at even strength, adjusted for score (falls back to all attempts early on)
   const chs = nhlChances(g), evA = chs.by[A.id], evH = chs.by[H.id];
   if (evA && evH && evA.evAtt + evH.evAtt >= 15) {
     const sh = evA.evAdj / (evA.evAdj + evH.evAdj), [w, l, ws, wr, lr] = sh >= .5 ? [A, H, sh, evA.evAtt, evH.evAtt] : [H, A, 1 - sh, evH.evAtt, evA.evAtt];
-    if (ws >= .55) out.push(`At even strength, ${ab(w)} has ${Math.round(ws * 100)}% of the shot attempts, adjusted for score (${wr}–${lr} before adjusting).`);
+    if (ws >= .55) add(3 + (ws - .55) * 20, 'possession', `At even strength, ${ab(w)} has ${Math.round(ws * 100)}% of the shot attempts, adjusted for score (${wr}–${lr} before adjusting).`);
   } else {
     const a1 = lead(att, 'shot attempts', 10);
-    if (a1 && a1.share >= .55) out.push(`${ab(a1.w)} is out-attempting ${ab(a1.l)} ${a1.wv}–${a1.lv} (${Math.round(a1.share * 100)}% of shot attempts).`);
+    if (a1 && a1.share >= .55) add(2.5 + (a1.share - .55) * 20, 'possession', `${ab(a1.w)} is out-attempting ${ab(a1.l)} ${a1.wv}–${a1.lv} (${Math.round(a1.share * 100)}% of shot attempts).`);
   }
   for (const r of chs.goalies) {
     const v = r.xga - r.ga, t = sides.find(x => x.id === r.team);
     if (!t || r.faced < 10) continue;
-    if (v >= 1.5) out.push(`${r.name} (${ab(t)}) is stealing goals: ${fmtGsax(v)} saved above expected (${r.ga} allowed on ${r.xga.toFixed(1)} xG).`);
-    else if (v <= -1.5) out.push(`${r.name} (${ab(t)}) has allowed ${Math.abs(v).toFixed(1)} more than expected (${r.ga} on ${r.xga.toFixed(1)} xG).`);
+    if (v >= 1.5) add(3.5 + v, 'g' + r.id, `${r.name} (${ab(t)}) is stealing goals: ${fmtGsax(v)} saved above expected (${r.ga} allowed on ${r.xga.toFixed(1)} xG).`);
+    else if (v <= -1.5) add(3.5 - v, 'g' + r.id, `${r.name} (${ab(t)}) has allowed ${Math.abs(v).toFixed(1)} more than expected (${r.ga} on ${r.xga.toFixed(1)} xG).`);
   }
   const s1 = lead(sog, 'shots', 8);
-  if (s1 && sc[s1.w.id] < sc[s1.l.id]) out.push(`${ab(s1.w)} trails on the scoreboard but leads in shots on goal, ${s1.wv}–${s1.lv}.`);
+  if (s1 && sc[s1.w.id] < sc[s1.l.id]) add(2.5, 'shots', `${ab(s1.w)} trails on the scoreboard but leads in shots on goal, ${s1.wv}–${s1.lv}.`);
   // shot quality: expected goals (and who's beating them), then high-danger chances
   const ch = nhlChances(g), xg = Object.fromEntries(sides.map(t => [t.id, ch.by[t.id]?.xg || 0])), hd = Object.fromEntries(sides.map(t => [t.id, ch.by[t.id]?.hd || 0]));
   const xl = sides[0] && sides[1] && Math.abs(xg[A.id] - xg[H.id]) >= 0.6 ? (xg[A.id] > xg[H.id] ? [A, H] : [H, A]) : null;
-  if (xl) out.push(sc[xl[0].id] < sc[xl[1].id]
+  if (xl) add((sc[xl[0].id] < sc[xl[1].id] ? 4 : 3) + Math.abs(xg[A.id] - xg[H.id]), 'xg', sc[xl[0].id] < sc[xl[1].id]
     ? `${ab(xl[0])} is getting the better chances but trails: ${xg[xl[0].id].toFixed(1)}–${xg[xl[1].id].toFixed(1)} in expected goals.`
     : `${ab(xl[0])} leads ${xg[xl[0].id].toFixed(1)}–${xg[xl[1].id].toFixed(1)} in expected goals.`);
   // finishing: goals with a goalie in net against the expected goals on those same shots
-  for (const t of sides) { const gl = ch.by[t.id]?.goals || 0, d = gl - xg[t.id]; if (d >= 1.5 && gl >= 3) out.push(`${ab(t)} is finishing well: ${gl} goals${gl < sc[t.id] ? ' (not counting empty-net goals)' : ''} on ${xg[t.id].toFixed(1)} expected.`); }
+  for (const t of sides) { const gl = ch.by[t.id]?.goals || 0, d = gl - xg[t.id]; if (d >= 1.5 && gl >= 3) add(3 + d, 'finish' + t.id, `${ab(t)} is finishing well: ${gl} goals${gl < sc[t.id] ? ' (not counting empty-net goals)' : ''} on ${xg[t.id].toFixed(1)} expected.`); }
   const hl2 = lead(hd, 'high-danger chances', 5);
-  if (hl2 && hl2.wv - hl2.lv >= 4) out.push(`${ab(hl2.w)} has the better looks: ${hl2.wv}–${hl2.lv} in high-danger chances.`);
+  if (hl2 && hl2.wv - hl2.lv >= 4) add(2.5 + (hl2.wv - hl2.lv) / 4, 'hd', `${ab(hl2.w)} has the better looks: ${hl2.wv}–${hl2.lv} in high-danger chances.`);
   const r10 = lead(att10, 'recent', 5);
-  if (g.state === 'in' && r10 && r10.share >= .65) out.push(`Momentum: ${ab(r10.w)} has ${r10.wv} of the ${r10.wv + r10.lv} shot attempts in the last 10 minutes of play.`);
+  if (g.state === 'in' && r10 && r10.share >= .65) add(3 + (r10.share - .65) * 10, 'momentum', `Momentum: ${ab(r10.w)} has ${r10.wv} of the ${r10.wv + r10.lv} shot attempts in the last 10 minutes of play.`);
   // power play, faceoffs, hits from the team box score
   const ts = tid => Object.fromEntries((orderedTeams(g).find(t => String(t?.team?.id) === tid)?.statistics || []).map(x => [x.name, x.displayValue]));
   // power play: only when it stands out (2+ goals, or 0 for 4 or more)
   for (const t of sides) {
     const s2 = ts(t.id), opp = Number(s2.powerPlayOpportunities) || 0, ppg = Number(s2.powerPlayGoals) || 0;
-    if (ppg >= 2) out.push(`${ab(t)}'s power play is clicking: ${ppg} for ${opp}.`);
-    else if (opp >= 4 && !ppg) out.push(`${ab(t)} is 0 for ${opp} on the power play.`);
+    if (ppg >= 2) add(3 + (ppg - 2), 'pp' + t.id, `${ab(t)}'s power play is clicking: ${ppg} for ${opp}.`);
+    else if (opp >= 4 && !ppg) add(2 + (opp - 4) * .3, 'pp' + t.id, `${ab(t)} is 0 for ${opp} on the power play.`);
   }
   const fo = sides.map(t => [t, Number(ts(t.id).faceoffPercent)]).filter(([, v]) => !isNaN(v)).sort((a, b) => b[1] - a[1])[0];
-  if (fo && fo[1] >= 58) out.push(`${ab(fo[0])} is winning ${fo[1].toFixed(0)}% of faceoffs.`);
+  if (fo && fo[1] >= 58) add(1.5, 'fo', `${ab(fo[0])} is winning ${fo[1].toFixed(0)}% of faceoffs.`);
   const hits = Object.fromEntries(sides.map(t => [t.id, Number(ts(t.id).hits) || 0]));
   const hl = lead(hits, 'hits', 15);
-  if (hl && hl.wv - hl.lv >= 8) out.push(`${ab(hl.w)} is the more physical team: ${hl.wv}–${hl.lv} in hits.`);
+  if (hl && hl.wv - hl.lv >= 8) add(1.5, 'hits', `${ab(hl.w)} is the more physical team: ${hl.wv}–${hl.lv} in hits.`);
   // players: multi-point nights, shot leaders, goalies vs their season save %
   for (const p of orderedPlayers(g)) {
     const tid = String(p.team?.id), abbr = p.team?.abbreviation;
@@ -3325,48 +3563,17 @@ function nhlInsights(g){
           const season = (view.nx?.players[tid]?.goalkeeping || []).find(x => String(x.id) === String(a.athlete?.id));
           const spct = parseFloat(season?.vals.savePct?.displayValue);
           const pct3 = (sv2 / sa).toFixed(3).replace(/^0/, '');
-          out.push(`${nm} (${abbr}) has stopped ${sv2} of ${sa}, ${pct3}${!isNaN(spct) ? ` tonight vs ${String(season.vals.savePct.displayValue)} this season` : ''}.`);
+          // a save line matters when it's far from his season (GSAx covers the rest)
+          add(!isNaN(spct) ? 1 + Math.abs(sv2 / sa - spct) * 20 : 1, 'g' + a.athlete?.id, `${nm} (${abbr}) has stopped ${sv2} of ${sa}, ${pct3}${!isNaN(spct) ? ` tonight vs ${String(season.vals.savePct.displayValue)} this season` : ''}.`);
           continue;
         }
         const g2 = Number(st[at('goals')]) || 0, a2 = Number(st[at('assists')]) || 0, sh = Number(st[at('shotsTotal')]) || 0;
-        if (g2 + a2 >= 2) out.push(`${nm} (${abbr}) has ${g2 + a2} points (${g2} G, ${a2} A).`);
-        else if (sh >= 5) out.push(`${nm} (${abbr}) leads the way with ${sh} shots on goal.`);
+        if (g2 + a2 >= 2) add(g2 >= 3 ? 6 : 1.5 + g2 + (g2 + a2) / 2, a.athlete?.id, g2 >= 3 ? `${nm} (${abbr}) has a hat trick.` : `${nm} (${abbr}) has ${g2 + a2} points (${g2} G, ${a2} A).`);
+        else if (sh >= 5) add(1 + sh / 5, a.athlete?.id, `${nm} (${abbr}) leads the way with ${sh} shots on goal.`);
       }
     }
   }
-  const toi = nhlToiOutliers(g, now);
-  if (!out.length && !toi) return '';
-  return `<div class="box"><h3>In-game insights <span class="sub">from the play-by-play and box score</span></h3>
-    ${out.length ? `<ul class="pvl">${out.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}${toi}</div>`;
-}
-// Skaters whose ice time is well above or below their season average (live: projected to 60 minutes).
-function nhlToiOutliers(g, elapsed){
-  if (!view.nx?.playersDone) return '';
-  const full = g.state === 'post', gameMin = full ? Math.max(60, elapsed) : elapsed;
-  if (gameMin < 20) return ''; // too early to tell
-  const rows = [];
-  for (const p of orderedPlayers(g)) {
-    const tid = String(p.team?.id);
-    for (const gp of p.statistics || []) {
-      if (gp.name === 'goalies') continue;
-      const i = (gp.keys || []).indexOf('timeOnIce');
-      if (i < 0) continue;
-      for (const a of gp.athletes || []) {
-        const now = mins(a.stats?.[i]);
-        const season = (view.nx.players[tid]?.team || []).find(x => String(x.id) === String(a.athlete?.id));
-        const avg = mins(season?.vals.timeOnIcePerGame?.displayValue);
-        if (now == null || avg == null || avg < 4) continue;
-        const pace = full ? now : now / gameMin * 60;
-        const diff = pace - avg;
-        if (Math.abs(diff) < Math.max(3.5, avg * .25)) continue; // at least 3.5 minutes and 25% off his average
-        rows.push({ up:diff > 0, diff, text:`${a.athlete?.shortName} (${p.team?.abbreviation}): ${full ? `played ${mmss(now)}` : `${mmss(now)} so far, on pace for ${mmss(pace)}`} vs ${mmss(avg)} a game this season` });
-      }
-    }
-  }
-  if (!rows.length) return '';
-  rows.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
-  return `<div class="grp-title">Ice time well above or below normal</div><ul class="pvl">${rows.slice(0, 6).map(r =>
-    `<li><div class="top"><span class="tagx ${r.up ? 'hot' : 'cold'}">${r.up ? 'More' : 'Less'}</span><span>${esc(r.text)}</span></div></li>`).join('')}</ul>`;
+  return insightsBox(out, 'from the play-by-play and box score');
 }
 // Lines: sample who is on the ice at faceoffs (ESPN's core play-by-play has each play's personnel).
 // Whether to look at the play-by-play for lines again: the first time after puck drop; every 30 seconds while live
