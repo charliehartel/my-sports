@@ -45,6 +45,8 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0}
+/* iPhone Safari enlarges text in wide blocks, like the full-width Starters/Bench/did-not-play rows of a wide box score; keep sizes as written */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 .num,table td,table th{font-variant-numeric:tabular-nums}
 a{color:inherit}
@@ -144,7 +146,7 @@ thead tr{background:var(--surface-2)}
 tr.total td{font-weight:700;background:var(--surface-2)}
 tr.divider td{background:var(--surface-2);color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;text-align:left}
 td .pos{color:var(--faint);font-size:11px;margin-left:4px}
-td .dnp{color:var(--faint);font-style:italic}
+td .dnp{color:var(--faint);font-style:italic;font-size:11px}
 td.pl{max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .line{margin-top:12px}
 .line td:first-child,.line th:first-child{min-width:64px}
