@@ -19,7 +19,7 @@ test('Bay Area view shows its seven teams and its own title', async ({ page }) =
   await page.locator('.qteam', { hasText: 'Sharks' }).click();
   await expect(page).toHaveURL(/\?view=bayarea#\/t\/nhl\/18$/);
   await ready(page, '.team-hero');
-  await expect(page.locator('.tab')).toHaveText(['Schedule', 'Team Stats', 'Standings', 'News']);
+  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Team Stats', 'Standings', 'News']);
   await expect(page).toHaveTitle('San Jose Sharks · My Sports');
 });
 
@@ -91,7 +91,7 @@ test('a saved Athletics filter shows Bay Area news under All teams', async ({ pa
 });
 
 test('box score lists my team first, even when it is the home team', async ({ page }) => {
-  await page.goto('/?view=bayarea#/t/nhl/18');
+  await page.goto('/?view=bayarea#/t/nhl/18/schedule');
   await ready(page, '.srow');
   if (!(await page.locator('.srow .wl').count())) await page.selectOption('[data-season]', { index: 1 });
   // a finished home game ("vs"), where the Sharks would otherwise be listed second
@@ -125,6 +125,7 @@ test('Chicago soccer and WNBA teams: Fire (MLS), Sky (WNBA) and Stars (NWSL) pag
     await expect(page.locator('.team-hero')).toContainText(name);
   }
   // the Stars: an NWSL schedule, and one league table with the playoff line after 8th
+  await page.getByRole('tab', { name:'Schedule' }).click();
   await ready(page, '.srow');
   await page.goto('/?view=chicago#/t/usa.nwsl/15360/standings');
   await ready(page, 'table.stand');
@@ -151,7 +152,7 @@ test('NYC Cool and NYC Lame groups', async ({ page }) => {
   await page.locator('.qteam', { hasText: 'Giants' }).click();
   await ready(page, '.team-hero');
   await expect(page.locator('.team-hero')).toContainText('New York Giants');
-  await expect(page.locator('.tab')).toHaveText(['Schedule', 'Team Stats', 'Standings', 'News']);
+  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Team Stats', 'Standings', 'News']);
   await page.selectOption('#view', 'nyclame');
   await expect(page).toHaveURL(/\?view=nyclame#\/$/);
   await ready(page, '.qteam');
@@ -160,7 +161,7 @@ test('NYC Cool and NYC Lame groups', async ({ page }) => {
 });
 
 test('Valkyries (WNBA) and Stanford (college football) team pages', async ({ page }) => {
-  for (const [path, name] of [['/?view=bayarea#/t/wnba/129689', 'Golden State Valkyries'], ['/?view=bayarea#/t/college-football/24', 'Stanford Cardinal']]) {
+  for (const [path, name] of [['/?view=bayarea#/t/wnba/129689/schedule', 'Golden State Valkyries'], ['/?view=bayarea#/t/college-football/24/schedule', 'Stanford Cardinal']]) {
     await page.goto(path);
     await ready(page, '.team-hero');
     await expect(page.locator('.team-hero')).toContainText(name);

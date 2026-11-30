@@ -9,10 +9,10 @@ const TEAMS = [
 for (const t of TEAMS) {
   test.describe(t.name, () => {
     test('schedule lists games and a result opens the game page', async ({ page }) => {
-      await page.goto(`/#/t/${t.league}/5`);
+      await page.goto(`/#/t/${t.league}/5/schedule`);
       await ready(page, '.team-hero');
       await expect(page.locator('.team-hero')).toContainText(t.name);
-      await expect(page.locator('.tab')).toHaveText(['Schedule', 'Team Stats', 'Standings', 'News']);
+      await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Team Stats', 'Standings', 'News']);
       // Offseason: the current season may have no results yet, so fall back to last season.
       if (!(await page.locator('.srow .wl').count())) {
         await page.selectOption('[data-season]', { index: 1 });
