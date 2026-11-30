@@ -295,6 +295,8 @@ svg text{font-family:inherit}
 .overview-ranks li,.overview-leader{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
 .overview-leader+.overview-leader{border-top:1px solid var(--border);margin-top:7px;padding-top:7px}
 .overview-leader span:last-child{text-align:right}
+.team-streaks h2{margin:0 0 5px;font-size:17px}
+.team-streaks .meta+.meta{margin-top:3px}
 .rookie-watch{margin-bottom:16px}
 .rookie-watch h2{margin:0 0 5px;font-size:17px}
 .rookie-watch .small{margin-bottom:8px}
@@ -3273,7 +3275,7 @@ async function loadNhlExtra(g, state){
     await Promise.all(sides.map(async t => {
       try {
         const d = await getJSON(`${API}/hockey/nhl/teams/${t.id}/athletes/statistics?seasontype=${stype}${season ? `&season=${season}` : ''}`);
-        x.players[t.id] = Object.fromEntries((d.results || []).map(c => [c.name, playerRows(c)]));
+        x.players[t.id] = playerGroups(d);
       } catch { x.players[t.id] = {}; }
     }));
     x.playersDone = true;
@@ -3305,16 +3307,18 @@ async function loadNhlExtra(g, state){
 }
 // Keep a season log shared across games. Only the caller's game determines the cutoff.
 const seasonGameLogs = new Map(), GAME_LOG_MS = 15*60e3;
-async function playerGameLog(g, id){
-  const season = g.s.header?.season?.year;
-  const url = `${pxWeb(g)}/athletes/${encodeURIComponent(id)}/gamelog${season ? `?season=${encodeURIComponent(season)}` : ''}`;
-  const games = await cachedResponse(seasonGameLogs, url, GAME_LOG_MS, async () => {
+function seasonPlayerGameLog(league, season, id, maxAge = GAME_LOG_MS){
+  const url = `${pxWeb({ league })}/athletes/${encodeURIComponent(id)}/gamelog${season ? `?season=${encodeURIComponent(season)}` : ''}`;
+  return cachedResponse(seasonGameLogs, url, maxAge, async () => {
     const data = await getJSON(url);
     if (Array.isArray(data?.seasonTypes)) return normalizePlayerGameLog(data);
     // ESPN sends only the filters when a player has no games in the selected season.
     if (Array.isArray(data?.filters) && Object.keys(data).length === 1) return [];
     throw new Error('Player game log unavailable');
   });
+}
+async function playerGameLog(g, id){
+  const games = await seasonPlayerGameLog(g.league, g.s.header?.season?.year, id);
   const before = Date.parse(g.comp.date);
   return games.filter(e => e.date < before);
 }
@@ -3324,11 +3328,13 @@ function normalizePlayerGameLog(d){
   const types = (d.seasonTypes || []).filter(t => !/preseason|spring/i.test(t.displayName || ''));
   return (types.length ? types : (d.seasonTypes || []).slice(0, 1)).flatMap(t => t.categories || []).flatMap(c => c.events || []).map(e => {
     const m = d.events?.[e.eventId] || {};
-    return { id:e.eventId, date:new Date(m.gameDate), result:m.gameResult, opp:m.opponent?.abbreviation, at:m.atVs,
+    return { id:e.eventId, date:new Date(m.gameDate), teamId:m.team?.id, result:m.gameResult, opp:m.opponent?.abbreviation, at:m.atVs,
              st:Object.fromEntries(names.map((n, i) => [n, e.stats?.[i]])) };
   }).filter(e => !isNaN(e.date)).sort((a, b) => b.date - a.date);
 }
-const nhlSkaters = tid => [...(view.nx?.players[tid]?.team || [])].sort((a, b) => (b.vals.points?.value ?? 0) - (a.vals.points?.value ?? 0));
+const nhlScorers = players => [...(players.team || [])].sort((a, b) => (b.vals.points?.value ?? 0) - (a.vals.points?.value ?? 0));
+const nhlSkaters = tid => nhlScorers(view.nx?.players[tid] || {});
+const nhlGoaliesWithGames = players => (players.goalkeeping || []).filter(p => Number(p.vals.games?.value) > 0);
 function nhlPlayer(tid, aid){
   const P = view.nx?.players[tid] || {};
   const sk = nhlSkaters(tid), i = sk.findIndex(p => String(p.id) === String(aid));
@@ -3456,14 +3462,21 @@ function nhlLeaders(g){
   const context = g.state === 'pre' ? '' : ' <span class="sub">latest season totals</span>';
   return `<div class="box"><h3>Season leaders${context}</h3>${twoCols(g, body)}</div>`;
 }
-function nhlStreaksFor(tid, aid, goalie, teamRank){
-  const evs = view.nx?.logs[aid];
+function consecutiveGames(games, qualifies){
+  let count = 0;
+  for (const game of games) {
+    if (!qualifies(game)) break;
+    count++;
+  }
+  return count;
+}
+function nhlStreaksFor(evs, goalie, teamRank){
   if (!evs?.length) return [];
-  const run = (list, f) => { let n = 0; for (const e of list) { if (f(e)) n++; else break; } return n; };
+  const run = consecutiveGames;
   const N = (e, k) => Number(e.st[k]) || 0;
   const out = [];
   if (goalie) {
-    const starts = evs.filter(e => e.st.gameStarted === '1');
+    const starts = evs.filter(e => Number(e.st.gameStarted) === 1);
     const w = run(starts, e => e.result === 'W'), nw = run(starts, e => e.result !== 'W');
     if (w >= 3) out.push({ hot:true, kind:'win', n:w, text:`won ${w} straight starts` });
     if (nw >= 4) out.push({ hot:false, kind:'winless', n:nw, text:`winless in ${nw} straight starts` });
@@ -3498,7 +3511,7 @@ function nhlStreaksFor(tid, aid, goalie, teamRank){
 function nhlStreakGoalies(g, t){
   const key = String(g.home?.team?.id) === t.id ? 'homeTeam' : 'awayTeam';
   const pre = (g.s.goalies?.[key]?.athletes || []).map(a => ({ id:String(a.id), name:a.displayName }));
-  return pre.length ? pre : (view.nx?.players[t.id]?.goalkeeping || []).filter(p => (Number(p.vals.games?.value) || 0) > 0).map(p => ({ id:String(p.id), name:p.name }));
+  return pre.length ? pre : nhlGoaliesWithGames(view.nx?.players[t.id] || {}).map(p => ({ id:String(p.id), name:p.name }));
 }
 // What tonight's game has done to a streak so far: { cls, text } or null
 function nhlStreakTonight(g, tid, r, tn){
@@ -3525,8 +3538,8 @@ function nhlStreaks(g){
     if (!x?.done) return `<div class="empty">Checking recent games…</div>`;
     const out = nhlOutIds(t.id);
     const rows = [];
-    nhlSkaters(t.id).slice(0, 8).forEach((p, i) => { for (const s2 of nhlStreaksFor(t.id, p.id, false, i + 1)) rows.push({ name:p.name, pos:p.pos, id:String(p.id), ...s2 }); });
-    for (const a of nhlStreakGoalies(g, t)) for (const s2 of nhlStreaksFor(t.id, a.id, true)) rows.push({ name:a.name, pos:'G', id:a.id, ...s2 });
+    nhlSkaters(t.id).slice(0, 8).forEach((p, i) => { for (const s2 of nhlStreaksFor(x.logs[p.id], false, i + 1)) rows.push({ name:p.name, pos:p.pos, id:String(p.id), ...s2 }); });
+    for (const a of nhlStreakGoalies(g, t)) for (const s2 of nhlStreaksFor(x.logs[a.id], true)) rows.push({ name:a.name, pos:'G', id:a.id, ...s2 });
     // once the game is on, only players who are playing tonight
     const shown = pre ? rows : rows.filter(r => tonight[r.id]);
     if (!shown.length) return `<div class="empty">No notable streaks${pre ? '' : ' among tonight’s players'}.</div>`;
@@ -3627,7 +3640,7 @@ async function pxLoad(g){
   x.playerRequest ||= Promise.all(pxSides(g).filter(t => !Object.hasOwn(x.players, t.id)).map(async t => {
     try {
       const d = await getJSON(`${API}/${SPORT[g.league]}/${g.league}/teams/${t.id}/athletes/statistics?seasontype=${stype}${season ? `&season=${season}` : ''}`);
-      x.players[t.id] = Object.fromEntries((d.results || []).map(c => [c.name, playerRows(c)]));
+      x.players[t.id] = playerGroups(d);
       x.playerErrors.delete(t.id);
     } catch { x.playerErrors.add(t.id); }
   })).finally(() => { x.playerRequest = null; });
@@ -3673,10 +3686,12 @@ async function pxLoadDetails(game, g, x, redraw){
 }
 // Players worth checking for streaks: basketball's top 8 scorers; football's QB, top 2 rushers, top 4 receivers and top 2 pass rushers
 function pxCandidates(g, tid){
-  const P = view.px?.players[tid] || {}, out = pxOutIds(g, tid);
+  return pxStreakCandidates(g.league, view.px?.players[tid] || {}, pxOutIds(g, tid));
+}
+function pxStreakCandidates(league, P, out = new Set()){
   const top = (cat, k, n, role) => [...(P[cat] || [])].sort((a, b) => pxN(b, k) - pxN(a, k)).filter(p => pxN(p, k) > 0 && !out.has(String(p.id))).slice(0, n).map((p, i) => ({ p, role, rank:i + 1 }));
-  if (pxBall(g)) return top('game', 'avgPoints', 8, 'ball');
-  if (pxBase(g)) return [...top('batting', 'plateAppearances', 9, 'bat'), ...top('pitching', 'gamesStarted', 5, 'sp')];
+  if (fam(league) === 'nba') return top('game', 'avgPoints', 8, 'ball');
+  if (league === 'mlb') return [...top('batting', 'plateAppearances', 9, 'bat'), ...top('pitching', 'gamesStarted', 5, 'sp')];
   return [...top('passing', 'passingYards', 1, 'qb'), ...top('rushing', 'rushingYards', 2, 'rb'), ...top('receiving', 'receivingYards', 4, 'wr'), ...top('defensive', 'sacks', 2, 'def')];
 }
 function pxMilestonePlayers(g, tid){
@@ -3761,12 +3776,14 @@ function pxLeaders(g){
 // live game can say what it has done to it.
 const PX_N = (e, k) => { const v = e.st[k]; if (v == null) return 0; const n = parseFloat(String(v).split('-')[0]); return isNaN(n) ? 0 : n; };
 function pxStreaksFor(g, c){
-  let evs = view.px?.logs[String(c.p.id)] || [];
+  return pxStreakRows(view.px?.logs[String(c.p.id)] || [], c);
+}
+function pxStreakRows(evs, c){
   const N = PX_N;
-  if (pxBall(g)) evs = evs.filter(e => N(e, 'minutes') > 0); // skip games he didn't play
+  if (c.role === 'ball') evs = evs.filter(e => N(e, 'minutes') > 0); // skip games he didn't play
   if (c.role === 'bat') evs = evs.filter(e => N(e, 'atBats') + N(e, 'walks') + N(e, 'hitByPitch') > 0);
   if (!evs.length) return [];
-  const run = f => { let n = 0; for (const e of evs) { if (f(e)) n++; else break; } return n; };
+  const run = f => consecutiveGames(evs, f);
   const avg = (n, f) => evs.slice(0, n).reduce((s2, e) => s2 + f(e), 0) / Math.min(n, evs.length);
   const out = [], push = (hot, kind, n, text) => out.push({ hot, kind, n, text });
   if (c.role === 'ball') {
@@ -5060,12 +5077,154 @@ const OVERVIEW_LEADERS = {
   nfl:[['passing', 'passingYards', 'Passing yards'], ['rushing', 'rushingYards', 'Rushing yards'], ['receiving', 'receivingYards', 'Receiving yards']],
   mlb:[['batting', 'homeRuns', 'Home runs'], ['batting', 'RBIs', 'RBIs'], ['pitching', 'strikeouts', 'Strikeouts']],
 };
-function overviewLeaders(league, data){
-  const groups = Object.fromEntries((data?.results || []).map(c => [c.name, playerRows(c)]));
+const playerGroups = data => Object.fromEntries((data?.results || []).map(c => [c.name, playerRows(c)]));
+function overviewLeaders(league, groups){
   return (OVERVIEW_LEADERS[fam(league)] || []).flatMap(([group, stat, label]) => {
     const best = (groups[group] || []).reduce((a, b) => Number(b.vals[stat]?.value) > Number(a?.vals[stat]?.value ?? 0) ? b : a, null);
     return best?.name ? [{ label, detail:best.name, value:best.vals[stat].displayValue ?? best.vals[stat].value }] : [];
   });
+}
+// ESPN supplies soccer player stats in match lineups. Keep just the played rows from each final.
+const soccerStreakMatches = new Map(), SOCCER_STREAK_MATCHES = 8;
+function soccerStreakLineup(league, id, game, refresh){
+  return cachedResponse(soccerStreakMatches, `${league}:${id}:${game.id}`, refresh ? 0 : 24*H, async () => {
+    const summary = await gameSummary(league, game.id);
+    const roster = summary.rosters?.find(r => String(r.team?.id) === id)?.roster;
+    const players = (roster || []).filter(p => p.athlete?.id && (p.starter || p.subbedIn)).map(p => {
+      const stat = name => num(p.stats?.find(s => s.name === name)?.value);
+      return { id:String(p.athlete.id), name:p.athlete.displayName, pos:p.position?.abbreviation,
+        goals:stat('totalGoals'), assists:stat('goalAssists') };
+    });
+    if (!players.length || !players.some(p => p.goals != null && p.assists != null)) throw new Error('Match lineup unavailable');
+    return players;
+  });
+}
+async function soccerOverviewStreaks(league, id, finals, refresh, active){
+  const recent = finals.slice(-SOCCER_STREAK_MATCHES).reverse();
+  const lineups = new Map();
+  await runPool(recent, 4, async game => {
+    if (active()) lineups.set(game.id, await soccerStreakLineup(league, id, game, refresh));
+  });
+  // A missing match could have broken a streak. Use only the newest uninterrupted stretch.
+  const checked = recent.slice(0, consecutiveGames(recent, game => lineups.has(game.id)));
+  if (!checked.length) throw new Error('Recent match lineups unavailable');
+  const appearances = new Map();
+  for (const game of checked) for (const player of lineups.get(game.id)) {
+    if (!appearances.has(player.id)) appearances.set(player.id, []);
+    appearances.get(player.id).push(player);
+  }
+  const rows = [...appearances.values()].flatMap(matches => {
+    const streaks = [['goals', 'goals'], ['assists', 'assists']].flatMap(([key, label]) => {
+      const n = consecutiveGames(matches, p => p[key] > 0);
+      if (n < 3) return [];
+      const atLeast = n === matches.length && checked.length < finals.length;
+      return [{ hot:true, n, text:`${label} in ${atLeast ? 'at least ' : ''}${n} straight appearances` }];
+    });
+    const [{ id, name, pos }] = matches;
+    return streaks.length ? [{ id, name, pos, streaks }] : [];
+  });
+  return { rows, through:recent[0].date, incomplete:checked.length < recent.length };
+}
+const overviewStreakFinals = (games, league, id, season) => games.filter(g =>
+  (!season || !g.season || Number(g.season) === season)
+  && (isSoccer(league) || !g.seasonType || [2, 3].includes(Number(g.seasonType)))
+  && (String(g.home?.id) === id || String(g.away?.id) === id) && g.date <= Date.now() && confirmedFinals.has(gameKey(league, g.id)));
+function pitchingStreaks(log){
+  const scoreless = consecutiveGames(log, e => PX_N(e, 'innings') > 0 && (e.st.runs === '0' || e.st.runs === 0));
+  const strikeouts = consecutiveGames(log, e => PX_N(e, 'strikeouts') >= 6);
+  return [
+    ...(scoreless >= 3 ? [{ hot:true, n:scoreless, text:`${scoreless} straight scoreless outings` }] : []),
+    ...(strikeouts >= 3 ? [{ hot:true, n:strikeouts, text:`6+ strikeouts in ${strikeouts} straight outings` }] : []),
+  ];
+}
+async function overviewPlayerStreaks(overview, base, playersData, refresh, active){
+  const { id, league } = overview;
+  const statsYear = Number(playersData?.requestedSeason?.year);
+  let season = Number(overview.schedCurrent) || statsYear;
+  if (!season && !isSoccer(league)) throw new Error('Season unavailable');
+  let finals = overviewStreakFinals(overview.sched || [], league, id, season);
+  let scheduleDelayed = overview.schedDelayed;
+  // In the offseason the default schedule can already show next year, while the stats cover the last season played.
+  if (!finals.length && statsYear && statsYear < season) {
+    season = statsYear;
+    finals = overviewStreakFinals(overview.sched || [], league, id, season);
+    if (!finals.length) {
+      const results = await Promise.allSettled(scheduleUrls(league, base, `season=${season}`).map(url =>
+        teamSchedule(url, id, refresh ? 0 : SCHEDULE_MS)));
+      if (!active()) return;
+      const snapshots = results.map(r => r.value);
+      const preceding = { ...overview, season };
+      applyTeamSchedule(preceding, snapshots, null, false);
+      finals = overviewStreakFinals(preceding.sched, league, id, season);
+      scheduleDelayed = results.some(r => r.status === 'rejected' || r.value.stale);
+    }
+  }
+  const latest = finals.at(-1);
+  if (!latest) {
+    if (scheduleDelayed) throw new Error('Recent games unavailable');
+    return { rows:[] };
+  }
+  if (isSoccer(league)) return soccerOverviewStreaks(league, id, finals, refresh, active);
+  const data = statsYear && statsYear !== season
+    ? await getTeamPlayers(base, `?seasontype=2&season=${season}`, refresh ? 0 : STANDINGS_MS) : playersData;
+  if (!Array.isArray(data?.results)) throw new Error('Player stats unavailable');
+  const players = playerGroups(data);
+  const candidates = league === 'nhl' ? [
+    ...nhlScorers(players).slice(0, 8).map((p, i) => ({ p, rank:i + 1 })),
+    ...nhlGoaliesWithGames(players).map(p => ({ p, goalie:true })),
+  ] : pxStreakCandidates(league, players);
+  const selected = candidates.filter(({ p }) => p.id && p.name);
+  const ids = [...new Set(selected.map(({ p }) => String(p.id)))];
+  const finalIds = new Set(finals.map(g => String(g.id)));
+  const previous = overview.playerStreaks?.finalId;
+  const maxAge = refresh || previous && previous !== latest.id ? 0 : GAME_LOG_MS;
+  const logs = new Map();
+  await runPool(ids, 4, async aid => {
+    if (!active()) return;
+    const log = await seasonPlayerGameLog(league, season, aid, maxAge);
+    const seen = new Set();
+    logs.set(aid, log.filter(g => {
+      const eventId = String(g.id);
+      if (!finalIds.has(eventId) || seen.has(eventId) || g.teamId != null && String(g.teamId) !== id) return false;
+      seen.add(eventId);
+      return true;
+    }));
+  });
+  if (ids.length && !logs.size) throw new Error('Player game logs unavailable');
+  const matched = new Set([...logs.values()].flatMap(log => log.map(g => String(g.id))));
+  const rows = new Map();
+  for (const candidate of selected) {
+    const { p, goalie, rank } = candidate;
+    const aid = String(p.id), log = logs.get(aid);
+    if (!log) continue;
+    const stats = league === 'nhl' ? nhlStreaksFor(log, goalie, rank)
+      : candidate.role === 'sp' ? pitchingStreaks(log) : pxStreakRows(log, candidate);
+    const streaks = stats.filter(s => s.n > 0);
+    if (!streaks.length) continue;
+    const row = rows.get(aid) || { id:aid, name:p.name, pos:p.pos, streaks:[] };
+    row.streaks.push(...streaks.filter(s => !row.streaks.some(x => x.text === s.text)));
+    rows.set(aid, row);
+  }
+  return { rows:[...rows.values()], through:finals.findLast(g => matched.has(String(g.id)))?.date, finalId:latest.id,
+    season, incomplete:logs.size < ids.length || !!ids.length && !matched.has(String(latest.id)) || scheduleDelayed };
+}
+function renderOverviewStreaks(overview){
+  const data = overview.playerStreaks, error = overview.playerStreaksError;
+  const older = data?.season && data.season < Number(overview.schedCurrent) ? seasonLabel(overview.league, data.season) + ' season · ' : '';
+  const context = data?.through ? `${error ? 'Last available · ' : ''}${older}Through ${shortDate(data.through)}` : '';
+  const list = (data?.rows || []).map(row => {
+    const streaks = [...row.streaks].sort((a, b) => b.hot - a.hot || b.n - a.n);
+    return { ...row, streaks };
+  }).sort((a, b) => b.streaks[0].hot - a.streaks[0].hot || b.streaks[0].n - a.streaks[0].n || a.name.localeCompare(b.name));
+  const empty = error && !data ? 'Player streaks are temporarily unavailable.'
+    : data ? (data.incomplete ? 'No streaks found in the available game logs.' : 'No notable active streaks.')
+      : 'Checking recent games…';
+  return `<section class="box team-streaks" aria-labelledby="team-streaks-heading"><h2 id="team-streaks-heading">Player streaks</h2>
+    ${context ? `<div class="small">${esc(context)}</div>` : ''}
+    ${list.length ? `<ul class="pvl">${list.map(p => `<li><div class="top"><span class="nm">${esc(p.name)}</span>
+      <span class="small">${esc(p.pos || '')}</span></div>${p.streaks.map(s => `<div class="meta">${esc(s.text)}</div>`).join('')}</li>`).join('')}</ul>`
+      : `<div class="small">${esc(empty)}</div>`}
+    ${data?.incomplete ? '<div class="note">Some recent game data is unavailable.</div>' : ''}</section>`;
 }
 const STENBERG_ID = 8486103;
 const ROOKIE_METRICS = [['goals', 'Goals'], ['assists', 'Assists'], ['points', 'Points']];
@@ -5185,12 +5344,18 @@ async function loadTeamOverview(team, base, maxAge, active){
     if (active()) team.info = o.info;
     redraw();
   });
-  const leadersJob = isSoccer(league) ? null : getTeamPlayers(base, '?seasontype=2', maxAge).then(data => {
+  const playersJob = isSoccer(league) ? null : getTeamPlayers(base, '?seasontype=2', maxAge);
+  const leadersJob = playersJob?.then(data => {
     if (!active()) return;
     o.leaderYear = data?.requestedSeason?.year;
-    o.leaders = overviewLeaders(league, data);
+    o.leaders = overviewLeaders(league, playerGroups(data));
     redraw();
   });
+  Promise.all([scheduleJob, playersJob]).then(async ([, data]) => {
+    if (!active()) return;
+    o.playerStreaks = await overviewPlayerStreaks(o, base, data, maxAge === 0, active);
+    o.playerStreaksError = false;
+  }).catch(() => { o.playerStreaksError = true; }).finally(redraw);
   const newsJob = myTeamKey() ? loadNews().then(redraw) : null;
   const results = await Promise.allSettled([scheduleJob, standingsJob, leadersJob, newsJob]);
   if (!active()) return;
@@ -5277,6 +5442,7 @@ function renderTeamOverview(){
     <section class="box"><h2>Recent results</h2>${scheduleList(finals, 'No recent results this season.')}</section>
     <section class="box"><h2>${isSoccer(league) ? 'Season stats' : 'Season leaders'}${statYear ? ` <span class="small">${esc(seasonLabel(league, statYear))}</span>` : ''}</h2>
       ${statRows || `<div class="small">${esc(awaiting)}</div>`}</section></div>
+    ${renderOverviewStreaks(o)}
     ${renderRookieWatch(o)}
     ${key ? newsBlock({ team:key, limit:3 }) : ''}`;
 }
