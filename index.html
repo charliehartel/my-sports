@@ -862,17 +862,17 @@ function showHome(force = false){
   }
   pollHome(force, true);
 }
-const homeFast = result => !!result && homePollAt(result) - result.at <= HOME_LIVE_MS;
+function homeGameBusy(g, now){
+  const until = g.date - now;
+  return g.state === 'in' || (g.state === 'pre' && until <= HOME_NEAR_MS && until > -3*H);
+}
 function homePollAt(result){
   if (!result) return 0;
   const { at, games } = result;
   let next = at + HOME_IDLE_MS;
   for (const g of games) {
-    if (g.state === 'in') return at + HOME_LIVE_MS;
-    if (g.state !== 'pre') continue;
-    const until = g.date - at;
-    if (until <= HOME_NEAR_MS && until > -3*H) return at + HOME_LIVE_MS;
-    if (until > HOME_NEAR_MS) next = Math.min(next, +g.date - HOME_NEAR_MS);
+    if (homeGameBusy(g, at)) return at + HOME_LIVE_MS;
+    if (g.state === 'pre' && g.date - at > HOME_NEAR_MS) next = Math.min(next, +g.date - HOME_NEAR_MS);
   }
   return next;
 }
@@ -886,8 +886,11 @@ function pollHome(force = false, returning = false){
   if (!homeActive?.() || document.hidden) return;
   const now = Date.now();
   for (const [league, entry] of homeLeagues) {
-    const due = force || homePollAt(entry.result) <= now || (returning && homeFast(entry.result) && now - entry.result.at >= HOME_RETURN_MS);
-    if (!entry.pending && due) refreshHomeLeague(league, entry, force);
+    if (entry.pending) continue;
+    const { result } = entry;
+    const due = force || homePollAt(result) <= now ||
+      (returning && result && now - result.at >= HOME_RETURN_MS && result.games.some(g => homeGameBusy(g, now)));
+    if (due) refreshHomeLeague(league, entry, force);
   }
   scheduleHomePoll();
 }
@@ -911,8 +914,10 @@ async function refreshHomeLeague(league, entry, force){
   } catch (e) {
     // Anything unexpected still settles the league, so it keeps polling instead of staying pending for good
     console.warn(`Home ${league} refresh failed: ${e.message}`);
-    entry.result = { games:entry.result?.games || [], errors:entry.result?.errors || [], at:Date.now(), stale:entry.result?.stale || [], partial:true };
-    games = entry.result.games;
+    const previous = entry.result;
+    games = (previous?.games || []).map(g => ({ ...g, staleAt:g.staleAt ?? g.fetchedAt }));
+    const lastGoodAt = Math.min(...(previous?.stale || []), ...games.map(g => g.staleAt));
+    entry.result = { games, errors:previous?.errors || [], at:Date.now(), stale:Number.isFinite(lastGoodAt) ? [lastGoodAt] : [], partial:true };
   } finally {
     entry.pending = false;
   }
@@ -1062,7 +1067,7 @@ function teamRow(s, g){
 const localWin = g => g.state === 'post' && [g.home, g.away].some(s => s?.winner && isMine(g.league, s.id));
 function card(g){
   let status;
-  if (g.state === 'in' && g.staleAt != null) status = `<span class="status-stale" title="ESPN hasn't answered since then">${esc(g.detail || 'Live')} · score as of ${esc(fmtTime(new Date(g.staleAt)))}</span>`;
+  if (g.state === 'in' && g.staleAt != null) status = `<span class="status-stale" title="Last usable score from ESPN">${esc(g.detail || 'Live')} · score as of ${esc(fmtTime(new Date(g.staleAt)))}</span>`;
   else if (g.state === 'in') status = `<span class="status-live">${esc(g.detail || 'Live')}</span>`;
   else if (g.state === 'post') status = `<span>${esc(g.detail || 'Final')} · ${esc(fmtDay(g.date))}</span>`;
   else status = `<span>${esc(sameDay(g.date, new Date()) ? 'Today' : fmtDay(g.date))} · ${esc(fmtTime(g.date))}</span>`;

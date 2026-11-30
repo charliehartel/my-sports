@@ -636,9 +636,12 @@ test('Home polls a league as its game nears the start, then slows down after the
   const card = page.locator('.card[href="#/g/nba/401000001"]');
   await expect(card).toBeVisible();
   await expect.poll(() => requests.length).toBe(3);
-  await page.clock.runFor(10_000);
+  // Returning just before the fast window should leave the idle league alone.
+  await page.clock.runFor(12_000);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.clock.runFor(1_000);
   expect(requests).toHaveLength(3);
-  await page.clock.runFor(10_500);
+  await page.clock.runFor(7_500);
   await expect.poll(() => requests.slice(3)).toEqual(['nba']);
 
   state = 'in';
@@ -730,9 +733,12 @@ test('an unexpected error refreshing a Home league does not stop it polling', as
   await page.clock.runFor(30_500);
   await expect.poll(() => calls.slice(3)).toEqual(['nba']);
   await expect.poll(() => page.evaluate(() => homeLeagues.get('nba').pending)).toBe(false);
-  await expect(page.locator('.card')).toBeVisible(); // the last scores stay
+  const card = page.locator('.card');
+  await expect(card.locator('.status-stale')).toContainText('score as of', { timeout:2000 });
+  await expect(card.locator('.sc')).toHaveText(['40', '44']);
   await page.clock.runFor(30_500);
   await expect.poll(() => calls.slice(3)).toEqual(['nba', 'nba']);
+  await expect(card.locator('.status-live')).toBeVisible();
 });
 
 test('NHL samples retry failed faceoffs and stop upstream calls at the cap', async ({ page }) => {
