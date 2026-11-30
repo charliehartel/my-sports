@@ -72,8 +72,8 @@ test('local overview shows the schedule, standings, leaders, news, and games tha
   await expect(page.getByText('Macklin Celebrini · 34')).toBeVisible();
   await expect(page.getByText('Sharks practice report')).toBeVisible();
   await expect(page.getByText('Bulls practice report')).toHaveCount(0);
-  await expect(page.getByText('Cheer for Bruins · root against Stars')).toBeVisible();
-  await expect(page.getByText('Both teams are in the race')).toBeVisible();
+  await expect(page.getByRole('heading', { name:'Root for the Bruins' })).toBeVisible();
+  await expect(page.getByRole('heading', { name:'No clear rooting pick' })).toBeVisible();
   await expect(page.locator('.race-card')).toHaveCount(2);
   expect(boardRequests).toBe(1);
   await page.setViewportSize({ width:390, height:844 });
@@ -83,13 +83,13 @@ test('local overview shows the schedule, standings, leaders, news, and games tha
   await expect(page.getByRole('heading', { name:'Games to watch' })).toHaveCount(0);
   await expect(page.getByText('Chicago vs Bay Area')).toBeVisible();
   await page.locator('#bias').click();
-  await expect(page.getByText('Cheer for Bruins · root against Stars')).toBeVisible();
+  await expect(page.getByRole('heading', { name:'Root for the Bruins' })).toBeVisible();
   expect(boardRequests).toBe(1);
 
   gameState = 'in';
   await page.getByRole('button', { name:'Refresh now' }).click();
   await expect(page.locator('.race-card').filter({ hasText:'Bruins at Stars' })).toContainText('3rd');
-  await expect(page.getByText('Cheer for Bruins · root against Stars')).toBeVisible();
+  await expect(page.getByRole('heading', { name:'Root for the Bruins' })).toBeVisible();
   sharksPoints = 39;
   gameState = 'post';
   await page.clock.runFor(1000);
@@ -107,6 +107,23 @@ test('local overview shows the schedule, standings, leaders, news, and games tha
   await expect(page).toHaveURL(/\/t\/nhl\/18\/schedule$/);
   await expect(page.getByRole('tab', { name:'Schedule' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.srow[href="#/g/nhl/502"] .region-matchup')).toHaveText('Chicago vs Bay Area');
+});
+
+test('a watch card leads with the rooting pick and explains who is chasing the local team', async ({ page }) => {
+  const matchup = game('515', '4', '28', 'pre', 180);
+  const data = standings(37);
+  const chicago = data.children[0].children[1].standings.entries.find(e => e.team.id === '4');
+  chicago.stats.find(s => s.name === 'points').value = 35;
+  await page.route(/\/nhl\/scoreboard$/, route => route.fulfill({ json:{ events:[matchup] } }));
+  await page.route(/\/nhl\/standings\?/, route => route.fulfill({ json:data }));
+  await page.route(/\/nhl\/teams\/18\/schedule\?/, route => route.fulfill({ json:{ team:clubs['18'], season:{ year:2027 }, events:[] } }));
+  await page.goto('/?view=bayarea#/t/nhl/18');
+  const card = page.locator('.race-card');
+  await expect(card.locator(':scope > h3:first-child')).toHaveText('Root for the Jets');
+  await expect(card.locator('.race-why')).toHaveText(
+    'The Blackhawks are 2 points behind the Sharks in the Western wild-card race. A regulation win keeps the Blackhawks from earning a point.',
+  );
+  await expect(card.getByRole('link', { name:'Blackhawks at Jets' })).toHaveAttribute('href', '#/g/nhl/515');
 });
 
 test('cross-region matchups are labeled on Home and the game page', async ({ page }) => {
@@ -146,7 +163,7 @@ test('a non-odds upset keeps its pregame evidence without using postgame standin
   });
   await page.route(/\/nhl\/teams\/18\/schedule\?/, route => route.fulfill({ json:{ team:clubs['18'], season:{ year:2027 }, events:[] } }));
   await page.goto('/?view=bayarea#/t/nhl/18');
-  await expect(page.getByText('Cheer for Bruins · root against Stars')).toBeVisible();
+  await expect(page.getByRole('heading', { name:'Root for the Bruins' })).toBeVisible();
   expect(calls).toBe(1);
   const standingsBasis = 'Pregame points per game · Stars 1.33, Bruins 0.53.';
   final = true;

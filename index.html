@@ -284,7 +284,7 @@ svg text{font-family:inherit}
 .team-hero .tname{font-size:20px;font-weight:800;letter-spacing:-.01em}
 .overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
 .overview-grid .box{margin:0}
-.overview-grid h2,.race-card h3{margin:0 0 9px;font-size:15px}
+.overview-grid h2{margin:0 0 9px;font-size:15px}
 .overview-grid .slist{border:0}
 .overview-grid .srow{padding:9px 0}
 .overview-grid .sres{white-space:normal}
@@ -296,9 +296,12 @@ svg text{font-family:inherit}
 .overview-leader+.overview-leader{border-top:1px solid var(--border);margin-top:7px;padding-top:7px}
 .overview-leader span:last-child{text-align:right}
 .race-card{display:grid;gap:7px;align-content:start}
+.race-card h3{margin:0;font-size:17px}
+.race-why{margin:0;font-size:14px;line-height:1.45}
+.race-details{display:grid;gap:4px;border-top:1px solid var(--border);margin-top:3px;padding-top:9px}
 .race-card a{font-weight:700;text-decoration:none}
 .race-card a:hover{text-decoration:underline}
-.race-matchup{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.race-matchup{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:13px}
 .race-matchup .logo{width:22px;height:22px;object-fit:contain}
 .race-good{color:var(--good);font-weight:700}
 .region-matchup{font-size:12px;color:var(--muted);line-height:1.3}
@@ -4791,6 +4794,18 @@ function raceGap(league, mine, rival){
   }
   return Math.abs((rival.w - mine.w + mine.l - rival.l) / 2);
 }
+function raceRivalReason(league, key, name, mine, rival, gap, rankDifference){
+  const local = watchTeamPhrase(league, mine), other = watchTeamPhrase(league, rival);
+  const subject = other[0]?.toUpperCase() + other.slice(1);
+  const where = key === 'wild-card' ? name.replace(/ Wild Card$/, ' wild-card race') : key === 'playoffs' ? name
+    : isSoccer(league) || league === 'college-football' ? `${name} standings` : `${name} Division`;
+  const scope = name === 'Standings' ? 'the standings' : where.startsWith('the ') ? where : 'the ' + where;
+  const count = pointsLeague(league) ? gap : Math.abs(rankDifference);
+  const unit = pointsLeague(league) ? 'point' : 'spot';
+  const relation = count ? `${count} ${unit}${count === 1 ? '' : 's'} ${rankDifference > 0 ? 'behind' : 'ahead of'} ${local}`
+    : `level on points with ${local}`;
+  return `${subject} ${isSoccer(league) || league === 'college-football' ? 'is' : 'are'} ${relation} in ${scope}.`;
+}
 function teamRace(league, data, teamId){
   const tables = raceTables(league, data, teamId);
   const positions = [], rivals = new Map();
@@ -4811,9 +4826,7 @@ function teamRace(league, data, teamId){
       const gap = raceGap(league, mine, r);
       const limit = league === 'nhl' ? 4 : isSoccer(league) ? 6 : fam(league) === 'nfl' ? 1.5 : 3;
       if (gap == null || gap > limit || Math.abs(i - j) > (cut ? 3 : 2)) return;
-      const distance = gap === 0 ? (pointsLeague(league) ? 'level on points' : '0 games apart')
-        : pointsLeague(league) ? fmtGap(gap) + (j < i ? ' ahead' : ' behind') : fmtGap(gap) + ' apart';
-      const reason = `${name} · ${ordinal(j + 1)} · ${distance}`;
+      const reason = raceRivalReason(league, key, name, mine, r, gap, j - i);
       const priority = (cut ? 10 : 0) + (key === 'division' ? 0 : 2) + (3 - Math.abs(i - j)) / 2 - gap / limit;
       if (!rivals.has(r.id) || rivals.get(r.id).priority < priority) rivals.set(r.id, { reason, priority });
     });
@@ -4855,6 +4868,10 @@ function rememberMatchupSeries(league, id, series){
 }
 
 const watchTeamName = s => s.short || s.name || s.abbr || 'The opponent';
+function watchTeamPhrase(league, side){
+  const name = watchTeamName(side);
+  return isSoccer(league) || league === 'college-football' || name === side.abbr || /^the\b/i.test(name) ? name : 'the ' + name;
+}
 function matchupUpsetReason(g, cheerId, rivalId, rivalName){
   const since = +g.date - 730*24*H, before = Math.min(+g.date, Date.now()), winners = new Map();
   const add = (e, c, status) => {
@@ -4960,7 +4977,7 @@ function raceWatchGames(team, board, season, race, memory, standings){
     const picked = g.state === 'post' && old && (old.both || old.target === h || old.target === a) ? old : null;
     if (!home && !away && !picked) continue;
     if (picked?.both || home && away && !picked) {
-      const reason = picked?.reason || `${home.reason}; ${away.reason}`;
+      const reason = picked?.reason || `${home.reason} ${away.reason}`;
       const priority = picked?.priority ?? Math.max(home.priority, away.priority);
       if (!picked && standingsFresh && snapshot && !snapshot.stale) memory.picks[g.id] = { both:true, reason, priority, date:+g.date };
       games.push({ g, reason, priority, both:true });
@@ -5087,15 +5104,18 @@ function raceGameCard(item){
   const status = g.state === 'pre' ? fmtTime(g.date) : g.detail || (g.state === 'in' ? 'Live' : 'Final');
   const score = g.state !== 'pre' && g.away.score != null && g.home.score != null ? ` · ${g.away.score}–${g.home.score}` : '';
   const stale = g.state === 'in' && g.staleAt != null ? ` · as of ${fmtTime(new Date(g.staleAt))}` : '';
-  const advice = both ? 'Both teams are in the race' : outcome || (g.state === 'post' ? 'Result pending confirmation'
-    : `Cheer for ${watchTeamName(cheer)} · root against ${watchTeamName(rival)}`);
+  const hasPick = !both && g.state !== 'post';
+  const advice = both ? 'No clear rooting pick' : outcome || (hasPick ? `Root for ${watchTeamPhrase(g.league, cheer)}` : 'Result pending confirmation');
+  const regulation = hasPick && g.league === 'nhl' ? ` A regulation win keeps ${watchTeamPhrase(g.league, rival)} from earning a point.` : '';
   return `<article class="box race-card">
-    <div class="small">${esc(fmtDay(g.date) + ' · ' + status + score + stale)}</div>
-    <a class="race-matchup" href="#/g/${g.league}/${esc(g.id)}">${img(g.away.logo, 'logo')}${esc(watchTeamName(g.away))} at ${img(g.home.logo, 'logo')}${esc(watchTeamName(g.home))}</a>
-    ${regionMatchup(g.league, g.away.id, g.home.id)}
-    <div class="${helpful ? 'race-good' : ''}">${esc(advice)}</div>
+    <h3 class="${hasPick || helpful ? 'race-good' : ''}">${esc(advice)}</h3>
+    <p class="race-why">${esc(reason + regulation)}</p>
     ${upsetReason ? `<div class="small">${esc(upsetReason)}</div>` : ''}
-    <div class="small">${esc(reason)}${!both && !outcome && g.state !== 'post' && g.league === 'nhl' ? ' · A regulation loss helps most.' : ''}</div>
+    <div class="race-details">
+      <a class="race-matchup" href="#/g/${g.league}/${esc(g.id)}">${img(g.away.logo, 'logo')}${esc(watchTeamName(g.away))} at ${img(g.home.logo, 'logo')}${esc(watchTeamName(g.home))}</a>
+      <div class="small">${esc(fmtDay(g.date) + ' · ' + status + score + stale)}</div>
+      ${regionMatchup(g.league, g.away.id, g.home.id)}
+    </div>
   </article>`;
 }
 function renderTeamOverview(){
