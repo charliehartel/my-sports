@@ -4870,7 +4870,7 @@ function raceWatchGames(team, board, season, race, memory, standingsFresh){
     const rival = target === h ? g.home : g.away, cheer = target === h ? g.away : g.home;
     const odds = comp?.odds?.[0];
     const [againstOdds, forOdds] = target === h ? [odds?.homeTeamOdds, odds?.awayTeamOdds] : [odds?.awayTeamOdds, odds?.homeTeamOdds];
-    const underdog = picked?.underdog || forOdds?.favoriteAtOpen === false && againstOdds?.favoriteAtOpen === true
+    const underdog = (old?.target === target && old.underdog) || forOdds?.favoriteAtOpen === false && againstOdds?.favoriteAtOpen === true
       || g.state === 'pre' && forOdds?.underdog === true;
     const { reason, priority } = picked || (target === h ? home : away);
     if (g.state !== 'post' && standingsFresh && snapshot && !snapshot.stale) memory.picks[g.id] = { target, reason, priority, underdog, date:+g.date };

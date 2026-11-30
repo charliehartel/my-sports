@@ -40,11 +40,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('local overview shows the schedule, standings, leaders, news, and games that affect the Sharks', async ({ page }) => {
-  let boardRequests = 0, sharksPoints = 37, final = false, nextDayBoard = false;
+  let boardRequests = 0, sharksPoints = 37, gameState = 'pre', nextDayBoard = false;
   const last = game('501', '18', '6', 'post', -240, [4, 2], 'Final');
   const next = game('502', '4', '18', 'pre', 180);
   const fav = [{ awayTeamOdds:{ favoriteAtOpen:false, underdog:true }, homeTeamOdds:{ favoriteAtOpen:true } }];
-  const watch = () => [game('503', '1', '25', final ? 'post' : 'pre', final ? -30 : 120, [3, 2], final ? 'Final/OT' : '', fav),
+  const watch = () => [game('503', '1', '25', gameState, gameState === 'pre' ? 120 : -30, [3, 2],
+    gameState === 'post' ? 'Final/OT' : gameState === 'in' ? '3rd' : '', gameState === 'pre' ? fav : undefined),
     game('504', '22', '129764', 'pre', 180), game('505', '7', '10', 'pre', 180)];
   await page.route(/\/nhl\/scoreboard(?:\?|$)/, route => {
     boardRequests++;
@@ -84,8 +85,12 @@ test('local overview shows the schedule, standings, leaders, news, and games tha
   await expect(page.getByText('Cheer for Bruins · root against Stars')).toBeVisible();
   expect(boardRequests).toBe(1);
 
+  gameState = 'in';
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await expect(page.locator('.race-card').filter({ hasText:'Bruins at Stars' })).toContainText('3rd');
+  await expect(page.getByText('Cheer for Bruins · root against Stars')).toBeVisible();
   sharksPoints = 39;
-  final = true;
+  gameState = 'post';
   await page.getByRole('button', { name:'Refresh now' }).click();
   await expect(page.getByText('Helpful upset · rival still earns an overtime point')).toBeVisible();
   await expect(page.getByText('Up from 3rd to 2nd · Wild-card spot')).toBeVisible();
