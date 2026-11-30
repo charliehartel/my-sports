@@ -1401,6 +1401,39 @@ test('local bias toggle redraws at once, without waiting on ESPN', async ({ page
   expect(r).toEqual({ flipped: true, drawn: 1, fetched: 0 });
 });
 
+test('local bias: my defense\'s takeaways (interceptions, fumble recoveries) get their own flair', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];
+    const me = { team: { id: mine.id, abbreviation: 'ME', shortDisplayName: 'Locals', color: 'aa0000' } };
+    const them = { team: { id: '9991', abbreviation: 'OPP', shortDisplayName: 'Others', color: '0000aa' } };
+    const g = { league: mine.league, away: them, home: me, byId: id => [me, them].find(c => String(c.team.id) === String(id)) };
+    const pick = (offense, extra = {}) => ({ id: '1', type: { text: 'Pass Interception Return' }, start: { team: { id: offense } }, team: { id: offense }, possTeam: offense,
+      text: 'S.Darnold pass short left INTERCEPTED by U.Stout at ME 47. U.Stout pushed ob at OPP 23 for 30 yards.', ...extra });
+    const row = p => { const el = document.createElement('ul'); el.innerHTML = playRow(g, p, 'Q4 14:35'); return el.firstElementChild; };
+    const mineRow = row(pick('9991'));
+    const out = {
+      mine: { cls: mineRow.classList.contains('pick-mine'), banner: mineRow.querySelector('.pick-banner')?.textContent, tag: mineRow.querySelector('.fbtag')?.textContent, color: mineRow.style.getPropertyValue('--pc') },
+      theirs: row(pick(mine.id)).classList.contains('pick-mine'),
+      pickSix: localTakeaway(g, pick('9991', { type: { text: 'Interception Return Touchdown' }, scoringPlay: true, scoringType: { name: 'touchdown' }, team: { id: mine.id } })),
+      run: localTakeaway(g, { type: { text: 'Rush' }, start: { team: { id: '9991' } }, text: 'J.Doe left tackle for 5 yards.' }),
+    };
+    // fumbles: who recovered it is end.team; "(Own)" means the offense kept it
+    const fum = (offense, recover, extra = {}) => ({ id: '2', type: { text: 'Fumble Recovery (Opponent)' }, start: { team: { id: offense } }, end: { team: { id: recover } }, possTeam: offense,
+      text: 'J.Doe left end to ME 30 for 3 yards. FUMBLES, RECOVERED by ME-F.Warner at ME 30. F.Warner to ME 42 for 12 yards.', ...extra });
+    const fumRow = row(fum('9991', mine.id));
+    out.fumble = { cls: fumRow.classList.contains('pick-mine'), banner: fumRow.querySelector('.pick-banner')?.textContent };
+    out.theirFumble = localTakeaway(g, fum(mine.id, '9991'));
+    out.ownFumble = localTakeaway(g, fum('9991', '9991', { type: { text: 'Fumble Recovery (Own)' } }));
+    out.fumbleSix = localTakeaway(g, fum('9991', mine.id, { type: { text: 'Fumble Return Touchdown' }, scoringPlay: true, scoringType: { name: 'touchdown' }, team: { id: mine.id } }));
+    setLocalBias(false); out.off = row(pick('9991')).classList.contains('pick-mine'); out.fumbleOff = localTakeaway(g, fum('9991', mine.id)); setLocalBias(true);
+    return out;
+  });
+  expect(r.mine).toEqual({ cls: true, banner: 'Locals interception!', tag: 'Interception at ME 47 · 30-yd return', color: '#aa0000' });
+  expect([r.theirs, r.pickSix, r.run, r.off]).toEqual([false, null, null, false]);
+  expect(r.fumble).toEqual({ cls: true, banner: 'Locals fumble recovery!' });
+  expect([r.theirFumble, r.ownFumble, r.fumbleSix, r.fumbleOff]).toEqual([null, null, null, null]);
+});
+
 test('local bias celebrates wins: game banner, home-card badge, hot streak', async ({ page }) => {
   const r = await page.evaluate(() => {
     const mine = TEAMS.find(t => t.league === 'nhl') || TEAMS[0];

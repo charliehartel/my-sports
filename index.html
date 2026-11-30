@@ -187,6 +187,12 @@ td.pl{max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .plays li.goal-mine{background:color-mix(in srgb,#e00000 9%,transparent);box-shadow:inset 4px 0 0 #e00000;margin-left:-10px;padding-left:10px}
 .plays li.goal-mine .txt,.plays li.goal-mine .scr{font-weight:800}
 .plays li.goal-opp{opacity:.55}
+/* Football: my defense takes the ball away (interception or fumble recovery) */
+.plays li.pick-mine{background:color-mix(in srgb,var(--pc) 12%,transparent);box-shadow:inset 4px 0 0 var(--pc);margin-left:-10px;padding-left:10px}
+.plays li.pick-mine .fbtag{background:var(--pc);color:#fff}
+.plays li.pick-mine .txt{font-weight:700}
+.pick-banner{display:block;margin-bottom:4px;color:var(--pc);font-weight:900;text-transform:uppercase;letter-spacing:.04em;font-size:13px}
+@media (prefers-color-scheme:dark){.pick-banner{color:color-mix(in srgb,var(--pc) 55%,#fff)}}
 .plays li.goal-opp .txt,.plays li.goal-opp .scr{font-weight:400}
 .fbposs,.fbscore{display:flex;align-items:center;gap:12px}
 .fbposs .logo,.fbscore .logo{width:40px;height:40px}
@@ -211,6 +217,8 @@ details.drive>summary .res{font-weight:700}
 details.drive>summary .ds{font-size:12px;color:var(--faint)}
 details.drive .plays{padding:0 12px 6px}
 details.drive.score>summary .res{color:var(--good)}
+details.drive.pick-mine>summary .res{color:var(--pc);font-weight:800}
+@media (prefers-color-scheme:dark){details.drive.pick-mine>summary .res{color:color-mix(in srgb,var(--pc) 55%,#fff)}}
 .pchips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .pchips .chip{padding:3px 10px;font-size:12px}
 .half{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 0 4px;font-weight:700}
@@ -1863,6 +1871,20 @@ function goalKind(g, p){
   if (isMine(g.league, p.team?.id)) return 'mine';
   return [g.away, g.home].some(c => isMine(g.league, c?.team?.id)) ? 'opp' : null;
 }
+// Football: my defense takes the ball away (Local bias on): { team, what } for an interception or a fumble it recovers.
+// Returns for a touchdown already celebrate as touchdowns; the offense recovering its own fumble isn't a takeaway.
+function localTakeaway(g, p){
+  if (fam(g.league) !== 'nfl' || goalKind(g, p)) return null;
+  const label = fbPlayLabel(g, p);
+  const what = /^Interception\b/.test(label) ? 'interception' : /^Fumble\b/.test(label) && !/\(own\)/i.test(p.type?.text || '') ? 'fumble recovery' : '';
+  if (!what) return null;
+  const offense = String(p.start?.team?.id || p.possTeam || p.team?.id || '');
+  const d = [g.away, g.home].find(c => c?.team?.id != null && String(c.team.id) !== offense);
+  // A fumble names who came up with it; an interception is always the defense's
+  if (what === 'fumble recovery' && p.end?.team?.id != null && String(p.end.team.id) !== String(d?.team?.id)) return null;
+  return d && offense && isMine(g.league, d.team.id) ? { team:d.team, what } : null;
+}
+const teamTint = (g, c) => hexColor(c?.team?.color) || TEAMS.find(t => t.league === g.league && String(t.id) === String(c?.team?.id))?.color || '#e00000';
 function goalBanner(g, p){
   const c = g.byId(p.team?.id);
   const what = fam(g.league) === 'nfl' ? (FB_SCORE_WORD[p.scoringType?.name] || 'Score').toLowerCase() : 'goal';
@@ -1888,7 +1910,8 @@ function playRow(g, p, clk){
   const gk = goalKind(g, p);
   const pen = g.league === 'nhl' && p.type?.penaltyMinutes != null ? `<span class="penl">Penalty · ${esc(nhlPenLabel(p))}</span>`
     : fam(g.league) === 'nfl' ? fbPlayTag(g, p) : nhlGoalTag(g, p);
-  return `<li class="${p.scoringPlay ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${isNew ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p) : ''}${pen}${dd}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`;
+  const pick = localTakeaway(g, p);
+  return `<li class="${p.scoringPlay ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${pick ? ' pick-mine' : ''}${isNew ? ' new' : ''}"${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p) : ''}${pick ? `<span class="pick-banner">${esc(pick.team?.shortDisplayName || pick.team?.name || '')} ${pick.what}!</span>` : ''}${pen}${dd}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`;
 }
 function periodNumber(value){
   const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
@@ -1938,7 +1961,9 @@ function renderPlays(g){
       const open = view.open.has(id) || (dr.id === lastId && !view.open.has('closed-' + id));
       let plays = fbPlays(dr);
       if (live) plays.reverse();
-      return `<details class="drive ${dr.isScore ? 'score' : ''}" data-id="${esc(id)}" ${open ? 'open' : ''}>
+      // A drive that ended in my defense's takeaway: its header takes my team's color
+      const pick = dr.isScore ? null : plays.map(p => localTakeaway(g, p)).find(Boolean);
+      return `<details class="drive ${dr.isScore ? 'score' : ''}${pick ? ' pick-mine' : ''}" data-id="${esc(id)}" ${open ? 'open' : ''}${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}>
         <summary>${img(logoOf(dr.team), 'logo', dr.team?.abbreviation)}<div><div class="res">${esc(fbDriveResult(g, dr) || dr.displayResult || dr.result || (dr.id === d.current?.id ? 'In progress' : ''))}</div>
         <div class="ds">${esc(dr.description)}${dr.start?.text ? ' · from ' + esc(dr.start.text) : ''}</div></div><span class="small">${esc(dr.plays?.[0]?.period?.number ? 'Q' + dr.plays[0].period.number : '')}</span></summary>
         <ul class="plays">${plays.map(p => playRow(g, p, `Q${p.period?.number} ${p.clock?.displayValue || ''}`)).join('')}</ul></details>`;
