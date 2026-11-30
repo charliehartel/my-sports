@@ -1024,8 +1024,8 @@ setInterval(tickLive, 1000);
 const BREAK_SECS = { // typical lengths, TV breaks included
   nba:  { half:15*60, period:130, timeout:120 },
   wnba: { half:15*60, period:120, timeout:120 },
-  nfl:  { half:13*60, period:120, timeout:120 },
-  'college-football': { half:20*60, period:120, timeout:120 },
+  nfl:  { half:13*60, period:120, timeout:120, twoMin:160 }, // two-minute warning: about 2:40 to the next snap (SEA–SF, Nov 2026)
+  'college-football': { half:20*60, period:120, timeout:120, twoMin:160 },
   nhl:  { period:18*60, ot:60, playoffOt:18*60, timeout:120 },
   mlb:  { inning:140 },
   soccer: { half:15*60 },
@@ -1085,6 +1085,17 @@ function nhlLikelyTvTimeout(g, plays, last){
   if (earlier.length) return false;
   return !uneven(last);
 }
+/* Football two-minute warning, at 2:00 of the 2nd and 4th quarters. ESPN logs it as its own play; until it does, a clock
+   sitting at exactly 2:00 right after a play that started above 2:00 means the warning has just come. */
+const isTwoMinPlay = p => p?.type?.id === '75' || /^two[- ]minute warning$/i.test(p?.type?.text || '');
+function twoMinuteWarning(g, last){
+  if (fam(g.league) !== 'nfl' || !last) return false;
+  if (isTwoMinPlay(last)) return true;
+  const per = Number(g.comp.status?.period);
+  if (![2, 4].includes(per) || last.period?.number !== per || g.comp.status?.displayClock !== '2:00') return false;
+  const m = String(last.clock?.displayValue || '').match(/^(\d+):(\d{2})$/);
+  return !!m && +m[1] * 60 + +m[2] > 120;
+}
 function endOfPeriod(g){
   const { st } = g, detail = st.shortDetail || st.detail || '';
   // ESPN sometimes leaves the status in progress and describes the break in the status text.
@@ -1124,7 +1135,8 @@ function breakInfo(g){
       while (plays[i]?.type?.text === 'Substitution') i--;
       if (samePlayClock(last, plays[i])) last = plays[i];
     }
-    if (!last.period?.number || !period || last.period.number === period) {
+    if (L.twoMin && twoMinuteWarning(g, last)) [kind, secs] = ['Two-minute warning', L.twoMin];
+    else if (!last.period?.number || !period || last.period.number === period) {
       secs = timeoutLength(g, plays, last, L.timeout);
       if (secs) kind = 'Timeout';
       else if (nhlLikelyTvTimeout(g, plays, last)) [kind, secs] = ['TV timeout', L.timeout];
@@ -1342,7 +1354,7 @@ function tabList(g){
 function breakClock(g){
   view.brk = breakInfo(g);
   if (!view.brk) return '';
-  const label = /timeout$/i.test(view.brk.kind) || view.brk.kind === 'Between innings' ? `${view.brk.kind} · ` : '';
+  const label = /timeout$|warning$/i.test(view.brk.kind) || view.brk.kind === 'Between innings' ? `${view.brk.kind} · ` : '';
   return `<div class="brk" title="Estimated from a typical ${esc(view.brk.kind.toLowerCase())} length">${esc(label)}<span id="breakclock" class="num"></span></div>`; // filled in by tickBreak, so the page markup stays the same each second
 }
 const FOOTBALL_ICON = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><ellipse cx="9" cy="6" rx="8.5" ry="5.5" fill="#8b4513"/><path d="M5 6h8M7 4.5v3M9 4.5v3M11 4.5v3" stroke="#fff" stroke-width="1.1" stroke-linecap="round"/></svg>';

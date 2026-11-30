@@ -627,6 +627,29 @@ test('NHL: a likely TV timeout at the first stoppage past 6, 10 or 14 minutes, e
   expect(r).toEqual({ first: 'TV timeout', second: null, icing: null, beforeMark: null, playing: null, afterPP: 'TV timeout', duringPP: null });
 });
 
+test('NFL two-minute warning counts down, logged or not yet logged', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const now = Date.now();
+    const play = (id, type, clock, period = 4, typeId = '5') => ({ id, type: { id: typeId, text: type }, period: { number: period }, clock: { displayValue: clock }, text: type, wallclock: new Date(now - 10_000).toISOString() });
+    const show = (plays, displayClock = '2:00', period = 4, league = 'nfl') => {
+      const g = { league, state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period, displayClock } }, s: { drives: { previous: [{ plays }] } } };
+      const b = breakInfo(g); return b && `${b.kind} ${breakText(b, now)}`;
+    };
+    const rush = play('1', 'Rush', '2:34'), warn = play('2', 'Two-minute warning', '2:00', 4, '75');
+    return {
+      logged: show([rush, warn]),
+      firstHalf: show([play('1', 'Rush', '2:34', 2), play('2', 'Two-minute warning', '2:00', 2, '75')], '2:00', 2),
+      notYetLogged: show([rush]),
+      thirdQuarter: show([play('1', 'Rush', '2:34', 3)], '2:00', 3),
+      snapAt2: show([rush, warn, play('3', 'Rush', '2:00')]),         // play resumed: the next snap started at 2:00
+      afterSnap: show([rush, warn, play('3', 'Rush', '2:00')], '1:55'),
+      label: (() => { view.brk = null; const html = breakClock({ league: 'nfl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: 4, displayClock: '2:00' } }, s: { drives: { previous: [{ plays: [rush, warn] }] } } }); return html.includes('Two-minute warning · '); })(),
+    };
+  });
+  expect(r).toEqual({ logged: 'Two-minute warning ~2:30 left', firstHalf: 'Two-minute warning ~2:30 left', notYetLogged: 'Two-minute warning ~2:30 left',
+    thirdQuarter: null, snapAt2: null, afterSnap: null, label: true });
+});
+
 test('break clock distinguishes NBA mandatory and additional timeouts within a period', async ({ page }) => {
   const clocks = await page.evaluate(() => {
     const now = Date.now();
