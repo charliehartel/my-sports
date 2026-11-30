@@ -6,6 +6,11 @@ const { test, expect, ready } = require('./helpers');
 const base = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'nfl-live-summary.json'), 'utf8'));
 const EVENT = base.header.id || '401873081';
 
+test.beforeEach(async ({ page }) => {
+  // The archived game is live in this fixture, while ESPN's current scoreboard reports it as final.
+  await page.route(/\/football\/nfl\/scoreboard$/, route => route.fulfill({ json:{ events:[] } }));
+});
+
 test('live gamecast updates every few seconds, highlights new plays and shows status', async ({ page }) => {
   test.setTimeout(120_000);
   let polls = 0, failing = false;
