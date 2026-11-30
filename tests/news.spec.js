@@ -108,6 +108,20 @@ base('collector keeps ESPN stories about the team and drops league-wide, betting
   plainExpect(espnKeep({ type: 'Story', headline: 'Bengals notes', categories: [team(4)], links: { web: { href: 'https://www.espn.com/nfl/story/6' } } }, t)).toBe(false);
 });
 
+base('Chicago Fire, Sky and Stars: everyday words in shared feeds need the fuller team names', async () => {
+  const { names, TEAMS, RSS_SOURCES } = await import('../scripts/news.mjs');
+  plainExpect(names('Chicago Fire sign a new striker', TEAMS.fire)).toBe(true);
+  plainExpect(names('Bulls coach under fire after loss', TEAMS.fire)).toBe(false);
+  plainExpect(names('Sky draft a point guard', TEAMS.sky)).toBe(true);
+  plainExpect(names('Ticket prices are sky-high for Bears opener', TEAMS.sky)).toBe(false);
+  plainExpect(names('Chicago Stars FC name a new coach', TEAMS.stars)).toBe(true);
+  plainExpect(names('Blackhawks fall to the Stars in Dallas', TEAMS.stars)).toBe(false);
+  plainExpect(TEAMS.stars).toMatchObject({ league: 'usa.nwsl', sport: 'soccer', espnId: '15360' });
+  for (const key of ['fire', 'sky', 'stars']) {
+    for (const id of ['athletic', 'suntimes']) plainExpect(RSS_SOURCES.find(s => s.id === id).feeds[key]?.length).toBeGreaterThan(0);
+  }
+});
+
 base('collector drops off-topic stories, podcasts and promos', async () => {
   const { relevant } = await import('../scripts/news.mjs');
   const it = (title, url, summary = '') => ({ title, url, summary });

@@ -1,6 +1,6 @@
 # My Sports
 
-A personal scores app for your teams, grouped by region: Cleveland (Cavaliers, Browns, Guardians), the Bay Area (Warriors, 49ers, Giants, Sharks, Valkyries, Stanford football), Chicago (Bulls, Bears, White Sox, Cubs, Blackhawks), NYC Cool (Mets, Giants, Knicks) and NYC Lame (Yankees, Jets, Knicks).
+A personal scores app for your teams, grouped by region: Cleveland (Cavaliers, Browns, Guardians), the Bay Area (Warriors, 49ers, Giants, Sharks, Valkyries, Stanford football), Chicago (Bulls, Bears, White Sox, Cubs, Blackhawks, Fire, Sky, Stars), NYC Cool (Mets, Giants, Knicks) and NYC Lame (Yankees, Jets, Knicks).
 
 Open it at **https://charliehartel.github.io/my-sports/**.
 
@@ -18,4 +18,4 @@ Hockey is supported too: the Bay Area view has the Sharks, and team and game pag
 
 **Tests:** browser tests (`npm test`, Playwright) run on every push and pull request.
 
-To change teams, edit the `VIEWS` list near the top of the script in `index.html`: each region has a name and its `teams`. For news, add the same team keys to `TEAMS` in `scripts/news.mjs`. Supported leagues: `nba`, `nfl`, `mlb` and `nhl` (with `sport:'hockey'`).
+To change teams, edit the `VIEWS` list near the top of the script in `index.html`: each region has a name and its `teams`. For news, add the same team keys to `TEAMS` in `scripts/news.mjs`. Supported leagues: `nba`, `wnba`, `nfl`, `college-football`, `mlb`, `nhl` (with `sport:'hockey'`), and soccer's `usa.1` (MLS) and `usa.nwsl` (NWSL), both with `sport:'soccer'`.

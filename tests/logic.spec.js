@@ -729,6 +729,50 @@ plain('ESPN endpoints without browser access are reported, as a phone would bloc
   plainExpect(problems).toEqual([expect.stringContaining('/basketball/nba/teams/5 (no Access-Control-Allow-Origin header)')]);
 });
 
+test('NWSL: one league table with the playoff line after 8th, its own labels, routes and where to watch', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const stat = (name, value) => ({ name, value, displayValue: String(value) });
+    // T3 and T4 are level on points; T4 has the better goal difference, T3 more wins
+    const team = (i, pts, w, gd) => ({ team: { id: String(i), abbreviation: `T${i}`, displayName: `Team ${i}` },
+      stats: [stat('points', pts), stat('wins', w), stat('losses', i), stat('ties', 2), stat('gamesPlayed', 30), stat('pointDifferential', gd), stat('pointsFor', 30)] });
+    const entries = Array.from({ length: 16 }, (_, k) => team(k + 1, 60 - 3 * k, 18 - k, 20 - k));
+    entries[2] = team(3, 50, 16, 5); entries[3] = team(4, 50, 15, 9);
+    const d = { name: 'NWSL', children: [{ name: 'NWSL Regular Season', standings: { entries } }] };
+    const saved = tview;
+    // loadStandings wraps a league with no conferences as one group holding one table
+    tview = { ...tview, league: 'usa.nwsl', id: '16', sview: 'league', stand: { ...d, children: d.children.map(c => ({ ...c, children: [{ name: c.name, standings: c.standings }] })) } };
+    const el = document.createElement('div');
+    el.innerHTML = renderStandings();
+    tview = saved;
+    const out = { tables: el.querySelectorAll('table.stand').length, cuts: [...el.querySelectorAll('table.stand tr.cut')].map(x => x.dataset.cut),
+      chips: el.querySelectorAll('[data-sview]').length, note: el.querySelector('.panel .note')?.textContent || '',
+      order: [...el.querySelectorAll('table.stand tbody tr .tlink')].slice(0, 5).map(a => a.getAttribute('href')),
+      heads: [...el.querySelectorAll('table.stand th')].map(x => x.textContent).join(' ') };
+    out.card = standingsByTeam('usa.nwsl', d).get('16');
+    out.label = leagueLabel('usa.nwsl');
+    out.soccer = isSoccer('usa.nwsl');
+    out.urls = scheduleUrls('usa.nwsl', '/t/15360');
+    out.routes = ['#/g/usa.nwsl/401853862', '#/t/usa.nwsl/15360/standings', '#/t/usa.1/182'].map(h => (location.hash = h, currentRoute()));
+    location.hash = '#/';
+    // where to watch: ESPN lists most NWSL broadcasts with no market; all of them are national
+    const chi = { abbr: 'CHI', short: 'Stars' }, kc = { abbr: 'KC', short: 'Current' };
+    const tv = names => bayArea('usa.nwsl', new Date('2026-05-02T23:00Z'), names.map(name => ({ name, market: '' })), chi, kc);
+    out.tv = [tv(['ION']), tv(['NWSL+']), tv(['ESPN Deportes', 'ESPN2']), tv([])].map(x => x && `${x.lvl} ${x.label}`);
+    return out;
+  });
+  expect(r.tables).toBe(1);
+  expect(r.cuts).toEqual(['Playoffs']);
+  expect(r.chips).toBe(0); // nothing to switch between, even with "Full league" remembered from another league
+  expect(r.note).toContain('Line after 8th: playoffs cutoff');
+  expect(r.order).toEqual(['#/t/usa.nwsl/1', '#/t/usa.nwsl/2', '#/t/usa.nwsl/4', '#/t/usa.nwsl/3', '#/t/usa.nwsl/5']); // goal difference before wins
+  expect(r.heads).toBe('Team GP W L D PTS GF GA GD');
+  expect(r.card).toMatchObject({ record: '3-16-2, 15 PTS', rank: '16th in NWSL' });
+  expect([r.label, r.soccer]).toEqual(['NWSL', true]);
+  expect(r.urls).toEqual(['/t/15360/schedule']);
+  expect(r.routes).toMatchObject([{ name: 'game', league: 'usa.nwsl', id: '401853862' }, { name: 'team', league: 'usa.nwsl', id: '15360', tab: 'standings' }, { name: 'team', league: 'usa.1', id: '182' }]);
+  expect(r.tv).toEqual(['2 ION', '2 NWSL+', '2 ESPN2', null]);
+});
+
 test('MLS standings: each conference table shows the playoff and wild-card cutoff lines', async ({ page }) => {
   const r = await page.evaluate(() => {
     const team = i => ({ team: { id: String(i), abbreviation: `T${i}`, displayName: `Team ${i}` },
