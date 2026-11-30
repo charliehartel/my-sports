@@ -1004,7 +1004,8 @@ async function loadTeam(t, boardRequest, refreshSchedules){
   const got = res.map(r => r.status === 'fulfilled' ? r.value : null);
   const stale = got.filter(s => s?.stale).map(s => s.at);
   const board = got.pop(), games = homeTeamGames(t, got, board);
-  if (!board && !got.some(Boolean) && !games.length) throw new Error(`Couldn't load the ${t.label} schedule`);
+  // An empty saved schedule gives the app nothing to show when ESPN is unreachable.
+  if (!board && !games.length && !got.some(s => s && !s.stale && !s.restored)) throw new Error(`Couldn't load the ${t.label} schedule`);
   return { games, stale, partial:stale.length > 0 || res.some(r => r.status === 'rejected') };
 }
 
