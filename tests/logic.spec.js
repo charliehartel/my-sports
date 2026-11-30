@@ -643,11 +643,15 @@ test('NFL two-minute warning counts down, logged or not yet logged', async ({ pa
       thirdQuarter: show([play('1', 'Rush', '2:34', 3)], '2:00', 3),
       snapAt2: show([rush, warn, play('3', 'Rush', '2:00')]),         // play resumed: the next snap started at 2:00
       afterSnap: show([rush, warn, play('3', 'Rush', '2:00')], '1:55'),
+      // inferred: the play before the warning ended 40 s ago, but the countdown starts when the page first sees the warning
+      inferredStart: (() => { view.breakSeen = {}; const old = play('9', 'Sack', '2:20', 2); old.wallclock = new Date(now - 40_000).toISOString();
+        const b = breakInfo({ league: 'nfl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: 2, displayClock: '2:00' } }, s: { drives: { previous: [{ plays: [old] }] } } });
+        return now - b.start < 5000; })(),
       label: (() => { view.brk = null; const html = breakClock({ league: 'nfl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: 4, displayClock: '2:00' } }, s: { drives: { previous: [{ plays: [rush, warn] }] } } }); return html.includes('Two-minute warning · '); })(),
     };
   });
-  expect(r).toEqual({ logged: 'Two-minute warning ~2:30 left', firstHalf: 'Two-minute warning ~2:30 left', notYetLogged: 'Two-minute warning ~2:30 left',
-    thirdQuarter: null, snapAt2: null, afterSnap: null, label: true });
+  expect(r).toEqual({ logged: 'Two-minute warning ~2:30 left', firstHalf: 'Two-minute warning ~2:30 left', notYetLogged: 'Two-minute warning ~2:40 left',
+    thirdQuarter: null, snapAt2: null, afterSnap: null, inferredStart: true, label: true });
 });
 
 test('break clock distinguishes NBA mandatory and additional timeouts within a period', async ({ page }) => {

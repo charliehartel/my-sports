@@ -1118,7 +1118,7 @@ function breakInfo(g){
   const period = g.comp.status?.period || 0;
   const plays = gameFlatPlays(g.s);
   let last = plays[plays.length - 1];
-  let kind = null, secs = 0;
+  let kind = null, secs = 0, inferred = false;
   if (st.name === 'STATUS_HALFTIME' && L.half) [kind, secs] = ['Halftime', L.half];
   else if (endOfPeriod(g)) {
     if (g.league === 'nhl') {
@@ -1135,7 +1135,7 @@ function breakInfo(g){
       while (plays[i]?.type?.text === 'Substitution') i--;
       if (samePlayClock(last, plays[i])) last = plays[i];
     }
-    if (L.twoMin && twoMinuteWarning(g, last)) [kind, secs] = ['Two-minute warning', L.twoMin];
+    if (L.twoMin && twoMinuteWarning(g, last)) { [kind, secs] = ['Two-minute warning', L.twoMin]; inferred = !isTwoMinPlay(last); }
     else if (!last.period?.number || !period || last.period.number === period) {
       secs = timeoutLength(g, plays, last, L.timeout);
       if (secs) kind = 'Timeout';
@@ -1143,8 +1143,10 @@ function breakInfo(g){
     }
   }
   if (!kind) return null;
-  const key = `${kind}|${period}|${last?.id || ''}`;
-  const wall = last?.wallclock ? Date.parse(last.wallclock) : NaN;
+  // One two-minute warning a half: the same key before and after ESPN logs it, so the clock doesn't restart.
+  // Inferred, the last play is the one before the warning, so its wallclock is too early: start from when this page saw it.
+  const key = kind === 'Two-minute warning' ? `${kind}|${period}` : `${kind}|${period}|${last?.id || ''}`;
+  const wall = !inferred && last?.wallclock ? Date.parse(last.wallclock) : NaN;
   // A wallclock in the future or over an hour old isn't a useful start; use when this page first saw the break.
   const seen = (view.breakSeen ||= {})[key] ||= Date.now();
   const start = Number.isFinite(wall) && wall <= Date.now() + 5e3 && Date.now() - wall < 60*60e3 ? Math.min(wall, seen) : seen;
