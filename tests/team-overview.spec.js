@@ -121,7 +121,7 @@ test('a watch card leads with the rooting pick and explains who is chasing the l
   const card = page.locator('.race-card');
   await expect(card.locator(':scope > h3:first-child')).toHaveText('Root for the Jets');
   await expect(card.locator('.race-why')).toHaveText(
-    'The Blackhawks are 2 points behind the Sharks in the Western wild-card race. A regulation win keeps the Blackhawks from earning a point.',
+    'The Blackhawks are 2 points behind the Sharks in the Western wild-card race. A regulation win for the Jets keeps the Blackhawks from earning a point.',
   );
   await expect(card.getByRole('link', { name:'Blackhawks at Jets' })).toHaveAttribute('href', '#/g/nhl/515');
 });

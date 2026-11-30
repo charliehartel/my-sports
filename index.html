@@ -5106,7 +5106,8 @@ function raceGameCard(item){
   const stale = g.state === 'in' && g.staleAt != null ? ` · as of ${fmtTime(new Date(g.staleAt))}` : '';
   const hasPick = !both && g.state !== 'post';
   const advice = both ? 'No clear rooting pick' : outcome || (hasPick ? `Root for ${watchTeamPhrase(g.league, cheer)}` : 'Result pending confirmation');
-  const regulation = hasPick && g.league === 'nhl' ? ` A regulation win keeps ${watchTeamPhrase(g.league, rival)} from earning a point.` : '';
+  const regulation = hasPick && g.league === 'nhl'
+    ? ` A regulation win for ${watchTeamPhrase(g.league, cheer)} keeps ${watchTeamPhrase(g.league, rival)} from earning a point.` : '';
   return `<article class="box race-card">
     <h3 class="${hasPick || helpful ? 'race-good' : ''}">${esc(advice)}</h3>
     <p class="race-why">${esc(reason + regulation)}</p>
