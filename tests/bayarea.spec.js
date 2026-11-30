@@ -6,6 +6,7 @@ const BAY = ['Warriors', '49ers', 'Giants', 'Sharks', 'Valkyries', 'Stanford', '
 test('Bay Area view shows its seven teams and its own title', async ({ page }) => {
   await page.goto('/?view=bayarea#/');
   await ready(page, '.quick');
+  await expect(page.locator('#app .loading')).toHaveCount(0);
   await expect(page).toHaveTitle('My Sports · Bay Area');
   await expect(page.locator('#view')).toHaveValue('bayarea');
   await expect(page.locator('.qteam .qname')).toHaveText(BAY);

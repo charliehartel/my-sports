@@ -3,6 +3,7 @@ const { test, expect, ready } = require('./helpers');
 test('home screen shows team quick links, game sections and Bay Area TV badges', async ({ page }) => {
   await page.goto('/#/');
   await ready(page, '.quick');
+  await expect(page.locator('#app .loading')).toHaveCount(0);
   await expect(page.locator('.qteam')).toHaveCount(3);
   await expect(page.locator('.qteam')).toHaveText([/Cavaliers/, /Browns/, /Guardians/]);
   for (const name of ['Today', 'Next 7 days']) await expect(page.locator('h2.sec', { hasText: name })).toBeVisible();
@@ -25,6 +26,7 @@ test('quick link opens the team page', async ({ page }) => {
 test('team filter shows only that team', async ({ page }) => {
   await page.goto('/#/');
   await ready(page, '.chips');
+  await expect(page.locator('#app .loading')).toHaveCount(0);
   await page.locator('[data-filter="cavs"]').click();
   for (const lg of await page.locator('.card .lg').allTextContents()) expect(lg).toBe('NBA');
   await page.locator('[data-filter="all"]').click();
@@ -33,6 +35,7 @@ test('team filter shows only that team', async ({ page }) => {
 test('tapping a logo on a game card opens that team, not the game', async ({ page }) => {
   await page.goto('/#/');
   await ready(page, '.chips');
+  await expect(page.locator('#app .loading')).toHaveCount(0);
   const logo = page.locator('.card .tlink').first();
   test.skip(!(await logo.count()), 'no games in the home screen windows right now');
   await logo.click();
