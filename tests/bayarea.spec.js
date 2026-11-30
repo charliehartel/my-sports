@@ -107,11 +107,36 @@ test('Chicago group', async ({ page }) => {
   await expect(page).toHaveURL(/\?view=chicago#\/$/);
   await ready(page, '.qteam');
   await expect(page).toHaveTitle('My Sports · Chicago');
-  await expect(page.locator('.qteam .qname')).toHaveText(['Bulls', 'Bears', 'White Sox', 'Cubs', 'Blackhawks']);
+  await expect(page.locator('.qteam .qname')).toHaveText(['Bulls', 'Bears', 'White Sox', 'Cubs', 'Blackhawks', 'Fire', 'Sky', 'Stars']);
   // two Chicago baseball teams: each opens its own page
   await page.locator('.qteam', { hasText: 'White Sox' }).click();
   await ready(page, '.team-hero');
   await expect(page.locator('.team-hero')).toContainText('Chicago White Sox');
+});
+
+test('Chicago soccer and WNBA teams: Fire (MLS), Sky (WNBA) and Stars (NWSL) pages', async ({ page }) => {
+  await page.goto('/?view=chicago#/');
+  await ready(page, '.qteam');
+  const teams = [['Fire', '#/t/usa.1/182', 'Chicago Fire FC'], ['Sky', '#/t/wnba/19', 'Chicago Sky'], ['Stars', '#/t/usa.nwsl/15360', 'Chicago Stars FC']];
+  for (const [label, href] of teams) await expect(page.locator('.qteam', { hasText: label })).toHaveAttribute('href', href);
+  for (const [, href, name] of teams) {
+    await page.goto(`/?view=chicago${href}`);
+    await ready(page, '.team-hero');
+    await expect(page.locator('.team-hero')).toContainText(name);
+  }
+  // the Stars: an NWSL schedule, and one league table with the playoff line after 8th
+  await ready(page, '.srow');
+  await page.goto('/?view=chicago#/t/usa.nwsl/15360/standings');
+  await ready(page, 'table.stand');
+  await expect(page.locator('table.stand')).toHaveCount(1);
+  await expect(page.locator('table.stand tr.me')).toContainText('Chicago');
+  await expect(page.locator('table.stand tr.cut')).toHaveCount(1);
+  await expect(page.locator('[data-sview]')).toHaveCount(0);
+  await expect(page.locator('.panel .note')).toContainText('Line after 8th: playoffs cutoff');
+  // team stats come from the NWSL's own season totals
+  await page.goto('/?view=chicago#/t/usa.nwsl/15360/stats');
+  await ready(page, '.panel');
+  await expect(page.locator('#app')).toContainText('Goals');
 });
 
 test('NYC Cool and NYC Lame groups', async ({ page }) => {

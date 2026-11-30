@@ -18,7 +18,7 @@
   --cavs:#860038;--browns:#ff3c00;--guardians:#00385d;
   --warriors:#1d428a;--niners:#aa0000;--sharks:#006d75;--giants:#e3521b;--valkyries:#6f4fa0;--stanford:#8c1515;--earthquakes:#0d4c92;
   --mets:#ff5910;--nygiants:#0b2265;--knicks:#006bb6;--yankees:#0c2340;--jets:#125740;
-  --bulls:#ce1141;--bears:#0b1c3a;--whitesox:#27251f;--cubs:#0e3386;--blackhawks:#a6192e;
+  --bulls:#ce1141;--bears:#0b1c3a;--whitesox:#27251f;--cubs:#0e3386;--blackhawks:#a6192e;--fire:#e0002a;--sky:#3f8fd6;--stars:#0a97b8;
   --shadow:0 1px 2px rgba(0,0,0,.05),0 2px 8px rgba(0,0,0,.04);
   --court:#f3ede2;--court-paint:#e9dfcc;--court-line:#b9ad98;
   --field:#2f7d3a;--field-line:rgba(255,255,255,.55);--zone:#1b1a18;
@@ -29,7 +29,7 @@
   --cavs:#c23a6e;--browns:#ff6a33;--guardians:#4d8fc4;
   --warriors:#5b8ee6;--niners:#e0484d;--sharks:#2bb3bd;--giants:#fd7a45;--valkyries:#b38fcf;--stanford:#e0484d;--earthquakes:#5b9ae6;
   --mets:#ff7a3d;--nygiants:#6f8fe0;--knicks:#f58426;--yankees:#8fa3c7;--jets:#4fb37a;
-  --bulls:#ff4d6a;--bears:#f26a2e;--whitesox:#c4ced4;--cubs:#5b8def;--blackhawks:#e8475f;
+  --bulls:#ff4d6a;--bears:#f26a2e;--whitesox:#c4ced4;--cubs:#5b8def;--blackhawks:#e8475f;--fire:#ff5a5f;--sky:#7db4ef;--stars:#4fd0e6;
   --shadow:none;--field:#24612d;--zone:#f1efe9;
   --court:#24221f;--court-paint:#2e2a25;--court-line:#6d665b;
 }}
@@ -39,7 +39,7 @@
   --cavs:#c23a6e;--browns:#ff6a33;--guardians:#4d8fc4;
   --warriors:#5b8ee6;--niners:#e0484d;--sharks:#2bb3bd;--giants:#fd7a45;--valkyries:#b38fcf;--stanford:#e0484d;--earthquakes:#5b9ae6;
   --mets:#ff7a3d;--nygiants:#6f8fe0;--knicks:#f58426;--yankees:#8fa3c7;--jets:#4fb37a;
-  --bulls:#ff4d6a;--bears:#f26a2e;--whitesox:#c4ced4;--cubs:#5b8def;--blackhawks:#e8475f;
+  --bulls:#ff4d6a;--bears:#f26a2e;--whitesox:#c4ced4;--cubs:#5b8def;--blackhawks:#e8475f;--fire:#ff5a5f;--sky:#7db4ef;--stars:#4fd0e6;
   --shadow:none;--field:#24612d;--zone:#f1efe9;
   --court:#24221f;--court-paint:#2e2a25;--court-line:#6d665b;
 }
@@ -446,6 +446,9 @@ const VIEWS = {
     { key:'whitesox',  label:'White Sox', league:'mlb', sport:'baseball',   abbr:'chw', id:'4',  color:'var(--whitesox)' },
     { key:'cubs',      label:'Cubs',      league:'mlb', sport:'baseball',   abbr:'chc', id:'16', color:'var(--cubs)' },
     { key:'blackhawks', label:'Blackhawks', league:'nhl', sport:'hockey',   abbr:'chi', id:'4',  color:'var(--blackhawks)' },
+    { key:'fire',      label:'Fire',      league:'usa.1', sport:'soccer',   abbr:'chi', id:'182', color:'var(--fire)' },
+    { key:'sky',       label:'Sky',       league:'wnba', sport:'basketball', abbr:'chi', id:'19', color:'var(--sky)' },
+    { key:'stars',     label:'Stars',     league:'usa.nwsl', sport:'soccer', abbr:'chi', id:'15360', color:'var(--stars)' },
   ]},
   nyccool: { name:'NYC Cool', local:'New York', news:true, teams:[
     { key:'mets',      label:'Mets',      league:'mlb', sport:'baseball',   abbr:'nym', id:'21', color:'var(--mets)' },
@@ -473,11 +476,11 @@ document.title = `${APP_NAME} · ${VIEW.name}`;
 })();
 document.querySelector('.brand .dot').style.background = `linear-gradient(135deg,${TEAMS.map(t => t.color).join(',')})`;
 const API = 'https://site.api.espn.com/apis/site/v2/sports';
-const SPORT = { nba:'basketball', wnba:'basketball', nfl:'football', 'college-football':'football', mlb:'baseball', nhl:'hockey', 'usa.1':'soccer' };
+const SPORT = { nba:'basketball', wnba:'basketball', nfl:'football', 'college-football':'football', mlb:'baseball', nhl:'hockey', 'usa.1':'soccer', 'usa.nwsl':'soccer' };
 // Game and team pages treat the WNBA like the NBA and college football like the NFL (same data shapes)
 const FAMILY = { wnba:'nba', 'college-football':'nfl' };
 const fam = league => FAMILY[league] || league;
-const LEAGUE_LABEL = { 'college-football':'NCAAF', 'usa.1':'MLS' };
+const LEAGUE_LABEL = { 'college-football':'NCAAF', 'usa.1':'MLS', 'usa.nwsl':'NWSL' };
 const isSoccer = league => SPORT[league] === 'soccer';
 // ESPN finds college and soccer teams by id; the others by abbreviation
 const teamPathId = t => t.league === 'college-football' || isSoccer(t.league) ? t.id : t.abbr;
@@ -734,12 +737,12 @@ function bcList(c){
 const BAY = {
   ota: { ABC:'KGO 7', CBS:'KPIX 5', NBC:'KNTV 11', FOX:'KTVU 2' },
   // Bay Area teams: when one is the opponent, its own broadcast airs here.
-  teams: { nba:{ GS:'NBC Sports Bay Area' }, mlb:{ SF:'NBC Sports Bay Area', ATH:'NBC Sports California', OAK:'NBC Sports California' }, nfl:{ SF:'' }, wnba:{ GS:'KPIX+' }, 'college-football':{ STAN:'' }, nhl:{ SJ:'NBC Sports Bay Area' }, 'usa.1':{ SJ:'Apple TV' } },
+  teams: { nba:{ GS:'NBC Sports Bay Area' }, mlb:{ SF:'NBC Sports Bay Area', ATH:'NBC Sports California', OAK:'NBC Sports California' }, nfl:{ SF:'' }, wnba:{ GS:'KPIX+' }, 'college-football':{ STAN:'' }, nhl:{ SJ:'NBC Sports Bay Area' }, 'usa.1':{ SJ:'Apple TV' }, 'usa.nwsl':{ BAY:'' } },
   cable: /^(ESPN|ESPN2|ESPNU|ESPNEWS|ABC\/ESPN|TNT|TBS|truTV|FS1|FS2|NFL Net(work)?|NFLN|NBA TV|ACC Network|ACCN|SEC Network|SECN|Big Ten Network|BTN|CBS Sports Network|CBSSN|ESPNU|CNBC|E!|SYFY|ION|MLB Net(work)?|MLBN|NHL Net(work)?|NHLN|NBCSN|USA Net(work)?)$/i,
-  stream: /prime|peacock|netflix|apple tv|espn\+|espn unl|youtube|^max$|paramount|nbc sports app|amazon/i,
+  stream: /prime|peacock|netflix|apple tv|espn\+|espn unl|youtube|^max$|paramount|nbc sports app|amazon|nwsl\+|victory\+|roku/i,
   packages: /mlb\.tv|league pass|sunday ticket|nfl\+/i,      // out-of-market packages, not Bay Area TV
   alias: { 'NBC Sports BA':'NBC Sports Bay Area', 'NBCS-BA':'NBC Sports Bay Area', 'NBCS-CA':'NBC Sports California' }, // ESPN's short names
-  outOfMarket: { nba:'NBA League Pass', wnba:'WNBA League Pass', mlb:'MLB.TV', nfl:'NFL Sunday Ticket', 'college-football':'ESPN+', nhl:'ESPN+', 'usa.1':'Apple TV' },
+  outOfMarket: { nba:'NBA League Pass', wnba:'WNBA League Pass', mlb:'MLB.TV', nfl:'NFL Sunday Ticket', 'college-football':'ESPN+', nhl:'ESPN+', 'usa.1':'Apple TV', 'usa.nwsl':'NWSL+' },
 };
 // NHL games listed nationally on ESPN+ are its out-of-market package (blacked out in the home teams' markets), not national TV.
 const isPackage = (league, name) => BAY.packages.test(name) || (league === 'nhl' && /^espn\s?\+$/i.test(name));
@@ -755,7 +758,8 @@ function bayArea(league, date, bcs, home, away){
   for (const b of bcs) {
     if (isPackage(league, b.name)) continue;
     const key = b.name.toUpperCase();
-    if (b.market === 'national' || (isSoccer(league) && /apple tv/i.test(b.name))) { // every MLS match streams on Apple TV, whatever market ESPN lists
+    // Every MLS match streams on Apple TV, whatever market ESPN lists. Every NWSL match is on a national channel or stream, and ESPN often lists no market.
+    if (b.market === 'national' || league === 'usa.nwsl' || (isSoccer(league) && /apple tv/i.test(b.name))) {
       if (BAY.ota[key]) {
         const et = etParts(date);
         const regional = (league === 'nfl' && (key === 'CBS' || key === 'FOX') && et.weekday === 'Sun' && Number(et.hour) < 19)
@@ -1151,7 +1155,7 @@ const soccerFormKey = (g, id) => `${soccerFormSeason(g)}:${id}`;
 const CONF_SHORT = { 'Atlantic Coast':'ACC', Southeastern:'SEC', 'Mid-American':'MAC', 'Mountain West':'MW', 'American Athletic':'American', 'Conference USA':'C-USA', 'FBS Independents':'Ind.', Metropolitan:'Metro' };
 const shortGroup = n => { const x = groupLabel(n); return CONF_SHORT[x] || x; };
 const groupLabel = n => String(n || '').replace(/^American League\b/, 'AL').replace(/^National League\b/, 'NL')
-  .replace(/\s+(Division|Conference)$/i, '');
+  .replace(/\s+(Division|Conference|Regular Season)$/i, ''); // the NWSL's one table is "NWSL Regular Season"
 // ESPN streaks: W3, L1, T2 (NFL ties), OT2 / OTL2 (NHL overtime losses)
 function streakText(v){
   const m = String(v || '').toUpperCase().match(/^(W|L|T|D|OTL|OT)(\d+)$/);
@@ -1206,7 +1210,7 @@ function soccerScheduleStreak(events, id){
   const first = results[0].result, end = results.findIndex(r => r.result !== first);
   return streakText(first + (end < 0 ? results.length : end));
 }
-// MLS standings don't include streaks. Use a team's schedule, sharing the tracked team's existing request when possible.
+// MLS and NWSL standings don't include streaks. Use a team's schedule, sharing the tracked team's existing request when possible.
 function loadSoccerCardForm(g, id){
   const season = soccerFormSeason(g);
   return cachedResponse(cardSoccerForm, soccerFormKey(g, id), STANDINGS_MS, async () => {
@@ -1896,7 +1900,7 @@ function wireGame(){
 
 /* ---------- Soccer team stats ---------- */
 // ESPN's site API has no soccer team or player stats, so this page uses the core API: season totals and team leaders.
-const SOCCER_CORE = 'https://sports.core.api.espn.com/v2/sports/soccer/leagues/usa.1';
+const SOCCER_CORE = 'https://sports.core.api.espn.com/v2/sports/soccer/leagues';
 const SOCCER_TILES = [['offensive','totalGoals','Goals'], ['defensive','goalsConceded','Goals against','goalKeeping'], ['offensive','totalShots','Shots'], ['offensive','shotsOnTarget','On target'],
   ['general','possessionPct','Possession'], ['offensive','passPct','Pass accuracy'], ['goalKeeping','cleanSheet','Clean sheets'], ['general','foulsCommitted','Fouls'],
   ['general','yellowCards','Yellow cards'], ['general','redCards','Red cards']];
@@ -1904,7 +1908,7 @@ const SOCCER_LEADERS = [['goals','Goals'], ['assists','Assists'], ['shotsOnTarge
 async function loadSoccerStats(tview, active){
   const year = tview.statSeason || (await getJSON(`${API}/soccer/${tview.league}/teams/${tview.id}/statistics`)).season?.year;
   if (!year) throw new Error('season unavailable');
-  const base = `${SOCCER_CORE}/seasons/${year}/types/1/teams/${tview.id}`;
+  const base = `${SOCCER_CORE}/${tview.league}/seasons/${year}/types/1/teams/${tview.id}`;
   const [st, ld] = await Promise.all([getJSON(`${base}/statistics`), getJSON(`${base}/leaders`).catch(() => null)]);
   const https = u => String(u || '').replace(/^http:/, 'https:');
   const cats = Object.fromEntries((ld?.categories || []).map(c => [c.name, (c.leaders || []).slice(0, 5)]));
@@ -2696,7 +2700,7 @@ function baseInsights(g){
   return insightsBox(found);
 }
 
-/* Soccer: ESPN has no player game logs for MLS, so team stats and the scoresheet: a brace or hat trick, possession,
+/* Soccer: ESPN has no player game logs for MLS or the NWSL, so team stats and the scoresheet: a brace or hat trick, possession,
    shots on target, a busy keeper. */
 function soccerInsights(g){
   if (g.state === 'pre') return '';
@@ -5171,10 +5175,11 @@ const STAND_COLS = {
   nfl:[['wins','W'],['losses','L'],['ties','T'],['winPercent','PCT'],['Home','HOME'],['Road','AWAY'],['divisionRecord','DIV'],['vs. Conf.','CONF'],['pointsFor','PF'],['pointsAgainst','PA'],['differential','DIFF'],['streak','STRK']],
   mlb:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','AWAY'],['Last Ten Games','L10'],['streak','STRK'],['pointsFor','RS'],['pointsAgainst','RA'],['pointDifferential','DIFF']],
   'usa.1':[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']],
+  'usa.nwsl':[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']],
   nhl:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['otLosses','OTL'],['points','PTS'],['_ptspct','P%'],['regWins','RW'],['rotWins','ROW'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','DIFF'],['Home','HOME'],['Road','AWAY'],['Last Ten Games','L10'],['streak','STRK']],
 };
 // Playoff cut lines in the conference/league view: [after seed, label]
-const PLAYOFF_LINES = { 'usa.1':[[7, 'Playoffs'], [9, 'Wild card']], wnba:[], 'college-football':[], nba:[[6, 'Playoffs'], [10, 'Play-in']], nfl:[[7, 'Playoffs']], mlb:[[6, 'Playoffs']], nhl:[[2, 'Wild card']] };
+const PLAYOFF_LINES = { 'usa.1':[[7, 'Playoffs'], [9, 'Wild card']], 'usa.nwsl':[[8, 'Playoffs']], wnba:[], 'college-football':[], nba:[[6, 'Playoffs'], [10, 'Play-in']], nfl:[[7, 'Playoffs']], mlb:[[6, 'Playoffs']], nhl:[[2, 'Wild card']] };
 // ESPN's clinch letters differ by league
 const CLINCH_BY = {
   nba:{ x:'clinched playoffs', y:'clinched division', z:'clinched top seed in conference', '*':'clinched best record in league', pb:'clinched play-in', pi:'clinched play-in', e:'eliminated' },
@@ -5230,7 +5235,9 @@ function standRows(entries){
 // NHL: points, then fewer games played, then regulation wins, then regulation + OT wins (the league's first tiebreakers)
 // MLS: points, then wins, goal difference, goals scored
 const bySoccer = (a, b) => (b.pts ?? 0) - (a.pts ?? 0) || b.w - a.w || (b.st.pointDifferential?.value ?? 0) - (a.st.pointDifferential?.value ?? 0) || (b.st.pointsFor?.value ?? 0) - (a.st.pointsFor?.value ?? 0);
-const rankOrder = league => isSoccer(league) ? bySoccer : byRecord;
+// NWSL: points, then goal difference, wins, goals scored
+const byNwsl = (a, b) => (b.pts ?? 0) - (a.pts ?? 0) || (b.st.pointDifferential?.value ?? 0) - (a.st.pointDifferential?.value ?? 0) || b.w - a.w || (b.st.pointsFor?.value ?? 0) - (a.st.pointsFor?.value ?? 0);
+const rankOrder = league => league === 'usa.nwsl' ? byNwsl : isSoccer(league) ? bySoccer : byRecord;
 const byRecord = (a, b) => (a.pts != null && b.pts != null ? b.pts - a.pts || a.gp - b.gp || b.rw - a.rw || b.row - a.row : 0)
   || b.pct - a.pct || b.w - a.w || a.l - b.l || (a.seed ?? 99) - (b.seed ?? 99);
 function standTable(title, rows, opts={}){
@@ -5271,7 +5278,9 @@ function renderStandings(){
   const confWord = tview.league === 'mlb' ? 'League' : tview.league === 'nhl' ? 'Wild card' : 'Conference';
   const noDivs = confs.every(c => (c.children || []).length === 1 && c.children[0].name === c.name);
   const views = tview.league === 'college-football' ? [['division', 'Conference']]
+    : noDivs && confs.length === 1 ? [] // one table for the whole league (NWSL): nothing to switch between
     : noDivs ? [['division', 'Conference'], ['league', 'Full league']] : [['division', 'Division'], ['conference', confWord], ['league', 'Full league']];
+  if (!views.length) view = 'division';
   const keepOrder = tview.league === 'college-football'; // ESPN lists college conferences in standings order
   let out = '';
   if (view === 'conference' && tview.league === 'nhl') {
@@ -5299,7 +5308,7 @@ function renderStandings(){
     const mine = divs.find(has);
     // my division first, then the rest of my conference, then the other conference
     const order = [mine, ...(myConf.children || []).filter(x => x !== mine), ...confs.filter(c => c !== myConf).flatMap(c => c.children || [])].filter(Boolean);
-    // In a league without divisions (MLS), each of these tables is a whole conference, so it gets the playoff cutoff lines
+    // In a league without divisions (MLS, NWSL), each of these tables is a whole conference or the whole league, so it gets the playoff cutoff lines
     for (const dv of order) { const rows = standRows(dv.standings?.entries || []); out += standTable(dv.name, keepOrder ? rows : rows.sort(rankOrder(tview.league)), { lines:noDivs && !keepOrder }); }
   }
   const marks = new Set(confs.flatMap(c => (c.children || []).flatMap(dv => dv.standings?.entries || []))
@@ -5427,9 +5436,9 @@ function wireNews(){
 
 /* ---------- Router ---------- */
 function currentRoute(){
-  let m = location.hash.match(/^#\/g\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1)\/(\d+)/);
+  let m = location.hash.match(/^#\/g\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)/);
   if (m) return { name:'game', league:m[1], id:m[2] };
-  m = location.hash.match(/^#\/t\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1)\/(\d+)(?:\/(stats|standings|news))?/);
+  m = location.hash.match(/^#\/t\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)(?:\/(stats|standings|news))?/);
   if (m) return { name:'team', league:m[1], id:m[2], tab:m[3] || 'schedule' };
   return { name:'home' };
 }

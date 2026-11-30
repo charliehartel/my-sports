@@ -29,6 +29,10 @@ export const TEAMS = {
   whitesox:  { league: 'mlb', sport: 'baseball',   espnId: '4',  words: ['white sox'], paths: ['white-sox', 'chicago-white-sox'] },
   cubs:      { league: 'mlb', sport: 'baseball',   espnId: '16', words: ['cubs'], paths: ['cubs', 'chicago-cubs'] },
   blackhawks: { league: 'nhl', sport: 'hockey',    espnId: '4',  words: ['blackhawks'], paths: ['blackhawks', 'chicago-blackhawks'] },
+  // "fire", "sky" and "stars" are everyday words, so shared feeds need the fuller names
+  fire:      { league: 'usa.1', sport: 'soccer',   espnId: '182', words: ['chicago fire', 'fire fc'], paths: ['fire', 'chicago-fire', 'chicago-fire-fc'] },
+  sky:       { league: 'wnba', sport: 'basketball', espnId: '19', words: ['chicago sky', 'sky'], not: ['sky sports', 'sky-high', 'sky high', 'sky blue'], paths: ['chicago-sky', 'sky'] },
+  stars:     { league: 'usa.nwsl', sport: 'soccer', espnId: '15360', words: ['chicago stars', 'stars fc', 'red stars'], paths: ['stars', 'chicago-stars', 'chicago-stars-fc', 'red-stars'] },
   // New York
   mets:      { league: 'mlb', sport: 'baseball',   espnId: '21', words: ['mets'], paths: ['mets', 'new-york-mets'] },
   nygiants:  { league: 'nfl', sport: 'football',   espnId: '19', words: ['ny giants', 'new york giants', 'giants'], not: ['sf giants', 'san francisco giants'], paths: ['new-york-giants', 'ny-giants'] },
@@ -72,6 +76,9 @@ export const RSS_SOURCES = [
       whitesox:  ['https://www.nytimes.com/athletic/rss/mlb/white-sox/', 'https://www.nytimes.com/athletic/rss/mlb/whitesox/'],
       cubs:      ['https://www.nytimes.com/athletic/rss/mlb/cubs/'],
       blackhawks: ['https://www.nytimes.com/athletic/rss/nhl/blackhawks/'],
+      fire:      [{ url: 'https://www.nytimes.com/athletic/rss/mls/', filter: true }],  // no team feed; the MLS feed, stories naming the Fire
+      sky:       ['https://www.nytimes.com/athletic/rss/wnba/sky/'],
+      stars:     [{ url: 'https://www.nytimes.com/athletic/rss/nwsl/', filter: true }], // no team feed; the NWSL feed, stories naming the Stars
     },
   },
   {
@@ -159,9 +166,13 @@ export const RSS_SOURCES = [
       whitesox:   ['https://chicago.suntimes.com/rss/white-sox/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
       cubs:       ['https://chicago.suntimes.com/rss/cubs/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
       blackhawks: ['https://chicago.suntimes.com/rss/blackhawks/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
+      fire:       ['https://chicago.suntimes.com/rss/fire/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
+      sky:        ['https://chicago.suntimes.com/rss/chicago-sky/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
+      stars:      ['https://chicago.suntimes.com/rss/stars/index.xml', { url: 'https://chicago.suntimes.com/rss/sports/index.xml', filter: true }],
     },
   },
   {
+    // The Tribune refuses these requests (HTTP 403), so the Fire, Sky and Stars have no Tribune feeds.
     id: 'tribune', name: 'Chicago Tribune', domains: ['chicagotribune.com'], scope: 'team-feed',
     feeds: {
       bulls:      ['https://www.chicagotribune.com/sports/chicago-bulls/feed/', 'https://www.chicagotribune.com/sports/bulls/feed/'],
