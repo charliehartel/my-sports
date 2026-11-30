@@ -40,6 +40,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('local overview shows the schedule, standings, leaders, news, and games that affect the Sharks', async ({ page }) => {
+  await page.clock.pauseAt(new Date(+NOW + 1000));
   let boardRequests = 0, sharksPoints = 37, gameState = 'pre', nextDayBoard = false;
   const last = game('501', '18', '6', 'post', -240, [4, 2], 'Final');
   const next = game('502', '4', '18', 'pre', 180);
@@ -91,6 +92,7 @@ test('local overview shows the schedule, standings, leaders, news, and games tha
   await expect(page.getByText('Cheer for Bruins · root against Stars')).toBeVisible();
   sharksPoints = 39;
   gameState = 'post';
+  await page.clock.runFor(1000);
   await page.getByRole('button', { name:'Refresh now' }).click();
   await expect(page.getByText('Helpful upset · rival still earns an overtime point')).toBeVisible();
   await expect(page.getByText('Up from 3rd to 2nd · Wild-card spot')).toBeVisible();
@@ -122,6 +124,30 @@ test('cross-region matchups are labeled on Home and the game page', async ({ pag
   expect(await page.evaluate(() => regionMatchup('nhl', 1, 18))).toBe('');
 });
 
+test('enabling Local bias starts refreshing a live rival while the local team is idle', async ({ page }) => {
+  const pausedAt = new Date(+NOW + 1000);
+  await page.clock.pauseAt(pausedAt);
+  await page.addInitScript(() => localStorage.setItem('localBias:bayarea', 'false'));
+  let calls = 0;
+  await page.route(/\/nhl\/scoreboard$/, route => route.fulfill({ json:{ events:[
+    game('601', '1', '25', 'in', -20, [++calls, 2], '2nd 12:00'),
+  ] } }));
+  await page.route(/\/nhl\/standings\?/, route => route.fulfill({ json:standings(37) }));
+  await page.route(/\/nhl\/teams\/18\/schedule\?/, route => route.fulfill({ json:{ team:clubs['18'], season:{ year:2027 }, events:[] } }));
+  await page.goto('/?view=bayarea#/t/nhl/18');
+  await expect(page.locator('#updated')).toContainText('Updated');
+  await expect(page.locator('.race-card')).toHaveCount(0);
+  await page.clock.runFor(40e3);
+  expect(calls).toBe(1);
+
+  await page.locator('#bias').click();
+  const rival = page.locator('.race-card').filter({ hasText:'Bruins at Stars' });
+  await expect(rival).toContainText('2–2');
+  await expect.poll(() => page.evaluate(() => tview.overview.loading)).toBe(false);
+  await page.clock.runFor(30e3);
+  await expect(rival).toContainText('3–2');
+});
+
 test('race tables use records for baseball and basketball and league points for soccer', async ({ page }) => {
   await page.goto('/#/');
   const result = await page.evaluate(() => {
@@ -133,8 +159,13 @@ test('race tables use records for baseball and basketball and league points for 
     const mlb = raceTables('mlb', { children:[{ name:'National League', children:[west, east] }] }, 'b');
     const nba = raceTables('nba', { children:[{ name:'Western Conference', children:[west, east] }] }, 'b');
     const nwsl = raceTables('usa.nwsl', { children:[group('NWSL Regular Season', [['b',10,6,39], ['a',11,10,35]])] }, 'b');
+    const north = group('NFC North', [['a',8,4,0], ['b',8,4,0]]);
+    north.standings.entries.forEach((r, i) => r.stats.push({ name:'playoffSeed', value:i ? 2 : 5 }));
+    const nfl = raceTables('nfl', { children:[{ name:'NFC', children:[north] }] }, 'b');
     return { division:mlb[0].rows.map(r => r.id), wild:mlb[1].rows.map(r => r.id),
-      nba:nba[1].rows.map(r => r.id), nwsl:nwsl[0].rows.map(r => r.id), nwslCut:nwsl[0].cuts[0][0] };
+      nba:nba[1].rows.map(r => r.id), nwsl:nwsl[0].rows.map(r => r.id), nwslCut:nwsl[0].cuts[0][0],
+      nfl:nfl[0].rows.map(r => r.id) };
   });
-  expect(result).toEqual({ division:['a','b','c'], wild:['e','b','c'], nba:['d','e','a','b','c'], nwsl:['b','a'], nwslCut:8 });
+  expect(result).toEqual({ division:['a','b','c'], wild:['e','b','c'], nba:['d','e','a','b','c'],
+    nwsl:['b','a'], nwslCut:8, nfl:['b','a'] });
 });

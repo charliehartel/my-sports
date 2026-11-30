@@ -4733,7 +4733,9 @@ const raceBoardSeason = (league, board) => board?.value.events.find(e => regular
 
 function raceTables(league, data, id){
   // Some leagues return a division layer and others put the entries directly on each group.
-  const order = pointsLeague(league) ? rankOrder(league) : (a, b) => b.pct - a.pct || b.w - a.w || a.l - b.l;
+  const seed = r => r.seed > 0 ? r.seed : Infinity;
+  const order = pointsLeague(league) ? rankOrder(league) : (a, b) =>
+    b.pct - a.pct || b.w - a.w || a.l - b.l || seed(a) - seed(b) || 0;
   const groups = (data?.children || []).map(group => ({
     group, divisions:(group.children?.length ? group.children : [group]).map(node => ({
       name:shortGroup(node.name), rows:standRows(node.standings?.entries || []).filter(r => r.id !== 'undefined'),
@@ -5858,7 +5860,10 @@ $('#bias').onclick = () => {
   setLocalBias(!localBias);
   const r = currentRoute();
   if (r.name === 'game') renderGame();
-  else if (r.name === 'team') { if (tview.info) renderTeam(); }
+  else if (r.name === 'team') {
+    if (r.tab === 'overview' && localBias && !tview.overview?.loading) showTeam(r.league, r.id, r.tab);
+    else if (tview.info) renderTeam();
+  }
   else renderHome();
 };
 $('#refresh').onclick = () => {
