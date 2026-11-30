@@ -1913,12 +1913,20 @@ function isNeutralPlay(p){
   return /^(?:start|end)(?: of)? (?:[1-4](?:st|nd|rd|th) )?(?:period|quarter|half|game|match|regulation|regular time|overtime|shootout|inning)$/i.test(type)
     || /^(?:period|quarter|game|shootout|inning) (?:start|end)$/i.test(type);
 }
+// Football team timeouts: ESPN gives the play no team and carries the possession along, so the caller comes from the
+// text ("Timeout #2 by SEA at 01:10.")
+function fbTimeoutTeam(g, p){
+  if (fam(g.league) !== 'nfl' || !/timeout/i.test(p.type?.text || '')) return null;
+  const abbr = String(p.text || '').match(/\btimeout #\d+ by ([A-Za-z]+)\b/i)?.[1]?.toUpperCase();
+  return abbr ? [g.away, g.home].find(c => String(c?.team?.abbreviation || '').toUpperCase() === abbr) || null : null;
+}
 function playRow(g, p, clk){
   // ESPN can carry the current possession into administrative events.
   const neutral = isNeutralPlay(p);
-  const logo = neutral ? '' : teamLogoById(g, p.possTeam || p.team?.id);
+  const caller = neutral ? null : fbTimeoutTeam(g, p);
+  const logo = neutral ? '' : caller ? logoOf(caller.team) : teamLogoById(g, p.possTeam || p.team?.id);
   const down = !neutral && p.start?.downDistanceText && !/kickoff|timeout|end of|extra point/i.test(p.type?.text || '') ? p.start.downDistanceText : '';
-  const poss = !neutral && p.possTeam ? g.byId(p.possTeam)?.team?.abbreviation : '';
+  const poss = neutral ? '' : caller ? caller.team?.abbreviation : p.possTeam ? g.byId(p.possTeam)?.team?.abbreviation : '';
   const dd = poss || down ? `<span class="dd">${poss ? `<b>${esc(poss)}</b>` : ''}${poss && down ? ' · ' : ''}${esc(down)}</span>` : '';
   const isNew = view.fresh?.has(String(p.id));
   const gk = goalKind(g, p);

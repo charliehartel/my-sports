@@ -1390,6 +1390,19 @@ test('win probability: a play ESPN logged late doesn\'t split a period in two', 
   expect(r.dividers).toBe(2);
 });
 
+test('football timeouts show the team that called them, not the team with the ball', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const sea = { team: { id: '26', abbreviation: 'SEA', logo: 'https://a.espncdn.com/sea.png' } };
+    const sf = { team: { id: '25', abbreviation: 'SF', logo: 'https://a.espncdn.com/sf.png' } };
+    const g = { league: 'nfl', away: sea, home: sf, byId: id => [sea, sf].find(c => c.team.id === String(id)) };
+    const row = (text, type = 'Timeout') => { const el = document.createElement('ul');
+      el.innerHTML = playRow(g, { id: text, type: { text: type }, text, possTeam: '25', team: { id: '25' }, start: { team: { id: '25' }, downDistanceText: '3rd & 9 at SF 22' } }, 'Q4 1:10');
+      const li = el.firstElementChild; return [li.querySelector('.dd b')?.textContent || '', li.querySelector('img')?.getAttribute('src') || ''].join(' '); };
+    return { sea: row('Timeout #2 by SEA at 01:10.'), sf: row('Timeout #2 by SF at 01:14.'), official: row('Official Timeout at 10:39.', 'Official Timeout') };
+  });
+  expect(r).toEqual({ sea: 'SEA https://a.espncdn.com/sea.png', sf: 'SF https://a.espncdn.com/sf.png', official: ' ' });
+});
+
 test('local bias: on by default, saved per region, and it gates every bias', async ({ page }) => {
   const r = await page.evaluate(() => {
     const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];
