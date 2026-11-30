@@ -95,6 +95,7 @@ test('local overview shows the schedule, standings, leaders, news, and games tha
   await page.clock.runFor(1000);
   await page.getByRole('button', { name:'Refresh now' }).click();
   await expect(page.getByText('Helpful upset · rival still earns an overtime point')).toBeVisible();
+  await expect(page.getByText('Pregame odds favored Stars.')).toBeVisible();
   await expect(page.getByText('Up from 3rd to 2nd · Wild-card spot')).toBeVisible();
   await expect.poll(() => page.evaluate(async () => (await readSportsCache('finals', 'nhl:503'))?.result.home.score)).toBe('2');
   nextDayBoard = true;
@@ -122,6 +123,91 @@ test('cross-region matchups are labeled on Home and the game page', async ({ pag
   await expect(page.locator('.score-hero .region-matchup')).toHaveText('Chicago vs Bay Area');
   expect(await page.evaluate(() => regionMatchup('mlb', 4, 16))).toBe('');
   expect(await page.evaluate(() => regionMatchup('nhl', 1, 18))).toBe('');
+});
+
+test('a non-odds upset keeps its pregame evidence without using postgame standings to guess', async ({ page }) => {
+  await page.clock.pauseAt(new Date(+NOW + 1000));
+  let final = false, calls = 0;
+  const boardGames = () => {
+    const seen = game('630', '1', '25', final ? 'post' : 'pre', 1, [4, 2], final ? 'Final' : '');
+    if (!final) return [seen];
+    return [seen, game('631', '1', '25', 'post', 2, [4, 2], 'Final')];
+  };
+  await page.route(/\/nhl\/scoreboard$/, route => {
+    calls++;
+    return route.fulfill({ json:{ events:boardGames() } });
+  });
+  await page.route(/\/nhl\/standings\?/, route => {
+    const data = standings(37);
+    data.children.push({ name:'Eastern Conference', standings:{ entries:[{ team:clubs['1'], stats:[
+      { name:'points', value:16 }, { name:'gamesPlayed', value:30 }, { name:'wins', value:8 },
+    ] }] } });
+    return route.fulfill({ json:data });
+  });
+  await page.route(/\/nhl\/teams\/18\/schedule\?/, route => route.fulfill({ json:{ team:clubs['18'], season:{ year:2027 }, events:[] } }));
+  await page.goto('/?view=bayarea#/t/nhl/18');
+  await expect(page.getByText('Cheer for Bruins · root against Stars')).toBeVisible();
+  expect(calls).toBe(1);
+  const standingsBasis = 'Pregame points per game · Stars 1.33, Bruins 0.53.';
+  final = true;
+  await page.clock.setSystemTime(new Date(+NOW + 180e3));
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  const tracked = page.locator('.race-card').filter({ has:page.locator('a[href="#/g/nhl/630"]') });
+  const unseen = page.locator('.race-card').filter({ has:page.locator('a[href="#/g/nhl/631"]') });
+  await expect(tracked).toContainText('Helpful upset');
+  await expect(tracked).toContainText(standingsBasis);
+  await expect(unseen).toContainText('Helpful final');
+  expect(calls).toBe(2);
+  await page.reload();
+  await expect(tracked).toContainText(standingsBasis);
+  await expect(unseen).toContainText('Helpful final');
+});
+
+test('upset evidence uses records, college rankings, streaks, and only prior confirmed matchups', async ({ page }) => {
+  await page.goto('/#/');
+  const result = await page.evaluate(() => {
+    const winner = { id:'1', name:'Bruins' }, rival = { id:'25', name:'Stars' };
+    const record = summary => ({ records:[{ type:'total', summary }] });
+    const ranked = current => ({ curatedRank:{ current } });
+    const stats = (a, b) => new Map([[winner.id, { st:a }], [rival.id, { st:b }]]);
+    const streaks = stats({ streak:{ displayValue:'L3' } }, { streak:{ displayValue:'W4' } });
+    const form = stats({ 'Last Ten Games':{ summary:'2-8' } }, { 'Last Ten Games':{ summary:'8-2' } });
+    const g = { id:'640', league:'nhl', date:new Date() }, now = +g.date;
+    const event = (id, time, rivalWon = true, completed = true) => ({
+      id, date:new Date(now + time).toISOString(),
+      statusType:{ state:completed ? 'post' : 'in', completed },
+      competitors:[{ team:winner, homeAway:'away', score:rivalWon ? '2' : '4', winner:!rivalWon },
+        { team:rival, homeAway:'home', score:rivalWon ? '4' : '2', winner:rivalWon }],
+    });
+    const series = entries => rememberMatchupSeries('nhl', g.id, [{ type:'season', events:entries }]);
+    const hist = () => matchupUpsetReason(g, winner.id, rival.id, rival.name);
+    const older = [event('a', -48*H), event('b', -120*H)];
+    series([...older, event('a', -48*H), event(g.id, -H), event('future', H), event('live', -H, true, false)]);
+    const insufficient = hist();
+    series([...older, event('c', -240*H)]);
+    const history = hist();
+    series([...older, event('c', -240*H), event('d', -H, false)]);
+    return {
+      ranked:pregameUpsetReason('college-football', winner, rival, ranked(99), ranked(8)),
+      weakRanking:pregameUpsetReason('college-football', winner, rival, ranked(24), ranked(21)),
+      records:pregameUpsetReason('nba', winner, rival, record('5-14'), record('17-4')),
+      smallSample:pregameUpsetReason('nba', winner, rival, record('0-3'), record('3-0')),
+      streaks:pregameUpsetReason('nfl', winner, rival, null, null, streaks),
+      form:pregameUpsetReason('mlb', winner, rival, null, null, form),
+      insufficient, history, endedStreak:hist(),
+    };
+  });
+  expect(result).toEqual({
+    ranked:'Unranked Bruins faced No. 8 Stars.',
+    weakRanking:'',
+    records:'Pregame records · Stars 17–4, Bruins 5–14.',
+    smallSample:'',
+    streaks:'Stars had won 4 straight. Bruins had lost 3 straight.',
+    form:'Stars had won 8 of its last 10. Bruins had lost 8 of its last 10.',
+    insufficient:'',
+    history:'Stars won the three most recent meetings in the available results.',
+    endedStreak:'',
+  });
 });
 
 test('enabling Local bias starts refreshing a live rival while the local team is idle', async ({ page }) => {
