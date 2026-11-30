@@ -185,3 +185,30 @@ test('a forced schedule refresh asks ESPN without waiting on browser storage', a
   });
   expect(r).toEqual(['99']); // only the forced one: the normal path still waits to see if a saved copy is fresh enough
 });
+
+test('Refresh now on a cold Team Schedule starts ESPN requests while storage is pending', async ({ page }) => {
+  await page.clock.pauseAt(new Date(+NOW + 60e3));
+  await page.addInitScript(() => {
+    const request = {};
+    Object.defineProperty(indexedDB, 'open', { value:() => request });
+    window.releaseSportsCache = () => request.onerror();
+  });
+  const requests = [];
+  await page.route(/\/nba\/(teams\/5\/schedule|scoreboard)(\?|$)/, route => {
+    const url = new URL(route.request().url());
+    const seasonType = url.searchParams.get('seasontype');
+    requests.push(seasonType || 'scoreboard');
+    return route.fulfill({ json:{ team:CAVS, season:{ year:2027 },
+      events:seasonType === '2' ? [game(EVENT, CAVS, 'post', '101')] : [] } });
+  });
+
+  await page.goto('/#/t/nba/5');
+  await expect(page.locator('#app .loading')).toHaveText('Loading team…');
+  expect(requests).toEqual([]);
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await expect.poll(() => [...requests].sort(), { timeout:3000 }).toEqual(['2', '3', 'scoreboard']);
+  await page.evaluate(() => window.releaseSportsCache());
+  await expect(page.locator(`.srow[href="#/g/nba/${EVENT}"]`)).toContainText('101–97');
+  await expect(page.locator('#updated')).toContainText('Updated');
+  expect(requests.sort()).toEqual(['2', '3', 'scoreboard']);
+});
