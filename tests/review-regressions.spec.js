@@ -408,6 +408,99 @@ test('live redraws include corrected player stats and existing plays at the same
   await expect(page.getByText('Corrected play', { exact:true })).toBeVisible();
 });
 
+test('Local bias filters Gamecast and Summary insights before ranking them', async ({ page }) => {
+  const summary = nbaSummary();
+  const players = [TEAM_A, TEAM_B].map((team, i) => ({ team, statistics:[{ keys:['points', 'rebounds', 'assists'],
+    athletes:[{ athlete:{ id:String(70 + i), displayName:i === 0 ? 'Local Player' : 'Visiting Player' }, stats:['18', '12', '11'] }] }] }));
+  const teams = [TEAM_A, TEAM_B].map((team, i) => ({ team, statistics:[
+    { name:'threePointFieldGoalsMade-threePointFieldGoalsAttempted', displayValue:i === 0 ? '2-24' : '5-24' },
+  ] }));
+  summary.boxscore = { players, teams };
+  await page.route(/\/summary\?event=/, route => route.fulfill({ json:summary }));
+  await page.goto('/#/g/nba/' + EVENT);
+  const insights = page.locator('.panel .box').filter({ has:page.getByRole('heading', { name:/^In-game insights/ }) }).locator('li');
+  const bias = page.locator('#bias');
+  const localHighlight = 'Local Player (CLE) has a triple-double.';
+  const opponentStruggle = 'GS is 5 for 24 from three.';
+  const neutral = [localHighlight, 'Visiting Player (GS) has a triple-double.', 'CLE is 2 for 24 from three.'];
+  await expect(insights).toHaveText([localHighlight, opponentStruggle]);
+  await bias.click();
+  await expect(insights).toHaveText(neutral);
+
+  summary.header.competitions[0].status.type = { state:'post', name:'STATUS_FINAL', completed:true, shortDetail:'Final' };
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await page.getByRole('tab', { name:'Summary', exact:true }).click();
+  await expect(insights).toHaveText(neutral);
+  await bias.click();
+  await expect(insights).toHaveText([localHighlight, opponentStruggle]);
+
+  // Both Chicago baseball teams are local. A matchup between them keeps the full insights.
+  await page.goto('/?view=chicago#/');
+  const crosstown = await page.evaluate(() => insightsBox(
+    { league:'mlb', home:{ team:{ id:4 } }, away:{ team:{ id:'16' } } },
+    [{ who:'cubs', teamId:16, positive:true, score:3, text:'Cubs highlight' },
+      { who:'sox', teamId:4, positive:false, score:2, text:'White Sox struggle' }],
+  ));
+  expect(crosstown).toContain('Cubs highlight');
+  expect(crosstown).toContain('White Sox struggle');
+});
+
+test('Local bias keeps the right insights in football, baseball, soccer, and hockey', async ({ page }) => {
+  await page.goto('/?view=bayarea#/');
+  const items = await page.evaluate(() => {
+    const makeGame = (league, localId, opponentId, abbr, boxscore, plays = []) => {
+      const home = { team:{ id:localId, abbreviation:abbr }, score:'2' };
+      const away = { team:{ id:opponentId, abbreviation:'OPP' }, score:'1' };
+      return { league, state:'in', home, away, s:{ boxscore, plays }, byId:id => [home, away].find(c => c.team.id === String(id)) };
+    };
+    const athlete = (id, displayName, stats) => ({ athlete:{ id, displayName }, stats });
+    const playerTeam = (id, abbreviation, statistics) => ({ team:{ id, abbreviation }, statistics });
+    const list = html => {
+      const node = document.createElement('div');
+      node.innerHTML = html;
+      return [...node.querySelectorAll('li')].map(li => li.textContent);
+    };
+    const football = (id, abbr, side) => playerTeam(id, abbr, ['passing', 'interceptions'].map((name, i) =>
+      ({ name, keys:['interceptions'], athletes:[athlete(side + i, `${side} ${i ? 'Defender' : 'Quarterback'}`, ['2'])] })));
+    view.fbi = { logs:Object.fromEntries(['Local0', 'Local1', 'Opponent0', 'Opponent1'].map(id => [id, [{ st:{ interceptions:0 } }]])) };
+    const nfl = list(fbInsights(makeGame('nfl', '25', '3', 'SF', {
+      players:[football(25, 'SF', 'Local'), football('3', 'OPP', 'Opponent')],
+    })));
+    view.fbi = null;
+    const hitter = (id, abbr, name) => playerTeam(id, abbr, [
+      { type:'batting', keys:['homeRuns'], athletes:[athlete(id, name, ['2'])] },
+    ]);
+    const mlb = list(baseInsights(makeGame('mlb', '26', '11', 'SF', {
+      players:[hitter('26', 'SF', 'Local Hitter'), hitter('11', 'OPP', 'Opponent Hitter')],
+    })));
+    const goals = (id, name) => [1, 2].map(n => ({ scoringPlay:true, team:id == null ? undefined : { id },
+      text:`Goal! Earthquakes ${n}, Visitors 0. ${name} (Team) right footed shot.` }));
+    const mls = list(soccerInsights(makeGame('usa.1', '191', '5', 'SJ', {}, [
+      ...goals(191, 'Local Scorer'), ...goals('5', 'Opponent Scorer'), ...goals(null, 'Unknown Scorer'),
+    ])));
+    const goalie = (id, name, saves) => athlete(id, name, ['20', saves]);
+    view.nx = { players:{
+      18:{ goalkeeping:[{ id:'g1', vals:{ savePct:{ displayValue:'.920' } } }] },
+      21:{ goalkeeping:[{ id:'g2', vals:{ savePct:{ displayValue:'91.0%' } } }] },
+    } };
+    const nhl = list(nhlInsights(makeGame('nhl', '18', '21', 'SJ', {
+      players:[
+        playerTeam('18', 'SJ', [{ name:'goalies', keys:['shotsAgainst', 'saves'], athletes:[goalie('g1', 'Local Goalie', '17'), goalie('g3', 'No Season Data', '20')] }]),
+        playerTeam('21', 'OPP', [{ name:'goalies', keys:['shotsAgainst', 'saves'], athletes:[goalie('g2', 'Opponent Goalie', '16')] }]),
+      ],
+    }, [{ period:{ number:1 }, clock:{ displayValue:'15:00' }, type:{ text:'Stoppage' } }])));
+    view.nx = null;
+    return { nfl, mlb, mls, nhl };
+  });
+  expect(items.nfl).toEqual([
+    'Local Defender (SF) has 2 interceptions in this game, after none in his previous 1 game.',
+    'Opponent Quarterback (OPP) has 2 interceptions in this game, after none in his previous 1 game.',
+  ]);
+  expect(items.mlb).toEqual(['Local Hitter (SF) has 2 home runs.']);
+  expect(items.mls).toEqual(['Local Scorer has scored twice.']);
+  expect(items.nhl).toEqual(['Opponent Goalie (OPP) has stopped 16 of 20, .800 tonight vs 91.0% this season.']);
+});
+
 test('football insights retry failed game logs without duplicating pending or successful requests', async ({ page }) => {
   const summary = structuredClone(nflSummary);
   const home = summary.header.competitions[0].competitors.find(c => c.homeAway === 'home');
