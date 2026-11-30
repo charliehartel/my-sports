@@ -514,6 +514,7 @@ function setLocalBias(on){
   }
 }
 const FETCH_MS = 15000; // a request that hangs would otherwise stop the live refresh loop, which only reschedules once a request settles
+// Options object, not a plain number: getJSON is also used as a .map() callback, which passes the index as the second argument.
 async function getJSON(url, { timeout = FETCH_MS, cache } = {}){
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeout);
@@ -728,7 +729,7 @@ function bayPill(bay){
 const sbQuery = league => league === 'college-football' ? '?groups=80' : ''; // FBS, not just the top 25
 const teamSchedules = new Map(), scoreboards = new Map(), confirmedFinals = new Map();
 const SCHEDULE_MS = 5*60e3, STALE_SCORES_MS = 24*H;
-const SCOREBOARD_MS = 5000;
+const SCOREBOARD_MS = 5000, CONFIRMED_FINALS_MAX = 500;
 function leagueScoreboard(league, maxAge = 0){
   return cachedResponse(scoreboards, league, maxAge, () => getEvents(`${API}/${SPORT[league]}/${league}/scoreboard${sbQuery(league)}`));
 }
@@ -762,7 +763,11 @@ function recordFinal(league, id, status, home, away, source, fetchedAt, provider
   if (!isConfirmedFinal(status, home, away)) return;
   const key = gameKey(league, id);
   let entry = confirmedFinals.get(key);
-  if (!entry) { entry = { sources:new Map(), result:null }; confirmedFinals.set(key, entry); }
+  if (!entry) {
+    entry = { sources:new Map(), result:null }; confirmedFinals.set(key, entry);
+    // The page can stay open for days: keep the most recent finals (Map order is insertion order)
+    if (confirmedFinals.size > CONFIRMED_FINALS_MAX) confirmedFinals.delete(confirmedFinals.keys().next().value);
+  }
   const next = { status, home:{ score:scoreOf(home.score), winner:!!home.winner }, away:{ score:scoreOf(away.score), winner:!!away.winner }, fetchedAt, providerAt };
   const previous = entry.sources.get(source);
   if (previous) {
@@ -1314,7 +1319,9 @@ async function showGame(league, id){
     const home = hc.competitors.find(c => c.homeAway === 'home'), away = hc.competitors.find(c => c.homeAway === 'away');
     recordFinal(league, id, hc.status?.type, home, away, 'summary', game.fetchedAt.getTime(), game.espnAt?.getTime());
     const g = gameCtx(), { state } = g;
-    const sitKey = `${hc.status?.period ?? ''}|${ids.at(-1) ?? ''}|${scoreOf(home?.score) ?? ''}|${scoreOf(away?.score) ?? ''}`;
+    // A new period or score drops the scoreboard situation. A new play doesn't: the scoreboard refresh right after it replaces
+    // the situation, and clearing it would blank the NFL timeouts left, which have no other source, on every play.
+    const sitKey = `${hc.status?.period ?? ''}|${scoreOf(home?.score) ?? ''}|${scoreOf(away?.score) ?? ''}`;
     if (state !== 'in' || game.sitKey !== sitKey) game.sit = null;
     game.sitKey = sitKey;
     const regional = state !== 'post' && league === 'nfl' && bay.bay?.regional;
@@ -2905,7 +2912,8 @@ async function playerGameLog(g, id){
   const url = `${pxWeb(g)}/athletes/${encodeURIComponent(id)}/gamelog${season ? `?season=${encodeURIComponent(season)}` : ''}`;
   const games = await cachedResponse(seasonGameLogs, url, GAME_LOG_MS, async () => {
     const data = await getJSON(url);
-    if (!Array.isArray(data?.seasonTypes)) throw new Error('Player game log unavailable');
+    // A player with no games this season comes back without seasonTypes: an empty log, kept like any other
+    if (!data || typeof data !== 'object') throw new Error('Player game log unavailable');
     return normalizePlayerGameLog(data);
   });
   const before = Date.parse(g.comp.date);

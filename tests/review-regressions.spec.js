@@ -374,6 +374,44 @@ test('player log requests are shared by season and filtered separately for each 
   expect(years.sort()).toEqual([2025, 2026]);
 });
 
+test('a player with no games this season gets an empty log, kept instead of re-requested', async ({ page }) => {
+  let requests = 0;
+  await page.route(/\/athletes\/77\/gamelog\?/, route => { requests++; return route.fulfill({ json:{ filters:[] } }); });
+  await page.goto('/#/');
+  const r = await page.evaluate(async () => {
+    const g = { league:'nba', s:{ header:{ season:{ year:2026 } } }, comp:{ date:'2026-11-29T00:00:00Z' } };
+    return [await playerGameLog(g, '77'), await playerGameLog(g, '77')];
+  });
+  expect(r).toEqual([[], []]);
+  expect(requests).toBe(1);
+});
+
+test('Gamecast keeps the NFL situation, and the timeouts left with it, through a new play', async ({ page }) => {
+  const id = String(nflSummary.header.id);
+  const { competitors, status } = nflSummary.header.competitions[0];
+  const summary = structuredClone(nflSummary);
+  const release = deferred();
+  let boards = 0;
+  await page.route(/\/summary\?event=/, route => route.fulfill({ json:summary }));
+  await page.route(/\/football\/nfl\/scoreboard$/, async route => {
+    if (++boards > 1) await release.promise; // the second scoreboard is slow to answer
+    return route.fulfill({ json:{ events:[{ id, competitions:[{ status, competitors,
+      situation:{ possession:'8', downDistanceText:'2nd & 8 at DET 34', homeTimeouts:2, awayTimeouts:3 } }] }] } });
+  });
+  try {
+    await page.goto(`/#/g/nfl/${id}`);
+    await expect.poll(() => page.evaluate(() => view.sit?.homeTimeouts)).toBe(2);
+    // a new play, same period and score
+    const drive = summary.drives?.current || summary.drives?.previous?.at(-1);
+    drive.plays = [...(drive.plays || []), { ...drive.plays.at(-1), id:'new-play-1', text:'A new play.' }];
+    await page.getByRole('button', { name:'Refresh now' }).click();
+    await expect.poll(() => page.evaluate(() => view.seen?.has('new-play-1'))).toBe(true);
+    expect(await page.evaluate(() => view.sit?.homeTimeouts)).toBe(2);
+  } finally {
+    release.resolve();
+  }
+});
+
 test('preview refresh retries unavailable player stats and keeps successful responses', async ({ page }) => {
   const summary = nbaSummary('pre');
   const athlete = { id:'99', displayName:'Injured Player' };
