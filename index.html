@@ -500,6 +500,89 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
+// Browser storage is optional. A blocked or stalled read falls back to the in-memory cache and ESPN.
+const SPORTS_CACHE = 'my-sports-data', SPORTS_CACHE_WAIT_MS = 750;
+const sportsCacheLimits = { schedules:{ max:64, age:24*H }, finals:{ max:500, age:30*24*H } };
+let sportsCacheConnection;
+function sportsCache(){
+  return sportsCacheConnection ||= new Promise(resolve => {
+    let settled = false;
+    const timeout = setTimeout(() => finish(null), SPORTS_CACHE_WAIT_MS);
+    function finish(db){
+      settled = true;
+      clearTimeout(timeout);
+      resolve(db);
+    }
+    try {
+      const request = indexedDB.open(SPORTS_CACHE, 1);
+      request.onupgradeneeded = () => {
+        for (const name of Object.keys(sportsCacheLimits)) {
+          request.result.createObjectStore(name, { keyPath:'key' }).createIndex('at', 'at');
+        }
+      };
+      request.onerror = request.onblocked = () => finish(null);
+      request.onsuccess = () => {
+        const db = request.result;
+        if (settled) { db.close(); return; }
+        db.onversionchange = () => db.close();
+        finish(db);
+      };
+    } catch { finish(null); }
+  });
+}
+async function readSportsCache(name, key){
+  const db = await sportsCache();
+  if (!db) return null;
+  return new Promise(resolve => {
+    const timeout = setTimeout(() => resolve(null), SPORTS_CACHE_WAIT_MS);
+    const finish = value => { clearTimeout(timeout); resolve(value); };
+    try {
+      const rows = db.transaction(name).objectStore(name);
+      const request = key == null ? rows.getAll() : rows.get(key);
+      request.onsuccess = () => finish(request.result);
+      request.onerror = () => finish(null);
+    } catch { finish(null); }
+  });
+}
+function pruneSportsCache(rows, { max, age }){
+  const count = rows.count();
+  count.onsuccess = () => {
+    let excess = count.result - max;
+    const expiry = Date.now() - age;
+    const oldest = rows.index('at').openKeyCursor();
+    oldest.onsuccess = () => {
+      const cursor = oldest.result;
+      if (!cursor || (excess <= 0 && cursor.key >= expiry)) return;
+      rows.delete(cursor.primaryKey);
+      excess--;
+      cursor.continue();
+    };
+  };
+}
+const savedSportsWrites = new Map();
+function saveSportsCache(name, row, merge){
+  let batch = savedSportsWrites.get(name);
+  if (batch) { batch.set(row.key, row); return; }
+  batch = new Map([[row.key, row]]);
+  savedSportsWrites.set(name, batch);
+  queueMicrotask(async () => {
+    savedSportsWrites.delete(name);
+    const db = await sportsCache();
+    if (!db) return;
+    try {
+      const rows = db.transaction(name, 'readwrite').objectStore(name);
+      let remaining = batch.size;
+      for (const item of batch.values()) {
+        const existing = rows.get(item.key);
+        existing.onsuccess = () => {
+          const next = merge(existing.result, item);
+          if (next) rows.put(next);
+          if (--remaining === 0) pruneSportsCache(rows, sportsCacheLimits[name]);
+        };
+      }
+    } catch {} // A closed or unavailable database must not affect the current scores.
+  });
+}
 // Local bias: favor and celebrate this region's teams (my team first, goal lights, win banners). On by default; one setting per region.
 const LOCAL_BIAS_KEY = `localBias:${VIEW_KEY}`;
 let localBias = store.get(LOCAL_BIAS_KEY, true) !== false;
@@ -736,17 +819,65 @@ function leagueScoreboard(league, maxAge = 0){
 async function readSnapshot(cache, key, load){
   try {
     const value = await load();
-    return { value, at:cache.get(key).at, key };
+    const entry = cache.get(key);
+    return { value, at:entry.at, key, restored:entry.restored };
   } catch (error) {
     const entry = cache.get(key);
     if (entry?.at == null || Date.now() - entry.at >= STALE_SCORES_MS) throw error;
     return { value:entry.value, at:entry.at, key, stale:true };
   }
 }
+function scheduleTeam(t){
+  if (!t) return undefined;
+  return { id:t.id, abbreviation:t.abbreviation, name:t.name, shortDisplayName:t.shortDisplayName, displayName:t.displayName,
+    logo:logoOf(t), color:t.color, recordSummary:t.recordSummary, standingSummary:t.standingSummary };
+}
+function savedEvent(e){
+  const c = e?.competitions?.[0];
+  if (!e?.id || !Number.isFinite(Date.parse(e.date)) || !c) return null;
+  return { id:e.id, date:e.date, season:e.season && { year:e.season.year, type:e.season.type },
+    seasonType:e.seasonType && { name:e.seasonType.name, type:e.seasonType.type }, lastUpdatedAt:e.lastUpdatedAt,
+    competitions:[{
+      status:c.status || e.status, venue:c.venue && { fullName:c.venue.fullName },
+      competitors:(c.competitors || []).map(t => ({ homeAway:t.homeAway, team:scheduleTeam(t.team), score:scoreOf(t.score),
+        winner:t.winner, records:[{ type:'total', summary:recOf(t) }] })),
+      broadcasts:(c.broadcasts || []).map(b => ({ market:typeof b.market === 'string' ? b.market : b.market?.type,
+        names:b.names, media:b.media?.shortName ? { shortName:b.media.shortName } : undefined })),
+    }],
+  };
+}
 // Team pages request numeric IDs while Home can use abbreviations for the same schedules.
-function teamSchedule(url, id, maxAge = SCHEDULE_MS){
-  const key = url.replace(/\/teams\/[^/]+\/schedule/, `/teams/${id}/schedule`);
-  return readSnapshot(teamSchedules, key, () => cachedResponse(teamSchedules, key, maxAge, () => getEvents(url)));
+const scheduleKey = (url, id) => url.replace(/\/teams\/[^/]+\/schedule/, `/teams/${id}/schedule`);
+function restoreSchedule(key){
+  let entry = teamSchedules.get(key);
+  if (!entry) { entry = {}; teamSchedules.set(key, entry); }
+  if (entry.at != null) return Promise.resolve(entry);
+  return entry.restoring ||= readSportsCache('schedules', key).then(saved => {
+    if (saved && saved.at > Date.now() - STALE_SCORES_MS && Array.isArray(saved.value?.events) && entry.at == null) {
+      Object.assign(entry, { at:saved.at, value:saved.value, restored:true });
+    }
+    return entry;
+  });
+}
+async function teamSchedule(url, id, maxAge = SCHEDULE_MS){
+  const key = scheduleKey(url, id), entry = await restoreSchedule(key);
+  return readSnapshot(teamSchedules, key, () => cachedResponse(teamSchedules, key, maxAge, async () => {
+    const data = await getEvents(url);
+    entry.restored = false;
+    try {
+      const value = { team:scheduleTeam(data.team), season:data.season && { year:data.season.year },
+        requestedSeason:data.requestedSeason && { year:data.requestedSeason.year }, events:data.events.map(savedEvent).filter(Boolean) };
+      saveSportsCache('schedules', { key, at:Date.now(), value }, (old, row) => old?.at > row.at ? null : row);
+    } catch {} // A response can still be used this session if it cannot be saved.
+    return data;
+  }));
+}
+async function savedSchedules(urls, id){
+  return Promise.all(urls.map(async url => {
+    const key = scheduleKey(url, id), entry = await restoreSchedule(key);
+    if (entry.at != null && Date.now() - entry.at < STALE_SCORES_MS) return { key, at:entry.at, value:entry.value, stale:true };
+    return null;
+  }));
 }
 const scoreboardSnapshot = (league, maxAge) => readSnapshot(scoreboards, league, () => leagueScoreboard(league, maxAge));
 const gameKey = (league, id) => `${league}:${id}`;
@@ -759,27 +890,51 @@ function newerFinal(current, next){
   }
   return next.fetchedAt > current.fetchedAt;
 }
-function recordFinal(league, id, status, home, away, source, fetchedAt, providerAt){
+function addFinalSource(entry, source, next){
+  const previous = entry.sources.get(source);
+  if (previous) {
+    if (!newerFinal(previous, next)) return false;
+    // A provider may keep serving the same final after a different source reports a correction.
+    if (previous.home.score === next.home.score && previous.away.score === next.away.score &&
+        previous.home.winner === next.home.winner && previous.away.winner === next.away.winner &&
+        previous.status.shortDetail === next.status.shortDetail &&
+        !(Number.isFinite(next.providerAt) && next.providerAt !== previous.providerAt)) return false;
+  }
+  entry.sources.set(source, next);
+  if (!entry.result || newerFinal(entry.result, next)) entry.result = next;
+  return true;
+}
+function mergeSavedFinal(old, row){
+  if (!old) return row;
+  // Another tab may have observed a final correction or a source whose unchanged score is still behind it.
+  for (const [source, result] of row.sources) addFinalSource(old, source, result);
+  old.at = Math.max(old.at, row.at);
+  old.event ||= row.event;
+  return old;
+}
+let finalsRestored;
+function restoreFinals(){
+  return finalsRestored ||= readSportsCache('finals').then(rows => {
+    const expiry = Date.now() - sportsCacheLimits.finals.age;
+    for (const row of (rows || []).filter(row => row.at >= expiry && row.sources instanceof Map && row.result)
+      .sort((a, b) => a.at - b.at).slice(-CONFIRMED_FINALS_MAX)) {
+      confirmedFinals.set(row.key, row);
+    }
+  });
+}
+function recordFinal(league, id, status, home, away, source, fetchedAt, providerAt, event){
   if (!isConfirmedFinal(status, home, away)) return;
   const key = gameKey(league, id);
   let entry = confirmedFinals.get(key);
   if (!entry) {
     entry = { sources:new Map(), result:null }; confirmedFinals.set(key, entry);
-    // The page can stay open for days: keep the most recent finals (Map order is insertion order)
     if (confirmedFinals.size > CONFIRMED_FINALS_MAX) confirmedFinals.delete(confirmedFinals.keys().next().value);
   }
   const next = { status, home:{ score:scoreOf(home.score), winner:!!home.winner }, away:{ score:scoreOf(away.score), winner:!!away.winner }, fetchedAt, providerAt };
-  const previous = entry.sources.get(source);
-  if (previous) {
-    if (!newerFinal(previous, next)) return;
-    // A provider may keep serving the same final after a different source reports a correction.
-    if (previous.home.score === next.home.score && previous.away.score === next.away.score &&
-        previous.home.winner === next.home.winner && previous.away.winner === next.away.winner &&
-        previous.status.shortDetail === next.status.shortDetail &&
-        !(Number.isFinite(providerAt) && providerAt !== previous.providerAt)) return;
+  if (addFinalSource(entry, source, next) && Date.parse(event?.date) >= Date.now() - sportsCacheLimits.finals.age) {
+    entry.event = savedEvent(event);
+    saveSportsCache('finals', { ...entry, key, at:fetchedAt }, mergeSavedFinal);
   }
-  entry.sources.set(source, next);
-  if (!entry.result || newerFinal(entry.result, next)) entry.result = next;
 }
 function applyFinal(g){
   const final = confirmedFinals.get(gameKey(g.league, g.id))?.result;
@@ -790,8 +945,8 @@ function applyFinal(g){
 function observeGame(e, t, snapshot){
   const g = norm(e, t);
   recordFinal(t.league, g.id, (e.competitions?.[0]?.status || e.status)?.type,
-    g.home, g.away, snapshot.key, snapshot.at, Date.parse(e.lastUpdatedAt));
-  return { ...g, fetchedAt:snapshot.at, staleAt:snapshot.stale ? snapshot.at : null };
+    g.home, g.away, snapshot.key, snapshot.at, Date.parse(e.lastUpdatedAt), e);
+  return { ...g, fetchedAt:snapshot.at, staleAt:snapshot.stale || (snapshot.restored && g.state === 'in') ? snapshot.at : null };
 }
 function preferGame(current, next){
   if (!current) return next;
@@ -814,29 +969,43 @@ function mergeGames(lists){
   }
   return [...byId.values()].map(applyFinal);
 }
-async function loadTeam(t, boardRequest, refreshSchedules){
-  const base = `${API}/${t.sport}/${t.league}`;
-  const urls = scheduleUrls(t.league, `${base}/teams/${teamPathId(t)}`);
-  const res = await Promise.allSettled([
-    ...urls.map(url => teamSchedule(url, t.id, refreshSchedules ? 0 : SCHEDULE_MS)),
-    boardRequest,
-  ]);
-  const got = res.map(r => r.status === 'fulfilled' ? r.value : null);
-  const stale = got.filter(s => s?.stale).map(s => s.at);
-  if (!got.some(Boolean)) throw new Error(`Couldn't load the ${t.label} schedule`);
-  const board = got.pop();
+function addSavedFinals(events, t, season){
+  const cutoff = Date.now() - 39*H;
+  for (const [key, entry] of confirmedFinals) {
+    const e = entry.event;
+    if (!e || !key.startsWith(t.league + ':') || events.has(String(e.id)) || Date.parse(e.date) < cutoff) continue;
+    if (season && Number(e.season?.year) !== Number(season)) continue;
+    if (!e.competitions[0].competitors.some(c => String(c.team?.id) === t.id)) continue;
+    events.set(String(e.id), { ...norm(e, t), fetchedAt:entry.result.fetchedAt, postseason:inPlayoffs(e, 0) });
+  }
+}
+const homeScheduleUrls = t => scheduleUrls(t.league, `${API}/${t.sport}/${t.league}/teams/${teamPathId(t)}`);
+function homeTeamGames(t, schedules, board){
   const events = new Map();
   const add = (e, snap) => {
     const id = String(e.id);
     events.set(id, preferGame(events.get(id), observeGame(e, t, snap)));
   };
-  for (const snap of got) for (const e of snap?.value.events || []) add(e, snap);
+  for (const snap of schedules) for (const e of snap?.value.events || []) add(e, snap);
   for (const e of board?.value.events || []) {
     const mine = (e.competitions?.[0]?.competitors || []).some(x =>
       String(x.team?.id) === t.id || (x.team?.abbreviation || '').toLowerCase() === t.abbr);
     if (mine) add(e, board);
   }
-  return { games:[...events.values()], stale, partial:stale.length > 0 || res.some(r => r.status === 'rejected') };
+  addSavedFinals(events, t);
+  return [...events.values()];
+}
+async function loadTeam(t, boardRequest, refreshSchedules){
+  const res = await Promise.allSettled([
+    ...homeScheduleUrls(t).map(url => teamSchedule(url, t.id, refreshSchedules ? 0 : SCHEDULE_MS)),
+    boardRequest,
+  ]);
+  await restoreFinals();
+  const got = res.map(r => r.status === 'fulfilled' ? r.value : null);
+  const stale = got.filter(s => s?.stale).map(s => s.at);
+  const board = got.pop(), games = homeTeamGames(t, got, board);
+  if (!board && !got.some(Boolean) && !games.length) throw new Error(`Couldn't load the ${t.label} schedule`);
+  return { games, stale, partial:stale.length > 0 || res.some(r => r.status === 'rejected') };
 }
 
 const HOME_LIVE_MS = 30e3, HOME_IDLE_MS = 5*60e3, HOME_NEAR_MS = 30*60e3;
@@ -906,7 +1075,17 @@ async function refreshHomeLeague(league, entry, force){
   let games;
   try {
     const board = scoreboardSnapshot(league, force ? 0 : SCOREBOARD_MS);
-    const res = await Promise.allSettled(entry.teams.map(t => loadTeam(t, board, force)));
+    const responses = Promise.allSettled(entry.teams.map(t => loadTeam(t, board, force)));
+    if (!entry.result) {
+      const [schedules] = await Promise.all([Promise.all(entry.teams.map(t => savedSchedules(homeScheduleUrls(t), t.id))), restoreFinals()]);
+      const saved = mergeGames(entry.teams.map((t, i) => homeTeamGames(t, schedules[i], null)));
+      if (saved.length) {
+        const ages = saved.map(g => g.fetchedAt);
+        entry.result = { games:saved, errors:[], at:Math.max(...ages), stale:[], partial:false, checking:true };
+        redrawHome();
+      }
+    }
+    const res = await responses;
     const teams = res.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
     games = mergeGames(teams.map(t => t.games));
     const errors = res.flatMap(r => r.status === 'rejected' ? [r.reason.message] : []);
@@ -1100,6 +1279,7 @@ function renderHome(){
   const partial = results.some(r => r.partial);
   const b = buckets(results.flatMap(r => r.games).map(applyFinal), filter);
   $('#updated').textContent = partial || errors.length ? 'ESPN updates delayed'
+    : results.some(r => r.checking) ? 'Checking ESPN…'
     : results.length ? `Updated ${fmtTime(new Date(Math.max(...results.map(r => r.at))))}` : '';
   const chips = [{key:'all', label:'All teams'}, ...TEAMS].map(t =>
     `<button class="chip" data-filter="${t.key}" aria-pressed="${filter===t.key}">${t.color ? `<span class="sw" style="background:${t.color}"></span>` : ''}${esc(t.label)}</button>`).join('');
@@ -1343,7 +1523,7 @@ async function loadGameSituation(game){
   if (!isCurrentGame(game) || game.sitKey !== key) return;
   const comp = event?.competitions?.[0], status = comp?.status || event?.status;
   recordFinal(game.league, game.id, status?.type, comp?.competitors?.find(c => c.homeAway === 'home'),
-    comp?.competitors?.find(c => c.homeAway === 'away'), game.league, at, Date.parse(event?.lastUpdatedAt));
+    comp?.competitors?.find(c => c.homeAway === 'away'), game.league, at, Date.parse(event?.lastUpdatedAt), event);
   if (gameCtx().state !== 'in') game.sit = null;
   else {
     const summary = game.s.header.competitions[0];
@@ -1378,7 +1558,7 @@ async function showGame(league, id){
   if (document.hidden && game.s) { schedule(() => showGame(league, id), LIVE_MS); return; }
   if (!game.s) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading game…</div>`;
   try {
-    const s = await gameSummary(league, id);
+    const [s] = await Promise.all([gameSummary(league, id), restoreFinals()]);
     if (!active()) return;
     if (isSoccer(league)) soccerPlays(s);
     const hc = s?.header?.competitions?.[0];
@@ -1397,7 +1577,8 @@ async function showGame(league, id){
     game.fetchedAt = new Date(); game.failures = 0;
     game.espnAt = s.meta?.lastUpdatedAt ? new Date(s.meta.lastUpdatedAt) : null;
     const home = hc.competitors.find(c => c.homeAway === 'home'), away = hc.competitors.find(c => c.homeAway === 'away');
-    recordFinal(league, id, hc.status?.type, home, away, 'summary', game.fetchedAt.getTime(), game.espnAt?.getTime());
+    recordFinal(league, id, hc.status?.type, home, away, 'summary', game.fetchedAt.getTime(), game.espnAt?.getTime(),
+      { id, date:hc.date, season:s.header.season, competitions:[hc] });
     const g = gameCtx(), { state } = g;
     const sitKey = `${hc.status?.period ?? ''}|${scoreOf(home?.score) ?? ''}|${scoreOf(away?.score) ?? ''}`;
     const lastPlayId = ids.at(-1);
@@ -4336,6 +4517,17 @@ async function showTeam(league, id, tab, refresh = false){
   const maxAge = refresh ? 0 : SCHEDULE_MS;
   try {
     let primary;
+    if (team.tab === 'schedule' && !team.sched) {
+      const { current, urls } = teamScheduleSelection(team, base);
+      const [cached] = await Promise.all([savedSchedules(urls, id), restoreFinals()]);
+      if (!active()) return;
+      team.info ||= cached.find(s => s?.value.team?.id)?.value.team;
+      if (team.info && cached.some(Boolean)) {
+        applyTeamSchedule(team, cached, null, current);
+        renderTeam();
+        $('#updated').textContent = 'Checking ESPN…';
+      }
+    }
     if (!team.info) {
       primary = await teamSchedule(scheduleUrls(league, base)[0], id, maxAge);
       if (!active()) return;
@@ -4367,16 +4559,28 @@ function pseudoTeam(info, league){
   return { key:'t' + info.id, label:info.shortDisplayName || info.name, league, sport:SPORT[league], abbr:(info.abbreviation || '').toLowerCase(),
            color:hexColor(info.color) || 'var(--accent)', id:String(info.id) };
 }
+function teamScheduleSelection(team, base){
+  const current = !team.season || team.season === team.schedCurrent;
+  return { current, urls:scheduleUrls(team.league, base, current ? '' : `season=${team.season}`) };
+}
 async function loadTeamSchedule(tview, base, maxAge, primary){
-  const t = pseudoTeam(tview.info, tview.league);
-  const current = !tview.season || tview.season === tview.schedCurrent;
-  const urls = scheduleUrls(tview.league, base, current ? '' : `season=${tview.season}`);
+  const { current, urls } = teamScheduleSelection(tview, base);
+  const league = tview.league, id = tview.id;
   const results = await Promise.allSettled([
-    ...urls.map((url, i) => current && i === 0 && primary ? primary : teamSchedule(url, t.id, maxAge)),
-    ...(current ? [scoreboardSnapshot(t.league, maxAge ? SCOREBOARD_MS : 0)] : []),
+    ...urls.map((url, i) => current && i === 0 && primary ? primary : teamSchedule(url, id, maxAge)),
+    ...(current ? [scoreboardSnapshot(league, maxAge ? SCOREBOARD_MS : 0)] : []),
   ]);
+  await restoreFinals();
   const snapshots = results.map(r => r.value);
   const board = current ? snapshots.pop() : null;
+  if (current && snapshots[0]?.value.team?.id) tview.info = snapshots[0].value.team;
+  applyTeamSchedule(tview, snapshots, board, current);
+  tview.schedDelayed = results.some(r => r.status === 'rejected' || r.value.stale);
+  const now = Date.now();
+  await refineBay(tview.sched.filter(g => g.state === 'pre' && g.date - now < 8*24*H));
+}
+function applyTeamSchedule(tview, snapshots, board, current){
+  const t = pseudoTeam(tview.info, tview.league);
   const events = new Map();
   const add = (e, snap, i) => {
     const id = String(e.id), existing = events.get(id);
@@ -4393,12 +4597,10 @@ async function loadTeamSchedule(tview, base, maxAge, primary){
     // Playoff matches can reach the scoreboard before the schedule.
     for (const e of board.value.events) if (events.has(String(e.id)) || mine(e)) add(e, board);
   }
+  addSavedFinals(events, t, tview.season || year);
   if (!snapshots.some(Boolean) && !events.size) throw new Error('schedule unavailable');
   if (current && year) tview.schedCurrent = tview.season = year;
-  tview.schedDelayed = results.some(r => r.status === 'rejected' || r.value.stale);
   tview.sched = [...events.values()].map(applyFinal).sort((a, b) => a.date - b.date);
-  const now = Date.now();
-  await refineBay(tview.sched.filter(g => g.state === 'pre' && g.date - now < 8*24*H));
 }
 async function loadTeamStats(tview, base, maxAge){
   const want = tview.statSeason;
