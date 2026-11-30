@@ -502,6 +502,9 @@ const store = {
 };
 // Browser storage is optional. A blocked or stalled read falls back to the in-memory cache and ESPN.
 const SPORTS_CACHE = 'my-sports-data', SPORTS_CACHE_WAIT_MS = 750;
+// The shape of saved rows. A saved schedule stands in for ESPN's reply after a reload, so bump this whenever savedEvent,
+// scheduleTeam or a saved final changes, or code starts reading a field they leave out: older rows are then ignored.
+const SPORTS_CACHE_SHAPE = 1;
 const sportsCacheLimits = { schedules:{ max:64, age:24*H }, finals:{ max:500, age:30*24*H } };
 let sportsCacheConnection;
 function sportsCache(){
@@ -853,24 +856,27 @@ function restoreSchedule(key){
   if (!entry) { entry = {}; teamSchedules.set(key, entry); }
   if (entry.at != null) return Promise.resolve(entry);
   return entry.restoring ||= readSportsCache('schedules', key).then(saved => {
-    if (saved && saved.at > Date.now() - STALE_SCORES_MS && Array.isArray(saved.value?.events) && entry.at == null) {
+    if (saved?.v === SPORTS_CACHE_SHAPE && saved.at > Date.now() - STALE_SCORES_MS && Array.isArray(saved.value?.events) && entry.at == null) {
       Object.assign(entry, { at:saved.at, value:saved.value, restored:true });
     }
     return entry;
   });
 }
 async function teamSchedule(url, id, maxAge = SCHEDULE_MS){
-  const key = scheduleKey(url, id), entry = await restoreSchedule(key);
+  const key = scheduleKey(url, id), restoring = restoreSchedule(key), entry = teamSchedules.get(key);
+  // A saved copy can stand in for ESPN only when one that recent is acceptable. A forced refresh asks ESPN right away and
+  // needs the saved copy only as the fallback if ESPN fails.
+  if (maxAge > 0) await restoring;
   return readSnapshot(teamSchedules, key, () => cachedResponse(teamSchedules, key, maxAge, async () => {
     const data = await getEvents(url);
     entry.restored = false;
     try {
       const value = { team:scheduleTeam(data.team), season:data.season && { year:data.season.year },
         requestedSeason:data.requestedSeason && { year:data.requestedSeason.year }, events:data.events.map(savedEvent).filter(Boolean) };
-      saveSportsCache('schedules', { key, at:Date.now(), value }, (old, row) => old?.at > row.at ? null : row);
+      saveSportsCache('schedules', { key, v:SPORTS_CACHE_SHAPE, at:Date.now(), value }, (old, row) => old?.v === row.v && old.at > row.at ? null : row);
     } catch {} // A response can still be used this session if it cannot be saved.
     return data;
-  }));
+  }).catch(async error => { await restoring; throw error; })); // let readSnapshot fall back to the saved copy
 }
 async function savedSchedules(urls, id){
   return Promise.all(urls.map(async url => {
@@ -905,7 +911,7 @@ function addFinalSource(entry, source, next){
   return true;
 }
 function mergeSavedFinal(old, row){
-  if (!old) return row;
+  if (!old || old.v !== row.v) return row;
   // Another tab may have observed a final correction or a source whose unchanged score is still behind it.
   for (const [source, result] of row.sources) addFinalSource(old, source, result);
   old.at = Math.max(old.at, row.at);
@@ -916,7 +922,7 @@ let finalsRestored;
 function restoreFinals(){
   return finalsRestored ||= readSportsCache('finals').then(rows => {
     const expiry = Date.now() - sportsCacheLimits.finals.age;
-    for (const row of (rows || []).filter(row => row.at >= expiry && row.sources instanceof Map && row.result)
+    for (const row of (rows || []).filter(row => row.v === SPORTS_CACHE_SHAPE && row.at >= expiry && row.sources instanceof Map && row.result)
       .sort((a, b) => a.at - b.at).slice(-CONFIRMED_FINALS_MAX)) {
       confirmedFinals.set(row.key, row);
     }
@@ -933,7 +939,7 @@ function recordFinal(league, id, status, home, away, source, fetchedAt, provider
   const next = { status, home:{ score:scoreOf(home.score), winner:!!home.winner }, away:{ score:scoreOf(away.score), winner:!!away.winner }, fetchedAt, providerAt };
   if (addFinalSource(entry, source, next) && Date.parse(event?.date) >= Date.now() - sportsCacheLimits.finals.age) {
     entry.event = savedEvent(event);
-    saveSportsCache('finals', { ...entry, key, at:fetchedAt }, mergeSavedFinal);
+    saveSportsCache('finals', { ...entry, key, v:SPORTS_CACHE_SHAPE, at:fetchedAt }, mergeSavedFinal);
   }
 }
 function applyFinal(g){

@@ -151,3 +151,37 @@ test('Home still loads scores when IndexedDB is unavailable', async ({ page }) =
   await expect(card(page, EVENT).locator('.sc')).toHaveText(['97', '99']);
   await expect(page.locator('#updated')).toContainText('Updated');
 });
+
+test('saved rows from an older shape are ignored after a reload', async ({ page }) => {
+  let schedules = 0;
+  await page.route(/\/teams\/[^/]+\/schedule/, route => { schedules++; return route.fulfill({ json:{ team:WARRIORS, events:[game(EVENT, WARRIORS, 'pre')] } }); });
+  await page.goto('/?view=bayarea#/');
+  await expect(card(page, EVENT)).toBeVisible();
+  const first = schedules;
+  // rewrite every saved schedule as an older shape, as a previous version of the app would have left it
+  await page.evaluate(async () => {
+    const db = await sportsCache();
+    const rows = await readSportsCache('schedules');
+    await new Promise(done => { const tx = db.transaction('schedules', 'readwrite'); for (const r of rows) tx.objectStore('schedules').put({ ...r, v:0 }); tx.oncomplete = done; });
+  });
+  await page.reload();
+  await expect(card(page, EVENT)).toBeVisible();
+  await expect.poll(() => schedules - first).toBeGreaterThanOrEqual(first); // every schedule asked ESPN again
+  expect((await saved(page, 'schedules')).every(r => r.v === 1)).toBe(true); // and was saved again in the current shape
+});
+
+test('a forced schedule refresh asks ESPN without waiting on browser storage', async ({ page }) => {
+  await page.goto('/#/');
+  const r = await page.evaluate(async () => {
+    readSportsCache = () => new Promise(() => {}); // storage that never answers
+    const realFetch = window.fetch;
+    const asks = []; window.fetch = (url, opts) => { if (/\/teams\/9[89]\/schedule/.test(String(url))) asks.push(String(url).match(/teams\/(\d+)/)[1]); return realFetch(url, opts); };
+    const url = `${API}/basketball/nba/teams/99/schedule?seasontype=2`;
+    teamSchedule(url, '99', 0).catch(() => {});
+    teamSchedule(url.replace('99', '98'), '98').catch(() => {});
+    await new Promise(r => setTimeout(r, 50));
+    window.fetch = realFetch;
+    return asks;
+  });
+  expect(r).toEqual(['99']); // only the forced one: the normal path still waits to see if a saved copy is fresh enough
+});
