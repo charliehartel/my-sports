@@ -254,9 +254,13 @@ test('a refresh shares the pending summary and Gamecast keeps its last usable si
 
     outage = true;
     await page.clock.runFor(5100);
-    await expect(page.locator('#livebar')).toContainText('situation delayed');
+    // one missed scoreboard is routine: no note yet, and the last situation stays
+    await expect.poll(() => page.evaluate(() => view.sitDelayed)).toBe(true);
+    await expect(page.locator('#livebar')).not.toContainText('situation delayed');
     expect(await page.evaluate(() => view.sit?.possession)).toBe('8');
     expect(boards).toBe(2);
+    await page.clock.runFor(10_100);
+    await expect(page.locator('#livebar')).toContainText('situation delayed');
     await page.clock.fastForward(30_100);
     await expect.poll(() => page.evaluate(() => view.sit)).toBeNull();
     await expect(page.locator('#livebar')).not.toContainText('situation delayed');
@@ -435,6 +439,8 @@ test('Gamecast updates possession after a same-score turnover while keeping the 
     await expect(possessionTeam).toHaveCount(1);
     await expect(possessionTeam).toContainText('Bears');
     await expect(page.getByText('Timeouts: CHI 3 · DET 2')).toBeVisible();
+    // the scoreboard is a refresh behind the new play: routine, so the live bar doesn't call it delayed
+    await expect(page.locator('#livebar')).not.toContainText('situation delayed');
     release.resolve();
     await expect.poll(() => page.evaluate(() => !view.situationPending)).toBe(true);
     await expect(field).toHaveText('1st & 10 at CHI 45');

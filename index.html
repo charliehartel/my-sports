@@ -1064,6 +1064,12 @@ function renderHome(){
 let view = {};
 
 const LIVE_MS = 5000, SITUATION_KEEP_MS = 30e3;
+// The scoreboard often trails the summary by a refresh after each play: say the situation is delayed only once that lasts
+const SITUATION_DELAY_NOTE_MS = 10e3;
+function setSitDelayed(game, delayed){
+  if (delayed && !game.sitDelayed) game.sitDelayedSince = Date.now();
+  game.sitDelayed = !!delayed;
+}
 const pendingSummaries = new Map();
 function gameSummary(league, id){
   const url = `${API}/${SPORT[league]}/${league}/summary?event=${encodeURIComponent(id)}`;
@@ -1091,7 +1097,7 @@ function tickLive(){
   el.className = 'livebar' + (stale ? ' stale' : '');
   // One line: how fresh this page is, and the time on ESPN's data
   const espn = view.espnAt ? ` · ESPN ${fmtClockTz(view.espnAt)}` : '';
-  const delayed = view.sit && view.sitDelayed ? ' · situation delayed' : '';
+  const delayed = view.sit && view.sitDelayed && Date.now() - view.sitDelayedSince >= SITUATION_DELAY_NOTE_MS ? ' · situation delayed' : '';
   el.title = `Last updated ${fmtClock(view.fetchedAt)}${view.espnAt ? `, ESPN data as of ${fmtClock(view.espnAt)}` : ''}${delayed ? `, scoreboard details as of ${fmtClock(new Date(view.sitAt))}` : ''}`;
   el.innerHTML = stale
     ? `<span class="dot"></span><b>Updates delayed</b> · updated ${esc(agoText(age))} · retrying`
@@ -1288,7 +1294,7 @@ async function loadGameSituation(game){
     const stalePlay = boardPlay !== game.lastPlayId && (playAtRequest !== game.lastPlayId || game.seen.has(boardPlay));
     const receivingTeam = fam(game.league) === 'nfl' && situation?.possession && footballChangeOfPossession(game.s);
     const stalePossession = receivingTeam && receivingTeam !== String(situation.possession);
-    game.sitDelayed = !situation || stalePlay || !!stalePossession;
+    setSitDelayed(game, !situation || stalePlay || !!stalePossession);
     if (!game.sitDelayed) {
       game.sit = situation;
       game.sitAt = at;
@@ -1335,7 +1341,7 @@ async function showGame(league, id){
       // Position and counts can change on every play. Keep only football's scoreboard-only timeout totals.
       const { homeTimeouts, awayTimeouts } = game.sit;
       game.sit = fam(league) === 'nfl' && (homeTimeouts != null || awayTimeouts != null) ? { homeTimeouts, awayTimeouts } : null;
-      game.sitDelayed = true;
+      setSitDelayed(game, true);
     }
     game.sitKey = sitKey;
     game.lastPlayId = lastPlayId;
