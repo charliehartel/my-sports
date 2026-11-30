@@ -1390,6 +1390,17 @@ test('win probability: a play ESPN logged late doesn\'t split a period in two', 
   expect(r.dividers).toBe(2);
 });
 
+test('box score labels stay small on phones: no iOS text autosizing, small did-not-play reasons', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const css = [...document.styleSheets].flatMap(sh => [...sh.cssRules]).map(x => x.cssText).join('\n');
+    const el = document.createElement('table'); el.innerHTML = '<tr class="divider"><td>Starters</td></tr><tr><td><span class="dnp">Coach\'s decision</span></td></tr>';
+    document.body.append(el);
+    const out = { adjust: /html\s*\{[^}]*text-size-adjust:\s*100%/.test(css), divider: getComputedStyle(el.querySelector('.divider td')).fontSize, dnp: getComputedStyle(el.querySelector('.dnp')).fontSize };
+    el.remove(); return out;
+  });
+  expect(r).toEqual({ adjust: true, divider: '11px', dnp: '11px' });
+});
+
 test('football timeouts show the team that called them, not the team with the ball', async ({ page }) => {
   const r = await page.evaluate(() => {
     const sea = { team: { id: '26', abbreviation: 'SEA', logo: 'https://a.espncdn.com/sea.png' } };
