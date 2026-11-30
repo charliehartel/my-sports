@@ -76,6 +76,7 @@ test('a game error arriving after navigation cannot redraw or restart polling', 
 test('team data from the previous route cannot replace the current team or tab', async ({ page }) => {
   const received = deferred(), release = deferred();
   let requests = 0;
+  await page.route(/\/nba\/standings\?/, route => route.fulfill({ json:{ children:[] } }));
   await page.route(/\/nba\/teams\/(5|9)\/schedule\?/, async route => {
     if (route.request().url().includes('/teams/5/')) {
       requests++;
@@ -110,13 +111,14 @@ test('home fetches standings for final-only leagues and keeps each card in its s
         records:[{ type:'total', summary:'11-8' }] }, { team:TEAM_B, homeAway:'away', score:'97' }],
     }] };
   };
-  await page.route(/\/nba\/teams\/cle\/schedule\?seasontype=2$/, r => r.fulfill({ json:{ events:[
+  await page.route(/\/nba\/teams\/cle\/schedule\?seasontype=2$/, r => r.fulfill({ json:{ team:TEAM_A, events:[
     event('101', 1, 2027), event('102', 25, 2027), event('103', 26, 2026), event('104', 72, 2025),
   ] } }));
   const requests = [];
   await page.route(/\/nba\/standings\?/, r => {
-    const year = Number(new URL(r.request().url()).searchParams.get('season'));
-    requests.push(year);
+    const requested = new URL(r.request().url()).searchParams.get('season');
+    const year = Number(requested || 2027);
+    requests.push(requested ? year : 'default');
     const entries = [TEAM_A, TEAM_B].map((team, i) => ({ team, stats:[
       { name:'wins', value:12 - i }, { name:'losses', value:8 + i },
       { name:'streak', displayValue:year === 2027 ? 'W2' : 'L3' },
@@ -131,6 +133,9 @@ test('home fetches standings for final-only leagues and keeps each card in its s
   await expect(card(101).locator('.win .rec')).toHaveText('11-8');
   await expect(card(104)).toHaveCount(0);
   expect(requests.sort()).toEqual([2026, 2027]);
+  await page.evaluate(() => { location.hash = '#/t/nba/5/standings'; });
+  await expect(page.locator('.stand tr.me')).toBeVisible();
+  expect(requests).toEqual([2026, 2027, 'default']);
 });
 
 test('MLS cards derive streaks from completed matches and reuse the tracked schedule', async ({ page }) => {
@@ -157,7 +162,7 @@ test('MLS cards derive streaks from completed matches and reuse the tracked sche
   await page.goto('/#/');
   const output = await page.evaluate(({ current, schedule }) => {
     const tracked = { league:'usa.1', key:'quakes', color:'blue' };
-    homeSchedules.set(API + '/soccer/usa.1/teams/191/schedule', { at:Date.now(), value:schedule });
+    teamSchedules.set(API + '/soccer/usa.1/teams/191/schedule', { at:Date.now(), value:schedule });
     return (async () => {
       const games = [norm(current, tracked)];
       const first = await fillCardStandings(games), second = await fillCardStandings(games);
@@ -218,6 +223,63 @@ test('live summaries render and poll while the secondary scoreboard is stalled',
   }
 });
 
+test('a refresh shares the pending summary and Gamecast keeps its last usable situation briefly', async ({ page }) => {
+  await page.clock.install();
+  const requested = deferred(), release = deferred();
+  const id = String(nflSummary.header.id);
+  const { competitors, status } = nflSummary.header.competitions[0];
+  let summaries = 0, boards = 0, outage = false, summaryScore;
+  await page.route(/\/summary\?event=/, async route => {
+    if (++summaries === 1) {
+      requested.resolve();
+      await release.promise;
+    }
+    const summary = structuredClone(nflSummary);
+    if (summaryScore) summary.header.competitions[0].competitors.find(c => c.homeAway === 'home').score = summaryScore;
+    await route.fulfill({ json:summary });
+  });
+  await page.route(/\/football\/nfl\/scoreboard$/, route => {
+    boards++;
+    return outage ? route.fulfill({ status:503 }) : route.fulfill({ json:{ events:[{
+      id, competitions:[{ status, competitors, situation:{ possession:'8', downDistanceText:'2nd & 8 at DET 34' } }],
+    }] } });
+  });
+  try {
+    await page.goto(`/#/g/nfl/${id}`);
+    await requested.promise;
+    await page.getByRole('button', { name:'Refresh now' }).click();
+    release.resolve();
+    await expect.poll(() => page.evaluate(() => view.sit?.downDistanceText)).toBe('2nd & 8 at DET 34');
+    expect(summaries).toBe(1);
+
+    outage = true;
+    await page.clock.runFor(5100);
+    // one missed scoreboard is routine: no note yet, and the last situation stays
+    await expect.poll(() => page.evaluate(() => view.sitDelayed)).toBe(true);
+    await expect(page.locator('#livebar')).not.toContainText('situation delayed');
+    expect(await page.evaluate(() => view.sit?.possession)).toBe('8');
+    expect(boards).toBe(2);
+    await page.clock.runFor(10_100);
+    await expect(page.locator('#livebar')).toContainText('situation delayed');
+    await page.clock.fastForward(30_100);
+    await expect.poll(() => page.evaluate(() => view.sit)).toBeNull();
+    await expect(page.locator('#livebar')).not.toContainText('situation delayed');
+
+    outage = false;
+    await page.clock.runFor(5100);
+    await expect.poll(() => page.evaluate(() => view.sit?.possession)).toBe('8');
+
+    // A scoreboard with the previous score can still answer after the new summary.
+    summaryScore = '42';
+    await page.clock.runFor(5100);
+    await expect(page.locator('.hero-grid')).toContainText(summaryScore);
+    await expect.poll(() => page.evaluate(() => !view.situationPending && view.sitDelayed)).toBe(true);
+    expect(await page.evaluate(() => view.sit)).toBeNull();
+  } finally {
+    release.resolve();
+  }
+});
+
 test('live redraws include corrected player stats and existing plays at the same clock', async ({ page }) => {
   const summary = nbaSummary();
   const group = {
@@ -265,17 +327,17 @@ test('football insights retry failed game logs without duplicating pending or su
     home.score = String(20 + ++polls);
     return route.fulfill({ json:summary });
   });
-  await page.route(/\/athletes\/99\/gamelog$/, route =>
+  await page.route(/\/athletes\/99\/gamelog(?:\?|$)/, route =>
     ++failedRequests === 1 ? route.fulfill({ status:503, headers:{ 'access-control-allow-origin':'*' }, json:{ error:'Unavailable' } }) :
       route.fulfill({ json:log }));
-  await page.route(/\/athletes\/100\/gamelog$/, async route => {
+  await page.route(/\/athletes\/100\/gamelog(?:\?|$)/, async route => {
     pendingRequests++;
     pending.resolve();
     await release.promise;
     await route.fulfill({ json:log });
   });
   try {
-    const failure = page.waitForResponse(r => r.url().endsWith('/athletes/99/gamelog') && r.status() === 503);
+    const failure = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/athletes/99/gamelog') && r.status() === 503);
     await page.goto('/#/g/nfl/' + summary.header.id);
     await pending.promise;
     await failure;
@@ -290,6 +352,103 @@ test('football insights retry failed game logs without duplicating pending or su
     await expect(page.locator('.hero-grid')).toContainText('23');
     expect(failedRequests).toBe(2);
     expect(pendingRequests).toBe(1);
+  } finally {
+    release.resolve();
+  }
+});
+
+test('player log requests are shared by season and filtered separately for each game', async ({ page }) => {
+  const years = [];
+  await page.route(/\/athletes\/99\/gamelog\?/, route => {
+    const season = Number(new URL(route.request().url()).searchParams.get('season'));
+    years.push(season);
+    return route.fulfill({ json:{
+      names:['goals'], events:{ early:{ gameDate:`${season}-01-01` }, late:{ gameDate:`${season}-03-01` } },
+      seasonTypes:[{ categories:[{ events:[{ eventId:'early', stats:['1'] }, { eventId:'late', stats:['2'] }] }] }],
+    } });
+  });
+  await page.goto('/#/');
+  const games = await page.evaluate(async () => {
+    const log = (year, month) => playerGameLog({
+      league:'nhl', s:{ header:{ season:{ year } } }, comp:{ date:`${year}-${month}-01` },
+    }, '99').then(plays => plays.map(p => p.id));
+    return Promise.all([log(2025, '02'), log(2025, '04'), log(2026, '02')]);
+  });
+  expect(games).toEqual([['early'], ['late', 'early'], ['early']]);
+  expect(years.sort()).toEqual([2025, 2026]);
+});
+
+test('a player with no games this season gets an empty log, kept instead of re-requested', async ({ page }) => {
+  let requests = 0;
+  await page.route(/\/athletes\/77\/gamelog\?/, route => { requests++; return route.fulfill({ json:{ filters:[] } }); });
+  await page.goto('/#/');
+  const r = await page.evaluate(async () => {
+    const g = { league:'nba', s:{ header:{ season:{ year:2026 } } }, comp:{ date:'2026-11-29T00:00:00Z' } };
+    return [await playerGameLog(g, '77'), await playerGameLog(g, '77')];
+  });
+  expect(r).toEqual([[], []]);
+  expect(requests).toBe(1);
+});
+
+test('a successful HTTP response with a game-log error can retry and recover', async ({ page }) => {
+  let requests = 0;
+  await page.route(/\/athletes\/77\/gamelog\?/, route => route.fulfill({ json:++requests === 1
+    ? { filters:[], message:'ESPN temporarily unavailable' }
+    : { names:['points'], events:{ first:{ gameDate:'2026-11-01T00:00:00Z' } },
+      seasonTypes:[{ categories:[{ events:[{ eventId:'first', stats:['12'] }] }] }] } }));
+  await page.goto('/#/');
+  const result = await page.evaluate(async () => {
+    const g = { league:'nba', s:{ header:{ season:{ year:2027 } } }, comp:{ date:'2026-11-29T00:00:00Z' } };
+    const load = () => playerGameLog(g, '77').then(plays => plays.map(p => p.id));
+    const first = await load().catch(e => e.message);
+    return [first, await load(), await load()];
+  });
+  expect(result).toEqual(['Player game log unavailable', ['first'], ['first']]);
+  expect(requests).toBe(2);
+});
+
+test('Gamecast updates possession after a same-score turnover while keeping the NFL timeout counts', async ({ page }) => {
+  const id = String(nflSummary.header.id);
+  const { competitors, status } = nflSummary.header.competitions[0];
+  const summary = structuredClone(nflSummary);
+  const drive = summary.drives.current;
+  const last = drive.plays.at(-1);
+  const pending = deferred(), release = deferred();
+  let boards = 0, possession = '8', downDistanceText = '1st & 10 at DET 40';
+  await page.route(/\/summary\?event=/, route => route.fulfill({ json:summary }));
+  await page.route(/\/football\/nfl\/scoreboard$/, async route => {
+    if (++boards === 2) {
+      pending.resolve();
+      await release.promise;
+    }
+    return route.fulfill({ json:{ events:[{ id, competitions:[{ status, competitors,
+      situation:{ possession, downDistanceText, homeTimeouts:2, awayTimeouts:3 } }] }] } });
+  });
+  try {
+    await page.goto(`/#/g/nfl/${id}`);
+    const field = page.locator('.fbposs .fbword');
+    await expect(field).toHaveText('1st & 10 at DET 40');
+    const turnover = { ...last, id:'turnover', type:{ text:'Fumble Recovery (Opponent)' }, text:'Detroit fumbles. Chicago recovers.',
+      end:{ ...last.end, team:{ id:'3' }, yardsToEndzone:55, downDistanceText:'1st & 10 at CHI 45' } };
+    drive.plays.push(turnover);
+    summary.drives.previous.find(d => d.id === drive.id)?.plays.push(turnover);
+    await page.getByRole('button', { name:'Refresh now' }).click();
+    await pending.promise;
+    await expect(field).toHaveText('1st & 10 at CHI 45', { timeout:2000 });
+    const possessionTeam = page.locator('.hero-grid .hteam').filter({ has:page.locator('.pball') });
+    await expect(possessionTeam).toHaveCount(1);
+    await expect(possessionTeam).toContainText('Bears');
+    await expect(page.getByText('Timeouts: CHI 3 · DET 2')).toBeVisible();
+    // the scoreboard is a refresh behind the new play: routine, so the live bar doesn't call it delayed
+    await expect(page.locator('#livebar')).not.toContainText('situation delayed');
+    release.resolve();
+    await expect.poll(() => page.evaluate(() => !view.situationPending)).toBe(true);
+    await expect(field).toHaveText('1st & 10 at CHI 45');
+
+    possession = '3';
+    downDistanceText = '2nd & 5 at CHI 50';
+    await page.getByRole('button', { name:'Refresh now' }).click();
+    await expect(field).toHaveText(downDistanceText);
   } finally {
     release.resolve();
   }
@@ -652,6 +811,60 @@ test('a corrected final from a refreshed schedule wins over an older cached scor
   await page.getByRole('button', { name:'Refresh now' }).click();
   await expect(page.locator('#updated')).toHaveText('ESPN updates delayed');
   await expect(scores).toHaveText(['97', '101']);
+  scoreboardDown = false;
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await expect(page.locator('#updated')).toContainText('Updated');
+  await expect(scores).toHaveText(['97', '101']);
+});
+
+test('Home, Team Schedule and Gamecast preserve a confirmed final and share fresh schedule requests', async ({ page }) => {
+  const now = new Date('2026-11-29T22:00:00Z');
+  await page.clock.install({ time:now });
+  const event = (state, score) => ({
+    id:EVENT, date:now.toISOString(), season:{ year:2027, type:2 }, lastUpdatedAt:now.toISOString(),
+    competitions:[{
+      date:now.toISOString(), status:{ type:{ state, completed:state === 'post', shortDetail:state === 'post' ? 'Final' : '4th 3:00' } },
+      competitors:[{ team:TEAM_A, homeAway:'home', score, winner:true }, { team:TEAM_B, homeAway:'away', score:'97' }],
+    }],
+  });
+  const scheduleRequests = [];
+  let schedulesDown = false, boards = 0, summaries = 0;
+  await page.route(/\/nba\/teams\/(?:5|cle)\/schedule\?/, route => {
+    const url = new URL(route.request().url());
+    scheduleRequests.push(url.pathname + url.search);
+    if (schedulesDown) return route.fulfill({ status:503 });
+    return route.fulfill({ json:{ team:TEAM_A, season:{ year:2027 },
+      events:url.searchParams.get('seasontype') === '2' ? [event('post', '102')] : [] } });
+  });
+  await page.route(/\/nba\/scoreboard$/, route => {
+    boards++;
+    return schedulesDown ? route.fulfill({ status:503 }) : route.fulfill({ json:{ events:[event('in', '99')] } });
+  });
+  await page.route(/\/nba\/summary\?event=/, route => {
+    const corrected = ++summaries > 1;
+    const { competitions, season } = event(corrected ? 'post' : 'in', corrected ? '103' : '99');
+    return route.fulfill({ json:{ header:{ competitions, season }, meta:{ lastUpdatedAt:new Date(+now + 60_000).toISOString() } } });
+  });
+
+  await page.goto('/#/');
+  await expect(page.locator('.card .sc')).toHaveText(['97', '102']);
+  await expect(page.locator('.card')).toContainText('Final');
+  await page.locator('.quick a[href="#/t/nba/5"]').click();
+  await expect(page.locator('.srow')).toContainText('102–97');
+  expect(scheduleRequests).toHaveLength(2);
+  expect(boards).toBe(1);
+
+  schedulesDown = true;
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await expect(page.locator('#updated')).toHaveText('ESPN updates delayed');
+  await expect(page.locator('.srow')).toContainText('102–97');
+  await page.locator('.srow').click();
+  await expect(page.locator('.score-hero')).toContainText('Final');
+  await expect(page.locator('.score-hero')).toContainText('102');
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await expect(page.locator('.score-hero')).toContainText('103');
+  await page.locator('#app .back').click();
+  await expect(page.locator('.card .sc')).toHaveText(['97', '103']);
 });
 
 test('a corrected final from either tracked team updates their shared card', async ({ page }) => {
