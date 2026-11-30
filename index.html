@@ -1316,6 +1316,7 @@ function renderHome(){
 let view = {};
 
 const LIVE_MS = 5000, SITUATION_KEEP_MS = 30e3;
+const LONG_BREAK_POLL_MS = 15e3, BREAK_RESUME_WINDOW_MS = 60e3;
 // The scoreboard often trails the summary by a refresh after each play: say the situation is delayed only once that lasts
 const SITUATION_DELAY_NOTE_MS = 10e3;
 function setSitDelayed(game, delayed){
@@ -1451,6 +1452,7 @@ function nhlIntermissionLabel(g){
   if (period === 4) return 'End of OT';
   return g.s.header?.season?.type === 3 ? 'End of ' + (period - 3) + 'OT' : 'End of Shootout';
 }
+const PERIOD_END_PLAY = /^(?:end (?:of )?(?:(?:\d+(?:st|nd|rd|th)|first|second) )?(?:period|quarter|half)|(?:period|quarter|half) end|half[- ]?time)$/i;
 function breakInfo(g){
   if (g.state !== 'in') return null;
   const st = g.st, L = BREAK_SECS[g.league] || (SPORT[g.league] === 'soccer' ? BREAK_SECS.soccer : null);
@@ -1488,9 +1490,18 @@ function breakInfo(g){
   const key = kind === 'Two-minute warning' ? `${kind}|${period}` : `${kind}|${period}|${last?.id || ''}`;
   const wall = !inferred && last?.wallclock ? Date.parse(last.wallclock) : NaN;
   // A wallclock in the future or over an hour old isn't a useful start; use when this page first saw the break.
-  const seen = (view.breakSeen ||= {})[key] ||= Date.now();
-  const start = Number.isFinite(wall) && wall <= Date.now() + 5e3 && Date.now() - wall < 60*60e3 ? Math.min(wall, seen) : seen;
-  return { kind, start, secs };
+  const now = Date.now(), seen = (view.breakSeen ||= {})[key] ||= now;
+  const hasWallclock = Number.isFinite(wall) && wall <= now + 5e3 && now - wall < H;
+  const start = hasWallclock ? Math.min(wall, seen) : seen;
+  const timedEndPlay = hasWallclock && PERIOD_END_PLAY.test(last?.type?.text || '') &&
+    (!last.period?.number || !period || Number(last.period.number) === Number(period));
+  return { kind, start, secs, timedEndPlay };
+}
+function gamePollDelay(brk){
+  // Stay at full speed for short breaks, or if we can't tell how long a break has already lasted.
+  if (!brk?.timedEndPlay || brk.secs < 5*60) return LIVE_MS;
+  const untilResumeWindow = brk.start + brk.secs*1000 - Date.now() - BREAK_RESUME_WINDOW_MS;
+  return Math.max(LIVE_MS, Math.min(LONG_BREAK_POLL_MS, untilResumeWindow));
 }
 const clockText = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 function breakText(b, now = Date.now()){
@@ -1613,7 +1624,7 @@ async function showGame(league, id){
     renderGame();
     setUpdated(state === 'in' ? ' · live' : '');
     if (rawState === 'in') {
-      schedule(() => showGame(league, id), LIVE_MS);
+      schedule(() => showGame(league, id), gamePollDelay(game.brk));
       if (state === 'in' && (fam(league) === 'nfl' || league === 'mlb')) loadGameSituation(game).catch(e => console.warn(e.message));
     } else if (rawState === 'pre' && date - Date.now() < H) {
       schedule(() => showGame(league, id), 60e3);
