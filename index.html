@@ -303,7 +303,8 @@ svg text{font-family:inherit}
 .overview-leader .lbl{font-size:12px;color:var(--muted)}
 .overview-leader .num{font-size:22px;font-weight:800;line-height:1.15}
 .overview-leader .who{font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ov-watch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.ov-watch-grid{display:grid;gap:18px}
+.ov-watch-grid>.race-card+.race-card{border-top:1px solid var(--border);padding-top:14px}
 .ov-card .race-card{border:0;box-shadow:none;padding:0;margin:0;background:none}
 .ov-card .race-card h3{font-size:15px;color:var(--text)}
 .ov-card .race-card h3.race-good{color:var(--good)}
@@ -5450,7 +5451,7 @@ function renderTeamOverview(){
       <section class="ov-part"><h3>Recent results</h3>${scheduleList(finals, 'No recent results this season.')}</section>
     </div></section>
     <section class="ov-sec" aria-labelledby="ov-standings"><h2 class="sec" id="ov-standings">Standings${yearTag(o.raceYear)}</h2>
-    <div class="box ov-card">
+    <div class="box ov-card${watch ? ' ov-split' : ''}">
       <section class="ov-part">
         ${positions ? `<ul class="overview-ranks">${positions}</ul>${streak ? `<div class="ov-sub">${esc(streak)}</div>` : ''}`
           : `<div class="small">${esc(awaiting)}</div>`}
