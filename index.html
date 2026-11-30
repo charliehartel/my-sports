@@ -1092,7 +1092,7 @@ function tickLive(){
   // One line: how fresh this page is, and the time on ESPN's data
   const espn = view.espnAt ? ` · ESPN ${fmtClockTz(view.espnAt)}` : '';
   const delayed = view.sit && view.sitDelayed ? ' · situation delayed' : '';
-  el.title = `Last updated ${fmtClock(view.fetchedAt)}${view.espnAt ? `, ESPN data as of ${fmtClock(view.espnAt)}` : ''}${delayed ? `, possession or count as of ${fmtClock(new Date(view.sitAt))}` : ''}`;
+  el.title = `Last updated ${fmtClock(view.fetchedAt)}${view.espnAt ? `, ESPN data as of ${fmtClock(view.espnAt)}` : ''}${delayed ? `, scoreboard details as of ${fmtClock(new Date(view.sitAt))}` : ''}`;
   el.innerHTML = stale
     ? `<span class="dot"></span><b>Updates delayed</b> · updated ${esc(agoText(age))} · retrying`
     : `<span class="dot"></span><b>Live</b> · updated <span class="ago">${esc(agoText(age))}</span>${esc(espn + delayed)}`;
@@ -1249,11 +1249,16 @@ function isCurrentGame(game){
   const r = currentRoute();
   return view === game && r.name === 'game' && r.league === game.league && r.id === game.id;
 }
+function footballChangeOfPossession(s){
+  const last = gameFlatPlays(s).at(-1);
+  const from = last?.start?.team?.id, to = last?.end?.team?.id;
+  return from != null && to != null && String(from) !== String(to) ? String(to) : '';
+}
 
 async function loadGameSituation(game){
   if (game.situationPending) return;
   game.situationPending = true;
-  const key = game.sitKey;
+  const key = game.sitKey, playAtRequest = game.lastPlayId;
   let event, at;
   try {
     const sb = await leagueScoreboard(game.league, game.sitAt == null ? SCOREBOARD_MS : 0);
@@ -1279,8 +1284,12 @@ async function loadGameSituation(game){
       return score == null || summaryScore == null || String(score) === String(summaryScore);
     });
     const situation = samePeriod && sameScore ? comp?.situation : null;
-    game.sitDelayed = !situation;
-    if (situation) {
+    const boardPlay = String(situation?.lastPlay?.id ?? '');
+    const stalePlay = boardPlay !== game.lastPlayId && (playAtRequest !== game.lastPlayId || game.seen.has(boardPlay));
+    const receivingTeam = fam(game.league) === 'nfl' && situation?.possession && footballChangeOfPossession(game.s);
+    const stalePossession = receivingTeam && receivingTeam !== String(situation.possession);
+    game.sitDelayed = !situation || stalePlay || !!stalePossession;
+    if (!game.sitDelayed) {
       game.sit = situation;
       game.sitAt = at;
     }
@@ -1319,11 +1328,17 @@ async function showGame(league, id){
     const home = hc.competitors.find(c => c.homeAway === 'home'), away = hc.competitors.find(c => c.homeAway === 'away');
     recordFinal(league, id, hc.status?.type, home, away, 'summary', game.fetchedAt.getTime(), game.espnAt?.getTime());
     const g = gameCtx(), { state } = g;
-    // A new period or score drops the scoreboard situation. A new play doesn't: the scoreboard refresh right after it replaces
-    // the situation, and clearing it would blank the NFL timeouts left, which have no other source, on every play.
     const sitKey = `${hc.status?.period ?? ''}|${scoreOf(home?.score) ?? ''}|${scoreOf(away?.score) ?? ''}`;
+    const lastPlayId = ids.at(-1);
     if (state !== 'in' || game.sitKey !== sitKey) game.sit = null;
+    else if (game.sit && game.lastPlayId !== lastPlayId) {
+      // Position and counts can change on every play. Keep only football's scoreboard-only timeout totals.
+      const { homeTimeouts, awayTimeouts } = game.sit;
+      game.sit = fam(league) === 'nfl' && (homeTimeouts != null || awayTimeouts != null) ? { homeTimeouts, awayTimeouts } : null;
+      game.sitDelayed = true;
+    }
     game.sitKey = sitKey;
+    game.lastPlayId = lastPlayId;
     const regional = state !== 'post' && league === 'nfl' && bay.bay?.regional;
     const broadcast = regional ? `${date.toISOString()}|${bay.bay.net}` : null;
     game.bay = game.regionalBay?.broadcast === broadcast ? game.regionalBay.result : bay.bay;
@@ -1525,11 +1540,13 @@ function winBanner(g){
 function hero(g){
   const { comp, home, away, state } = g;
   const st = g.st || comp.status?.type || {}; // the normalized status: a decided game reads Final (see decidedFinal)
+  const possession = state === 'in' && fam(g.league) === 'nfl' &&
+    (view.sit?.possession || footballChangeOfPossession(g.s) || [home, away].find(c => c?.possession)?.team?.id);
   const t = (c) => {
     if (!c) return '<div></div>';
     const cls = state === 'post' ? (c.winner ? 'win' : 'lose') : '';
     const rec = recOf(c);
-    const poss = state === 'in' && fam(g.league) === 'nfl' && (c.possession || String(view.sit?.possession) === String(c.team?.id));
+    const poss = possession && String(possession) === String(c.team?.id);
     // College teams by school ("Stanford", not "Stanford Cardinal"); record and rank on one line
     const name = g.league === 'college-football' ? c.team?.location || c.team?.shortDisplayName : c.team?.shortDisplayName || c.team?.displayName;
     // Pro teams: city over mascot ("San Jose" / "Sharks"), so both sides take the same two lines
@@ -2912,9 +2929,10 @@ async function playerGameLog(g, id){
   const url = `${pxWeb(g)}/athletes/${encodeURIComponent(id)}/gamelog${season ? `?season=${encodeURIComponent(season)}` : ''}`;
   const games = await cachedResponse(seasonGameLogs, url, GAME_LOG_MS, async () => {
     const data = await getJSON(url);
-    // A player with no games this season comes back without seasonTypes: an empty log, kept like any other
-    if (!data || typeof data !== 'object') throw new Error('Player game log unavailable');
-    return normalizePlayerGameLog(data);
+    if (Array.isArray(data?.seasonTypes)) return normalizePlayerGameLog(data);
+    // ESPN sends only the filters when a player has no games in the selected season.
+    if (Array.isArray(data?.filters) && Object.keys(data).length === 1) return [];
+    throw new Error('Player game log unavailable');
   });
   const before = Date.parse(g.comp.date);
   return games.filter(e => e.date < before);

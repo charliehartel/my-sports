@@ -386,27 +386,63 @@ test('a player with no games this season gets an empty log, kept instead of re-r
   expect(requests).toBe(1);
 });
 
-test('Gamecast keeps the NFL situation, and the timeouts left with it, through a new play', async ({ page }) => {
+test('a successful HTTP response with a game-log error can retry and recover', async ({ page }) => {
+  let requests = 0;
+  await page.route(/\/athletes\/77\/gamelog\?/, route => route.fulfill({ json:++requests === 1
+    ? { filters:[], message:'ESPN temporarily unavailable' }
+    : { names:['points'], events:{ first:{ gameDate:'2026-11-01T00:00:00Z' } },
+      seasonTypes:[{ categories:[{ events:[{ eventId:'first', stats:['12'] }] }] }] } }));
+  await page.goto('/#/');
+  const result = await page.evaluate(async () => {
+    const g = { league:'nba', s:{ header:{ season:{ year:2027 } } }, comp:{ date:'2026-11-29T00:00:00Z' } };
+    const load = () => playerGameLog(g, '77').then(plays => plays.map(p => p.id));
+    const first = await load().catch(e => e.message);
+    return [first, await load(), await load()];
+  });
+  expect(result).toEqual(['Player game log unavailable', ['first'], ['first']]);
+  expect(requests).toBe(2);
+});
+
+test('Gamecast updates possession after a same-score turnover while keeping the NFL timeout counts', async ({ page }) => {
   const id = String(nflSummary.header.id);
   const { competitors, status } = nflSummary.header.competitions[0];
   const summary = structuredClone(nflSummary);
-  const release = deferred();
-  let boards = 0;
+  const drive = summary.drives.current;
+  const last = drive.plays.at(-1);
+  const pending = deferred(), release = deferred();
+  let boards = 0, possession = '8', downDistanceText = '1st & 10 at DET 40';
   await page.route(/\/summary\?event=/, route => route.fulfill({ json:summary }));
   await page.route(/\/football\/nfl\/scoreboard$/, async route => {
-    if (++boards > 1) await release.promise; // the second scoreboard is slow to answer
+    if (++boards === 2) {
+      pending.resolve();
+      await release.promise;
+    }
     return route.fulfill({ json:{ events:[{ id, competitions:[{ status, competitors,
-      situation:{ possession:'8', downDistanceText:'2nd & 8 at DET 34', homeTimeouts:2, awayTimeouts:3 } }] }] } });
+      situation:{ possession, downDistanceText, homeTimeouts:2, awayTimeouts:3 } }] }] } });
   });
   try {
     await page.goto(`/#/g/nfl/${id}`);
-    await expect.poll(() => page.evaluate(() => view.sit?.homeTimeouts)).toBe(2);
-    // a new play, same period and score
-    const drive = summary.drives?.current || summary.drives?.previous?.at(-1);
-    drive.plays = [...(drive.plays || []), { ...drive.plays.at(-1), id:'new-play-1', text:'A new play.' }];
+    const field = page.locator('.fbposs .fbword');
+    await expect(field).toHaveText('1st & 10 at DET 40');
+    const turnover = { ...last, id:'turnover', type:{ text:'Fumble Recovery (Opponent)' }, text:'Detroit fumbles. Chicago recovers.',
+      end:{ ...last.end, team:{ id:'3' }, yardsToEndzone:55, downDistanceText:'1st & 10 at CHI 45' } };
+    drive.plays.push(turnover);
+    summary.drives.previous.find(d => d.id === drive.id)?.plays.push(turnover);
     await page.getByRole('button', { name:'Refresh now' }).click();
-    await expect.poll(() => page.evaluate(() => view.seen?.has('new-play-1'))).toBe(true);
-    expect(await page.evaluate(() => view.sit?.homeTimeouts)).toBe(2);
+    await pending.promise;
+    await expect(field).toHaveText('1st & 10 at CHI 45', { timeout:2000 });
+    const possessionTeam = page.locator('.hero-grid .hteam').filter({ has:page.locator('.pball') });
+    await expect(possessionTeam).toHaveCount(1);
+    await expect(possessionTeam).toContainText('Bears');
+    await expect(page.getByText('Timeouts: CHI 3 · DET 2')).toBeVisible();
+    release.resolve();
+    await expect.poll(() => page.evaluate(() => !view.situationPending)).toBe(true);
+    await expect(field).toHaveText('1st & 10 at CHI 45');
+
+    possession = '3';
+    downDistanceText = '2nd & 5 at CHI 50';
+    await page.getByRole('button', { name:'Refresh now' }).click();
+    await expect(field).toHaveText(downDistanceText);
   } finally {
     release.resolve();
   }
