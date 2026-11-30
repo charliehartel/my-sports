@@ -295,6 +295,20 @@ svg text{font-family:inherit}
 .overview-ranks li,.overview-leader{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
 .overview-leader+.overview-leader{border-top:1px solid var(--border);margin-top:7px;padding-top:7px}
 .overview-leader span:last-child{text-align:right}
+.rookie-watch{margin-bottom:16px}
+.rookie-watch h2{margin:0 0 5px;font-size:17px}
+.rookie-watch .small{margin-bottom:8px}
+.rookie-watch th:first-child{position:static}
+.rookie-watch tbody th[scope="row"]{background:inherit;color:var(--text);font-size:inherit;text-align:left;white-space:normal}
+.rookie-watch td strong{font-size:15px}
+.rookie-rank{font-size:12px;color:var(--muted)}
+.rookie-up{color:var(--good)}
+.rookie-down{color:var(--live)}
+.rookie-featured{background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+.rookie-leaders{margin-top:10px}
+.rookie-leaders summary{cursor:pointer;font-size:13px;font-weight:600}
+.rookie-leaders table caption{padding:8px 0 4px;text-align:left;font-weight:700}
+.rookie-leader-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .race-card{display:grid;gap:7px;align-content:start}
 .race-card h3{margin:0;font-size:17px}
 .race-standings-box{border:1px solid var(--border);border-radius:8px;overflow:hidden}
@@ -4634,7 +4648,7 @@ async function showTeam(league, id, tab, refresh = false){
   const team = tview = { ...tview, tab:tab || 'schedule' };
   if (team.l10?.loading || !team.stats) team.l10 = null;
   if (fresh) Object.assign(team, { league, id, schedCurrent:null, statCurrent:null, season:null, info:null, sched:null, stats:null, players:null, statSeason:null, stype:2, nba:null, l10:null, cat:null, sort:null, allCols:false, note:'',
-    stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null, overview:null });
+    stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null, overview:null, rookieLeadersOpen:false });
   if (!tview.info) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading team…</div>`;
   const base = `${API}/${SPORT[league]}/${league}/teams/${id}`;
   const maxAge = refresh ? 0 : SCHEDULE_MS;
@@ -5053,15 +5067,91 @@ function overviewLeaders(league, data){
     return best?.name ? [{ label, detail:best.name, value:best.vals[stat].displayValue ?? best.vals[stat].value }] : [];
   });
 }
+const STENBERG_ID = 8486103;
+const ROOKIE_METRICS = [['goals', 'Goals'], ['assists', 'Assists'], ['points', 'Points']];
+const ROOKIE_SNAPSHOT_KEY = 'nhlRookies:v1', rookieCache = new Map();
+const rookieThroughDate = new Intl.DateTimeFormat(undefined, { month:'short', day:'numeric', timeZone:'UTC' });
+const rookieDate = date => rookieThroughDate.format(new Date(date + 'T12:00:00Z'));
+function validRookieSnapshot(data){
+  const validDay = date => /^\d{4}-\d{2}-\d{2}$/.test(date || '') && Number.isFinite(Date.parse(date));
+  return Number.isInteger(data?.season) && validDay(data.through) && validDay(data.previousThrough)
+    && Date.parse(data.through) - Date.parse(data.previousThrough) === 24*H
+    && Array.isArray(data.players) && data.players.every(player => Number.isInteger(player?.id)
+      && typeof player.name === 'string' && /^[A-Z]{3}$/.test(player.team || '')
+      && ROOKIE_METRICS.every(([key]) => {
+        const m = player.stats?.[key];
+        return Number.isInteger(m?.total) && m.total >= 0 && Number.isInteger(m.rank) && m.rank >= 1
+          && typeof m.tied === 'boolean' && (m.movement === null || Number.isInteger(m.movement));
+      }));
+}
+async function loadRookieWatch(overview, refresh){
+  try {
+    overview.rookies = await cachedResponse(rookieCache, ROOKIE_SNAPSHOT_KEY, refresh ? 0 : STANDINGS_MS, async () => {
+      const data = await getJSON(ROOKIE_URL, { cache:'no-cache' });
+      if (!validRookieSnapshot(data)) throw new Error('Invalid NHL rookie snapshot');
+      if (overview.rookies?.through > data.through) return overview.rookies;
+      store.set(ROOKIE_SNAPSHOT_KEY, data);
+      return data;
+    });
+    overview.rookiesDelayed = false;
+  } catch {
+    overview.rookiesDelayed = true;
+  }
+}
+const rookieRank = metric => (metric.tied ? 'T-' : '') + ordinal(metric.rank);
+const isTopRookie = metric => metric.total > 0 && metric.rank <= 10;
+function rookieMovement(change){
+  if (change === null) return '<span title="First appearance in the rankings">New</span>';
+  if (!change) return '<span title="No rank change">—</span>';
+  return `<span class="rookie-${change > 0 ? 'up' : 'down'}" title="${change > 0 ? 'Up' : 'Down'} ${Math.abs(change)} in rank">${change > 0 ? '↑' : '↓'}${Math.abs(change)}</span>`;
+}
+function renderRookieWatch(overview){
+  if (tview.league !== 'nhl') return '';
+  const sharks = tview.id === '18', data = overview.rookies;
+  const pinnedEmpty = sharks ? '<div class="small">Ivar Stenberg has no rookie totals in this snapshot.</div>' : '';
+  if (!data) return sharks ? `<section class="box rookie-watch"><h2>Rookie watch</h2>
+    <div class="small">${overview.rookiesDelayed ? 'NHL rookie standings are temporarily unavailable.' : 'Loading NHL rookie standings…'}</div></section>` : '';
+  const abbreviation = sharks ? 'SJS' : tview.info.abbreviation?.toUpperCase();
+  const players = data.players.filter(p => p.team === abbreviation &&
+    ((sharks && p.id === STENBERG_ID) || ROOKIE_METRICS.some(([key]) => isTopRookie(p.stats[key]))));
+  if (!players.length && !sharks) return '';
+  const pinned = p => sharks && p.id === STENBERG_ID;
+  players.sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || a.stats.points.rank - b.stats.points.rank);
+  const lines = players.map(p => `<tr${pinned(p) ? ' class="rookie-featured"' : ''}><th scope="row">${esc(p.name)}</th>
+    ${ROOKIE_METRICS.map(([key]) => {
+      const metric = p.stats[key];
+      return `<td class="num"><strong>${metric.total}</strong><div class="rookie-rank">${rookieRank(metric)} · ${rookieMovement(metric.movement)}</div></td>`;
+    }).join('')}</tr>`).join('');
+  const leaderTables = ROOKIE_METRICS.map(([key, title]) => {
+    const top = data.players.filter(p => isTopRookie(p.stats[key])).sort((a, b) => a.stats[key].rank - b.stats[key].rank || a.name.localeCompare(b.name));
+    if (!top.length) return '';
+    return `<table><caption>${title}</caption><thead><tr><th scope="col">Rookie</th><th scope="col">Rank</th><th scope="col">Total</th></tr></thead>
+      <tbody>${top.map(p => `<tr${players.includes(p) ? ' class="rookie-featured"' : ''}><th scope="row">${esc(p.name)}</th>
+        <td class="num">${rookieRank(p.stats[key])}</td><td class="num">${p.stats[key].total}</td></tr>`).join('')}</tbody></table>`;
+  }).join('');
+  const delayed = overview.rookiesDelayed || Date.now() - Date.parse(data.through + 'T12:00:00Z') > 2*24*H;
+  return `<section class="box rookie-watch"><h2>Rookie watch</h2>
+    <div class="small">${delayed ? 'Last available · ' : ''}Through ${rookieDate(data.through)} · Rank change vs ${rookieDate(data.previousThrough)}</div>
+    ${sharks && !players.some(pinned) ? pinnedEmpty : ''}
+    ${lines ? `<table aria-label="Local NHL rookie rankings"><thead><tr><th scope="col">Rookie</th>
+      ${ROOKIE_METRICS.map(([, label]) => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${lines}</tbody></table>` : ''}
+    ${leaderTables ? `<details class="rookie-leaders"${tview.rookieLeadersOpen ? ' open' : ''}><summary>League top 10</summary>
+      <div class="rookie-leader-grid">${leaderTables}</div></details>` : ''}</section>`;
+}
 async function loadTeamOverview(team, base, maxAge, active){
   const { league, id } = team;
   const local = TEAMS.find(t => t.league === league && t.id === String(id));
   team.info ||= { id, displayName:local.label, logo:logoSrc(local, isDarkTheme()),
     abbreviation:local.abbr.toUpperCase(), overviewFallback:true };
   const o = team.overview = { ...team.overview, id, league, info:team.info, delayed:false, loading:true };
+  if (league === 'nhl' && !o.rookies) {
+    const saved = store.get(ROOKIE_SNAPSHOT_KEY, null);
+    if (validRookieSnapshot(saved)) o.rookies = saved;
+  }
   const redraw = () => { if (active()) renderTeam(); };
   redraw();
   if (document.hidden) return;
+  if (league === 'nhl') loadRookieWatch(o, maxAge === 0).then(redraw);
   const boardRequest = scoreboardSnapshot(league, maxAge ? SCOREBOARD_MS : 0);
   const board = boardRequest.catch(() => null);
   const busy = (o.sched || []).some(g => isTodayGame(g)) || (o.watch || []).some(x => isTodayGame(x.g));
@@ -5187,6 +5277,7 @@ function renderTeamOverview(){
     <section class="box"><h2>Recent results</h2>${scheduleList(finals, 'No recent results this season.')}</section>
     <section class="box"><h2>${isSoccer(league) ? 'Season stats' : 'Season leaders'}${statYear ? ` <span class="small">${esc(seasonLabel(league, statYear))}</span>` : ''}</h2>
       ${statRows || `<div class="small">${esc(awaiting)}</div>`}</section></div>
+    ${renderRookieWatch(o)}
     ${key ? newsBlock({ team:key, limit:3 }) : ''}`;
 }
 
@@ -5490,6 +5581,8 @@ function renderPlayerStats(){
     ${derivedUsed.length ? `<div class="note">${derivedUsed.map(c => `${esc(c.label)}: ${esc(c.derived.tip)}`).join(' · ')}. Calculated from season totals.</div>` : ''}</div>`;
 }
 function wireTeam(){
+  const rookies = $('.rookie-leaders');
+  if (rookies) rookies.ontoggle = () => { if (rookies.isConnected) tview.rookieLeadersOpen = rookies.open; };
   const app = $('#app');
   app.querySelectorAll('[data-showall]').forEach(b => b.onclick = () => { tview.showAll = { ...(tview.showAll || {}), [b.dataset.showall]:!tview.showAll?.[b.dataset.showall] }; renderTeam(); });
   app.querySelectorAll('[data-sview]').forEach(b => b.onclick = () => { tview.sview = b.dataset.sview; store.set('standView', tview.sview); renderTeam(); });
@@ -5881,11 +5974,13 @@ function renderStandings(){
 
 /* ---------- News ---------- */
 // Collected every 20 minutes by .github/workflows/news.yml from a fixed list of trusted sources.
-const NEWS_URL = (() => {
+function githubDataUrl(branch, file){
   const owner = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : 'charliehartel';
   const repo = location.hostname.endsWith('.github.io') ? (location.pathname.split('/')[1] || 'my-sports') : 'my-sports';
-  return `https://raw.githubusercontent.com/${owner}/${repo}/news-data/news.json`;
-})();
+  return `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${file}`;
+}
+const NEWS_URL = githubDataUrl('news-data', 'news.json');
+const ROOKIE_URL = githubDataUrl('nhl-rookie-data', 'rookies.json');
 const newsState = { data:null, loading:null, error:null, missing:false, source:'all', checkedAt:null };
 let homeNewsLimit = 8;
 function myTeamKey(){ return VIEW.news && TEAMS.find(t => t.league === tview.league && String(t.id) === String(tview.id))?.key || null; } // News covers only views with a feed

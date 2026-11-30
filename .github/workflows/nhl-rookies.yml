@@ -1,0 +1,44 @@
+name: Publish NHL rookie standings
+on:
+  schedule:
+    - cron: '23 14 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/nhl-rookies.mjs', '.github/workflows/nhl-rookies.yml']
+permissions:
+  contents: write
+concurrency:
+  group: nhl-rookie-data
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate the current and prior daily rankings
+        run: node scripts/nhl-rookies.mjs "$RUNNER_TEMP/rookies.json"
+      - name: Publish to the nhl-rookie-data branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          output="$RUNNER_TEMP/nhl-rookie-data"
+          branch=nhl-rookie-data
+          if git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
+            git fetch --depth=1 origin "refs/heads/$branch"
+            git worktree add -q --detach "$output" FETCH_HEAD
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then exit "$status"; fi
+            git init -q --initial-branch="$branch" "$output"
+          fi
+          cp "$RUNNER_TEMP/rookies.json" "$output/rookies.json"
+          cd "$output"
+          git add rookies.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Update NHL rookie standings"
+          git push -q "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$branch"
