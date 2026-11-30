@@ -187,6 +187,12 @@ td.pl{max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .plays li.goal-mine{background:color-mix(in srgb,#e00000 9%,transparent);box-shadow:inset 4px 0 0 #e00000;margin-left:-10px;padding-left:10px}
 .plays li.goal-mine .txt,.plays li.goal-mine .scr{font-weight:800}
 .plays li.goal-opp{opacity:.55}
+/* Football: my defense picks one off */
+.plays li.pick-mine{background:color-mix(in srgb,var(--pc) 12%,transparent);box-shadow:inset 4px 0 0 var(--pc);margin-left:-10px;padding-left:10px}
+.plays li.pick-mine .fbtag{background:var(--pc);color:#fff}
+.plays li.pick-mine .txt{font-weight:700}
+.pick-banner{display:block;margin-bottom:4px;color:var(--pc);font-weight:900;text-transform:uppercase;letter-spacing:.04em;font-size:13px}
+@media (prefers-color-scheme:dark){.pick-banner{color:color-mix(in srgb,var(--pc) 55%,#fff)}}
 .plays li.goal-opp .txt,.plays li.goal-opp .scr{font-weight:400}
 .fbposs,.fbscore{display:flex;align-items:center;gap:12px}
 .fbposs .logo,.fbscore .logo{width:40px;height:40px}
@@ -1863,6 +1869,15 @@ function goalKind(g, p){
   if (isMine(g.league, p.team?.id)) return 'mine';
   return [g.away, g.home].some(c => isMine(g.league, c?.team?.id)) ? 'opp' : null;
 }
+// Football: the team that picked off the pass, when it's one of mine (Local bias on); pick-sixes already celebrate as touchdowns
+function localPick(g, p){
+  if (fam(g.league) !== 'nfl' || goalKind(g, p)) return null;
+  if (!/^Interception\b/.test(fbPlayLabel(g, p))) return null;
+  const offense = String(p.start?.team?.id || p.possTeam || p.team?.id || '');
+  const d = [g.away, g.home].find(c => c?.team?.id != null && String(c.team.id) !== offense);
+  return d && offense && isMine(g.league, d.team.id) ? d : null;
+}
+const teamTint = (g, c) => hexColor(c?.team?.color) || TEAMS.find(t => t.league === g.league && String(t.id) === String(c?.team?.id))?.color || '#e00000';
 function goalBanner(g, p){
   const c = g.byId(p.team?.id);
   const what = fam(g.league) === 'nfl' ? (FB_SCORE_WORD[p.scoringType?.name] || 'Score').toLowerCase() : 'goal';
@@ -1877,7 +1892,8 @@ function playRow(g, p, clk){
   const gk = goalKind(g, p);
   const pen = g.league === 'nhl' && p.type?.penaltyMinutes != null ? `<span class="penl">Penalty · ${esc(nhlPenLabel(p))}</span>`
     : fam(g.league) === 'nfl' ? fbPlayTag(g, p) : nhlGoalTag(g, p);
-  return `<li class="${p.scoringPlay ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${isNew ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(teamLogoById(g, p.possTeam || p.team?.id), '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p) : ''}${pen}${dd}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`;
+  const pick = localPick(g, p);
+  return `<li class="${p.scoringPlay ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${pick ? ' pick-mine' : ''}${isNew ? ' new' : ''}"${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}><span class="clk">${esc(clk)}</span>${img(teamLogoById(g, p.possTeam || p.team?.id), '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p) : ''}${pick ? `<span class="pick-banner">${esc(pick.team?.shortDisplayName || pick.team?.name || '')} interception!</span>` : ''}${pen}${dd}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`;
 }
 function periodNumber(value){
   const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
