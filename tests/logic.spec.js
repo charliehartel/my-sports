@@ -1452,6 +1452,20 @@ test('local bias toggle redraws at once, without waiting on ESPN', async ({ page
   expect(r).toEqual({ flipped: true, drawn: 1, fetched: 0 });
 });
 
+test('home card: WIN badge comes after the league name, so league names line up', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const mine = TEAMS.find(t => t.league === 'nhl') || TEAMS[0];
+    const g = won => ({ id:'1', league:mine.league, team:mine, state:'post', completed:true, detail:'Final', date:new Date(),
+      home:{ id:mine.id, name:'Mine', abbr:'ME', score:won ? '4' : '2', winner:won }, away:{ id:'9991', name:'Others', abbr:'OT', score:won ? '2' : '4', winner:!won } });
+    const lg = won => { const el = document.createElement('div'); el.innerHTML = card(g(won)); return el.querySelector('.meta .lg'); };
+    const w = lg(true), l = lg(false);
+    return { win:w.innerHTML.replace(/<[^>]+>/g, '|'), badgeLast:w.lastElementChild?.className, loss:l.textContent };
+  });
+  expect(r.win).toMatch(/^[^|]+\|WIN\|$/);
+  expect(r.badgeLast).toBe('wbadge');
+  expect(r.loss).not.toContain('WIN');
+});
+
 test('local bias: my defense\'s takeaways (interceptions, fumble recoveries) get their own flair', async ({ page }) => {
   const r = await page.evaluate(() => {
     const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];

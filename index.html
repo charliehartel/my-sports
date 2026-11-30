@@ -128,7 +128,7 @@ h2.sec .count{color:var(--faint);font-weight:500}
 @media (prefers-reduced-motion:no-preference){.winbanner .confetti i{animation:confetti 1.6s ease-in var(--d) 2 both}}
 @keyframes confetti{0%{opacity:1;transform:translateY(0) rotate(var(--r))}100%{opacity:0;transform:translateY(60px) rotate(calc(var(--r) + 360deg))}}
 .card.localwin{box-shadow:var(--shadow),0 0 0 2px color-mix(in srgb,var(--tc) 70%,transparent)}
-.wbadge{display:inline-block;margin-right:6px;padding:0 6px;border-radius:5px;background:var(--tc);color:#fff;font-size:11px;font-weight:900;line-height:17px}
+.wbadge{display:inline-block;margin-left:6px;letter-spacing:.04em;padding:0 6px;border-radius:5px;background:var(--tc);color:#fff;font-size:11px;font-weight:900;line-height:17px}
 .hteam .tn .pball{display:inline-block;vertical-align:-2px;margin-left:5px}
 .hmid{text-align:center;font-size:13px;color:var(--muted);max-width:128px}
 .hmid .st{font-weight:700;color:var(--text);font-size:15px}
@@ -1074,7 +1074,7 @@ function card(g){
   const foot = [g.broadcast, g.venue].filter(Boolean).join(' · ');
   const won = localWin(g);
   return `<a class="card${won ? ' localwin' : ''}" style="--tc:${g.team.color}" href="#/g/${g.team.league}/${esc(g.id)}">
-    <div class="meta"><span class="lg">${won ? '<span class="wbadge" title="Win">W</span>' : ''}${esc(leagueLabel(g.team.league))}</span>${status}</div>
+    <div class="meta"><span class="lg">${esc(leagueLabel(g.team.league))}${won ? '<span class="wbadge">WIN</span>' : ''}</span>${status}</div>
     ${teamRow(g.away, g)}${teamRow(g.home, g)}
     ${foot ? `<div class="foot">${esc(foot)}</div>` : ''}
     ${bayPill(g.bay)}</a>`;
