@@ -4893,7 +4893,7 @@ function upsetRecord(league, competitor, row){
   const records = competitor?.records || competitor?.record;
   const totals = Array.isArray(records) ? records.find(r => r.type === 'total' || r.name?.toLowerCase() === 'overall') : null;
   // Soccer's scoreboard and standings can present the draw and loss columns in different orders.
-  const match = !isSoccer(league) && String(totals?.summary || totals?.displayValue || '').match(/^(\d+)-(\d+)(?:-(\d+))?$/);
+  const match = !isSoccer(league) && String(totals?.summary || totals?.displayValue || '').trim().match(/^(\d+)-(\d+)(?:-(\d+))?$/);
   if (!match && !row) return null;
   const wins = match ? Number(match[1]) : row.w, losses = match ? Number(match[2]) : row.l;
   const extra = match ? Number(match[3] || 0) : league === 'nhl' ? Number(row.st.otLosses?.value || 0) : row.t;
@@ -4924,7 +4924,11 @@ function pregameUpsetReason(league, winner, rival, winnerComp, rivalComp, rows){
   const streak = (row, side) => Number(String(row?.st.streak?.displayValue || '').match(side)?.[1]);
   const wins = streak(rowB, /^W(\d+)$/i), losses = streak(rowA, /^L(\d+)$/i);
   if (wins >= 4 && losses >= 3) return `${b} had won ${wins} straight. ${a} had lost ${losses} straight.`;
-  const lastTen = row => String(row?.st['Last Ten Games']?.summary || '').match(/^(\d+)-(\d+)(?:-(\d+))?$/);
+  const lastTen = row => {
+    const record = row?.st['Last Ten Games'];
+    const m = String(record?.summary || record?.displayValue || '').match(/^(\d+)-(\d+)(?:-(\d+))?(?:, \d+ PTS)?$/);
+    return m && Number(m[1]) + Number(m[2]) + Number(m[3] || 0) === 10 ? m : null;
+  };
   const lastA = lastTen(rowA), lastB = lastTen(rowB);
   if (lastA && lastB && +lastB[1] >= 8 && +lastA[2] >= 7) return `${b} had won ${lastB[1]} of its last 10. ${a} had lost ${lastA[2]} of its last 10.`;
   return '';

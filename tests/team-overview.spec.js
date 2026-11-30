@@ -172,6 +172,7 @@ test('upset evidence uses records, college rankings, streaks, and only prior con
     const stats = (a, b) => new Map([[winner.id, { st:a }], [rival.id, { st:b }]]);
     const streaks = stats({ streak:{ displayValue:'L3' } }, { streak:{ displayValue:'W4' } });
     const form = stats({ 'Last Ten Games':{ summary:'2-8' } }, { 'Last Ten Games':{ summary:'8-2' } });
+    const shortForm = stats({ 'Last Ten Games':{ summary:'0-7' } }, { 'Last Ten Games':{ summary:'8-0' } });
     const g = { id:'640', league:'nhl', date:new Date() }, now = +g.date;
     const event = (id, time, rivalWon = true, completed = true) => ({
       id, date:new Date(now + time).toISOString(),
@@ -194,6 +195,7 @@ test('upset evidence uses records, college rankings, streaks, and only prior con
       smallSample:pregameUpsetReason('nba', winner, rival, record('0-3'), record('3-0')),
       streaks:pregameUpsetReason('nfl', winner, rival, null, null, streaks),
       form:pregameUpsetReason('mlb', winner, rival, null, null, form),
+      shortForm:pregameUpsetReason('mlb', winner, rival, null, null, shortForm),
       insufficient, history, endedStreak:hist(),
     };
   });
@@ -204,6 +206,7 @@ test('upset evidence uses records, college rankings, streaks, and only prior con
     smallSample:'',
     streaks:'Stars had won 4 straight. Bruins had lost 3 straight.',
     form:'Stars had won 8 of its last 10. Bruins had lost 8 of its last 10.',
+    shortForm:'',
     insufficient:'',
     history:'Stars won the three most recent meetings in the available results.',
     endedStreak:'',
