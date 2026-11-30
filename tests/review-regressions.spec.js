@@ -238,6 +238,92 @@ test('live summaries render and poll while the secondary scoreboard is stalled',
   }
 });
 
+for (const [league, period, status, label, breakSeconds, endPlay] of [
+  ['nfl', 2, 'STATUS_HALFTIME', 'Halftime', 13*60, 'End of Half'],
+  ['nhl', 1, 'STATUS_END_PERIOD', '1st Intermission', 18*60, 'Period End'],
+]) {
+  test(`${league} polls less during a long break and speeds up before play resumes`, async ({ page }) => {
+    const now = new Date('2026-11-29T22:00:00Z'), pausedAt = new Date(+now + 1000);
+    await page.clock.install({ time:now });
+    await page.clock.pauseAt(pausedAt);
+    const summary = nbaSummary();
+    const competition = summary.header.competitions[0];
+    competition.status = { period, displayClock:'0:00',
+      type:{ state:'in', name:status, shortDetail:league === 'nfl' ? 'Halftime' : 'End of 1st' } };
+    const plays = [{ id:'end', period:{ number:period }, type:{ text:endPlay },
+      wallclock:new Date(+pausedAt - (breakSeconds - 91)*1000).toISOString() }];
+    if (league === 'nfl') summary.drives = { previous:[{ plays }] };
+    else summary.plays = plays;
+    let summaries = 0, scoreboards = 0;
+    await page.route(/\/summary\?event=/, route => {
+      summaries++;
+      return route.fulfill({ json:summary });
+    });
+    await page.route(/\/nfl\/scoreboard(?:\?|$)/, route => {
+      scoreboards++;
+      return route.fulfill({ json:{ events:[{ id:EVENT, competitions:[{ status:competition.status, situation:{ possession:'5' } }] }] } });
+    });
+    const calls = () => [summaries, scoreboards];
+    const count = n => [n, league === 'nfl' ? n : 0];
+    const expectPoll = async (n, elapsedMs) => {
+      await expect.poll(calls).toEqual(count(n));
+      await expect.poll(() => page.evaluate(() => +view.fetchedAt)).toBe(+pausedAt + elapsedMs);
+    };
+    await page.goto(`/#/g/${league}/${EVENT}`);
+    await expect(page.locator('.hmid .st')).toHaveText(label);
+    await expectPoll(1, 0);
+    await page.clock.runFor(6000);
+    expect(calls()).toEqual(count(1));
+
+    await page.getByRole('button', { name:'Refresh now' }).click();
+    await expectPoll(2, 6000);
+    await page.clock.runFor(14e3);
+    expect(calls()).toEqual(count(2));
+    await page.clock.runFor(1000);
+    await expectPoll(3, 21e3);
+    await page.clock.runFor(9000);
+    expect(calls()).toEqual(count(3));
+    await page.clock.runFor(1000); // enter the final minute without waiting a full 15 seconds
+    await expectPoll(4, 31e3);
+
+    competition.status = { period:period + 1, displayClock:'10:00',
+      type:{ state:'in', name:'STATUS_IN_PROGRESS', shortDetail:'10:00 - 3rd' } };
+    await page.clock.runFor(5000);
+    await expect(page.locator('#breakclock')).toHaveCount(0);
+    await expectPoll(5, 36e3);
+    await page.clock.runFor(5000);
+    await expectPoll(6, 41e3);
+  });
+}
+
+test('Gamecast keeps five-second polling when the break has no timestamp or is short', async ({ page }) => {
+  const now = new Date('2026-11-29T22:00:00Z');
+  await page.clock.install({ time:now });
+  await page.clock.pauseAt(new Date(+now + 1000));
+  const summary = nbaSummary();
+  const competition = summary.header.competitions[0];
+  competition.competitors.forEach(team => { team.score = '2'; });
+  competition.status = { period:1, displayClock:'0:00',
+    type:{ state:'in', name:'STATUS_END_PERIOD', shortDetail:'End of 1st' } };
+  summary.plays = [{ id:'end', period:{ number:1 }, type:{ text:'Period End' } }];
+  let summaries = 0;
+  await page.route(/\/summary\?event=/, route => {
+    summaries++;
+    return route.fulfill({ json:summary });
+  });
+  await page.goto(`/#/g/nhl/${EVENT}`);
+  await expect(page.locator('.hmid .st')).toHaveText('1st Intermission');
+
+  competition.status = { period:3, displayClock:'0:00',
+    type:{ state:'in', name:'STATUS_END_PERIOD', shortDetail:'End of 3rd' } };
+  summary.plays.push({ id:'end-regulation', period:{ number:3 }, type:{ text:'Period End' }, wallclock:now.toISOString() });
+  await page.clock.runFor(5000);
+  await expect(page.locator('.hmid .st')).toHaveText('End of Regulation');
+  expect(summaries).toBe(2);
+  await page.clock.runFor(5000);
+  await expect.poll(() => summaries).toBe(3);
+});
+
 test('a refresh shares the pending summary and Gamecast keeps its last usable situation briefly', async ({ page }) => {
   await page.clock.install();
   const requested = deferred(), release = deferred();
