@@ -3,7 +3,7 @@ const { test, expect, ready } = require('./helpers');
 
 for (const [league, id, rankLeague] of [['nba', '9', 'NBA'], ['nfl', '25', 'NFL'], ['college-football', '24', 'FBS']]) {
   test(`${league} preview: leaders with league ranks and streaks`, async ({ page }) => {
-    await page.goto(`/?view=bayarea#/t/${league}/${id}`);
+    await page.goto(`/?view=bayarea#/t/${league}/${id}/schedule`);
     await ready(page, '.srow');
     const next = page.locator('.schedcols section').first().locator('.srow').first();
     test.skip(!(await next.count()), 'no upcoming games (offseason)');

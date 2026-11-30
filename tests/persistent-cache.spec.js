@@ -124,7 +124,7 @@ test('expired saved schedules and scoreboard-only finals render before ESPN and 
     await expect(card(page, EVENT).locator('.sc')).toHaveText(['97', '99']);
     await expect(card(page, SECOND_EVENT).locator('.sc')).toHaveText(['97', '103']);
 
-    await page.goto('/#/t/nba/5');
+    await page.goto('/#/t/nba/5/schedule');
     await page.reload();
     await expect(page.locator('.team-hero')).toContainText('Cleveland Cavaliers');
     await expect(page.locator(`.srow[href="#/g/nba/${EVENT}"] .status-stale`)).toContainText('as of');
@@ -202,7 +202,7 @@ test('Refresh now on a cold Team Schedule starts ESPN requests while storage is 
       events:seasonType === '2' ? [game(EVENT, CAVS, 'post', '101')] : [] } });
   });
 
-  await page.goto('/#/t/nba/5');
+  await page.goto('/#/t/nba/5/schedule');
   await expect(page.locator('#app .loading')).toHaveText('Loading team…');
   expect(requests).toEqual([]);
   await page.getByRole('button', { name:'Refresh now' }).click();

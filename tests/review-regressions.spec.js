@@ -86,7 +86,7 @@ test('team data from the previous route cannot replace the current team or tab',
     }
     return route.fulfill({ json:{ team:TEAM_B, events:[] } });
   });
-  await page.goto('/#/t/nba/5');
+  await page.goto('/#/t/nba/5/schedule');
   await received.promise;
   await page.evaluate(() => { location.hash = '#/t/nba/9/standings'; });
   await expect(page.locator('.team-hero')).toContainText(TEAM_B.displayName);
@@ -727,7 +727,7 @@ test('an earlier season response cannot overwrite the selected season', async ({
     return route.fulfill({ json:schedule(year, `Opponent ${year}`) });
   });
   try {
-    await page.goto('/#/t/nba/5');
+    await page.goto('/#/t/nba/5/schedule');
     await expect(page.getByText('Opponent 2026')).toBeVisible();
     await page.locator('[data-season]').selectOption('2025');
     await requested.promise;
@@ -1171,6 +1171,7 @@ test('Home, Team Schedule and Gamecast preserve a confirmed final and share fres
   await expect(page.locator('.card .sc')).toHaveText(['97', '102']);
   await expect(page.locator('.card')).toContainText('Final');
   await page.locator('.quick a[href="#/t/nba/5"]').click();
+  await page.getByRole('tab', { name:'Schedule' }).click();
   await expect(page.locator('.srow')).toContainText('102–97');
   expect(scheduleRequests).toHaveLength(2);
   expect(boards).toBe(1);
@@ -1239,7 +1240,7 @@ test('team schedule has a Today section, and a game later today turns live witho
     game('3', '2026-01-15T19:00:00-08:00', tonight, tonight === 'pre' ? null : ['2', '0']),
     game('4', '2026-01-16T19:00:00-08:00', 'pre'),                  // tomorrow
   ] } }));
-  await page.goto('/#/t/nba/5');
+  await page.goto('/#/t/nba/5/schedule');
   const section = title => page.locator('section', { has:page.locator('h2.sec', { hasText:title }) }).locator('.srow .sopp .nm');
   await expect(section('Today')).toHaveText(['Opponent 2', 'Opponent 3']);
   await expect(section('Upcoming')).toHaveText(['Opponent 4']);
@@ -1268,7 +1269,7 @@ test('MLS team page: draws show as D, the record is W-L-D, and a match only on t
     match('3', '2026-10-15T19:00:00-07:00', 'post', '0', '3'),
   ] } }));
   await page.route(/\/soccer\/usa\.1\/scoreboard/, route => route.fulfill({ json:{ events:[{ ...match('4', new Date().toISOString(), 'in', '1', '0'), seasonType:{ name:'Western Conference Playoffs - Round One' } }] } }));
-  await page.goto('/?view=bayarea#/t/usa.1/191');
+  await page.goto('/?view=bayarea#/t/usa.1/191/schedule');
   await expect(page.locator('.toolbar')).toContainText('1–1–1 in completed games');
   await expect(page.locator('.srow .wl')).toHaveText(['W', 'D', 'L'].reverse());
   const today = page.locator('section', { has:page.locator('h2.sec', { hasText:'Today' }) });

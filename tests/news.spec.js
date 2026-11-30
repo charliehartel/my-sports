@@ -63,7 +63,7 @@ test('Cleveland team pages have a News tab; other teams do not', async ({ page }
   await serveNews(page);
   await page.goto('/#/t/nfl/5/news');
   await ready(page, '.newslist');
-  await expect(page.locator('.tab')).toHaveText(['Schedule', 'Team Stats', 'Standings', 'News']);
+  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Team Stats', 'Standings', 'News']);
   const titles = await page.locator('.newslist .ntitle').allTextContents();
   expect(titles.length).toBe(8);
   for (const t of titles) expect(t).toMatch(/Browns/);

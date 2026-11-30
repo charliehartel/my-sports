@@ -282,6 +282,30 @@ svg text{font-family:inherit}
 .team-hero{display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--border);border-left:6px solid var(--tc);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow)}
 .team-hero .tlogo{width:56px;height:56px;object-fit:contain}
 .team-hero .tname{font-size:20px;font-weight:800;letter-spacing:-.01em}
+.overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.overview-grid .box{margin:0}
+.overview-grid h2,.race-card h3{margin:0 0 9px;font-size:15px}
+.overview-grid .slist{border:0}
+.overview-grid .srow{padding:9px 0}
+.overview-grid .sres{white-space:normal}
+.overview-watch{margin-bottom:16px}
+.sopp .oppname{min-width:0}
+.oppname .nm{display:block}
+.overview-ranks{display:grid;gap:9px;margin:0;padding:0;list-style:none}
+.overview-ranks li,.overview-leader{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.overview-leader+.overview-leader{border-top:1px solid var(--border);margin-top:7px;padding-top:7px}
+.overview-leader span:last-child{text-align:right}
+.race-card{display:grid;gap:7px;align-content:start}
+.race-card a{font-weight:700;text-decoration:none}
+.race-card a:hover{text-decoration:underline}
+.race-matchup{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.race-matchup .logo{width:22px;height:22px;object-fit:contain}
+.race-good{color:var(--good);font-weight:700}
+.region-matchup{font-size:12px;color:var(--muted);line-height:1.3}
+.card .region-matchup{margin-top:6px}
+.hero-foot .region-matchup{margin-top:8px}
+.srow .region-matchup{display:block}
+@media(max-width:640px){.overview-grid{grid-template-columns:1fr}}
 a.tab{text-decoration:none;display:inline-block}
 .toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:4px 0 4px}
 .seasonsel select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:4px 8px;margin-left:6px}
@@ -464,6 +488,17 @@ const VIEWS = {
 const VIEW_KEY = Object.hasOwn(VIEWS, new URLSearchParams(location.search).get('view')) ? new URLSearchParams(location.search).get('view') : 'cleveland';
 const VIEW = VIEWS[VIEW_KEY];
 const TEAMS = VIEW.teams;
+const TEAM_REGIONS = new Map();
+for (const { local, teams } of Object.values(VIEWS)) for (const team of teams) {
+  const key = `${team.league}:${team.id}`;
+  if (!TEAM_REGIONS.has(key)) TEAM_REGIONS.set(key, new Set());
+  TEAM_REGIONS.get(key).add(local);
+}
+function regionMatchup(league, awayId, homeId){
+  const away = TEAM_REGIONS.get(`${league}:${awayId}`), home = TEAM_REGIONS.get(`${league}:${homeId}`);
+  if (!away || !home || [...away].some(region => home.has(region))) return '';
+  return `<span class="region-matchup">${esc([...away].join(' / '))} vs ${esc([...home].join(' / '))}</span>`;
+}
 const APP_NAME = 'My Sports';
 // The page title names the region; the app name and home-screen icon are the same for every region.
 document.title = `${APP_NAME} · ${VIEW.name}`;
@@ -1266,6 +1301,7 @@ function card(g){
   return `<a class="card${won ? ' localwin' : ''}" style="--tc:${g.team.color}" href="#/g/${g.team.league}/${esc(g.id)}">
     <div class="meta"><span class="lg">${esc(leagueLabel(g.team.league))}${won ? '<span class="wbadge">WIN</span>' : ''}</span>${status}</div>
     ${teamRow(g.away, g)}${teamRow(g.home, g)}
+    ${regionMatchup(g.league, g.away.id, g.home.id)}
     ${foot ? `<div class="foot">${esc(foot)}</div>` : ''}
     ${bayPill(g.bay)}</a>`;
 }
@@ -1842,6 +1878,7 @@ function hero(g){
     ${linescore(g)}${g.league === 'nhl' ? nhlShotTable(g) : ''}
     ${state === 'in' ? `<div class="livebar" id="livebar" role="status" aria-live="off"></div>` : ''}
     <div class="hero-foot">${esc([venue, bc].filter(Boolean).join(' · '))}<br>${bayPill(view.bay)}
+      ${regionMatchup(g.league, away?.team?.id, home?.team?.id)}
       ${view.bay?.why ? `<div class="baynote">${esc(view.bay.why)}${view.bay.regional ? ` <a href="https://506sports.com/nfl.php" target="_blank" rel="noopener">See this week's coverage maps</a>` : ''}</div>` : ''}</div></div>`;
 }
 
@@ -4576,33 +4613,37 @@ async function showTeam(league, id, tab, refresh = false){
   const team = tview = { ...tview, tab:tab || 'schedule' };
   if (team.l10?.loading || !team.stats) team.l10 = null;
   if (fresh) Object.assign(team, { league, id, schedCurrent:null, statCurrent:null, season:null, info:null, sched:null, stats:null, players:null, statSeason:null, stype:2, nba:null, l10:null, cat:null, sort:null, allCols:false, note:'',
-    stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null });
+    stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null, overview:null });
   if (!tview.info) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading team…</div>`;
   const base = `${API}/${SPORT[league]}/${league}/teams/${id}`;
   const maxAge = refresh ? 0 : SCHEDULE_MS;
   try {
-    if (team.tab !== 'schedule' && !team.info) {
+    if (team.tab !== 'schedule' && team.tab !== 'overview' && (!team.info || team.info.overviewFallback)) {
       const primary = await teamSchedule(scheduleUrls(league, base)[0], id, maxAge);
       if (!active()) return;
       team.info = primary.value.team;
       if (!team.info?.id) throw new Error('team data unavailable');
     }
     if (team.tab === 'schedule') await loadTeamSchedule(team, base, maxAge, active);
+    else if (team.tab === 'overview') await loadTeamOverview(team, base, maxAge, active);
     else if (team.tab === 'standings') await loadStandings(team, refresh);
     else if (team.tab === 'news') await loadNews();
     else if (isSoccer(league)) await loadSoccerStats(team, active);
     else await loadTeamStats(team, base, maxAge);
-    if (!active()) return;
+    if (!active() || (team.tab === 'overview' && document.hidden)) return;
     renderTeam();
-    if ((team.tab === 'schedule' && team.schedDelayed) || (team.tab === 'standings' && team.standDelayed)) {
+    if ((team.tab === 'schedule' && team.schedDelayed) || (team.tab === 'standings' && team.standDelayed)
+      || (team.tab === 'overview' && team.overview.delayed)) {
       $('#updated').textContent = 'ESPN updates delayed';
     } else setUpdated();
     if (team.tab === 'stats' && team.ranksLoading) loadTeamRanks(team, active);
-    const sched = team.tab === 'schedule' ? team.sched || [] : [];
+    const sched = team.tab === 'schedule' ? team.sched || [] : team.tab === 'overview'
+      ? [...(team.overview.sched || []), ...(localBias ? (team.overview.watch || []).map(x => x.g) : [])] : [];
     // Live: every 30 seconds. A game later today: refresh at its start (at most 30 minutes away) so it turns live.
     const nextStart = Math.min(...sched.filter(g => g.state === 'pre' && isTodayGame(g)).map(g => g.date - Date.now()));
     if (sched.some(g => g.state === 'in')) schedule(() => showTeam(league, id, team.tab), 30e3);
     else if (nextStart < Infinity) schedule(() => showTeam(league, id, team.tab), Math.min(Math.max(nextStart, 30e3), 30*60e3));
+    else if (team.tab === 'overview' && sched.some(g => g.state === 'post' && isTodayGame(g))) schedule(() => showTeam(league, id, team.tab), 5*60e3);
   } catch (e) {
     if (!active()) return;
     $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="err">Couldn't load this team (${esc(e.message)}). Pull to refresh or tap ↻.</div>`;
@@ -4612,14 +4653,14 @@ function pseudoTeam(info, league){
   return { key:'t' + info.id, label:info.shortDisplayName || info.name, league, sport:SPORT[league], abbr:(info.abbreviation || '').toLowerCase(),
            color:hexColor(info.color) || 'var(--accent)', id:String(info.id) };
 }
-async function loadTeamSchedule(team, base, maxAge, active){
+async function loadTeamSchedule(team, base, maxAge, active, boardRequest){
   const { league, id, season, schedCurrent } = team;
   const current = !season || season === schedCurrent;
   const urls = scheduleUrls(league, base, current ? '' : `season=${season}`);
   let primary;
   const fetchSchedule = () => Promise.allSettled([
     ...urls.map((url, i) => current && i === 0 && primary ? primary : teamSchedule(url, id, maxAge)),
-    ...(current ? [scoreboardSnapshot(league, maxAge ? SCOREBOARD_MS : 0)] : []),
+    ...(current ? [boardRequest || scoreboardSnapshot(league, maxAge ? SCOREBOARD_MS : 0)] : []),
   ]);
   // A manual refresh starts ESPN requests while the saved preview loads.
   const pending = maxAge === 0 ? fetchSchedule() : null;
@@ -4678,11 +4719,325 @@ function applyTeamSchedule(tview, snapshots, board, current){
   if (current && year) tview.schedCurrent = tview.season = year;
   tview.sched = [...events.values()].map(applyFinal).sort((a, b) => a.date - b.date);
 }
+
+/* ---------- Local team overview and standings races ---------- */
+const pointsLeague = league => league === 'nhl' || isSoccer(league);
+const regularRaceGame = (league, event) => {
+  const slug = event.season?.slug || event.seasonType?.slug;
+  if (slug) return /^regular(?:-season)?$/i.test(slug);
+  const type = Number(event.seasonType?.type ?? event.season?.type);
+  return type === 2 || isSoccer(league) && type === 1;
+};
+const raceBoardSeason = (league, board) => board?.value.events.find(e => regularRaceGame(league, e))?.season?.year
+  || (Number(board?.value.season?.type) === 2 ? board.value.season.year : null);
+
+function raceTables(league, data, id){
+  // Some leagues return a division layer and others put the entries directly on each group.
+  const order = pointsLeague(league) ? rankOrder(league) : (a, b) => b.pct - a.pct || b.w - a.w || a.l - b.l;
+  const groups = (data?.children || []).map(group => ({
+    group, divisions:(group.children?.length ? group.children : [group]).map(node => ({
+      name:shortGroup(node.name), rows:standRows(node.standings?.entries || []).filter(r => r.id !== 'undefined'),
+    })),
+  }));
+  const mine = row => row.id === String(id);
+  const group = groups.find(c => c.divisions.some(d => d.rows.some(mine)));
+  const division = group?.divisions.find(d => d.rows.some(mine));
+  if (!division || !division.rows.find(mine).gp) return [];
+  if (league === 'college-football') return [{ key:'division', name:division.name || 'Conference', rows:division.rows, cuts:[] }];
+  for (const c of groups) for (const d of c.divisions) d.rows.sort(order);
+
+  const rows = group.divisions.flatMap(d => d.rows);
+  const seeded = list => list.every(r => Number.isInteger(r.seed) && r.seed > 0 && r.seed <= list.length)
+    && new Set(list.map(r => r.seed)).size === list.length;
+  const playoffOrder = list => list.sort(seeded(list) ? (a, b) => a.seed - b.seed : order);
+  const table = { key:'division', name:division.name || 'Standings', rows:division.rows, cuts:[] };
+  if (league === 'nhl') {
+    table.cuts = [[3, 'Division playoff spot']];
+    const wildCards = group.divisions.flatMap(d => d.rows.slice(3)).sort(order);
+    return [table, { key:'wild-card', name:`${shortGroup(group.group.name)} Wild Card`, rows:wildCards, cuts:[[2, 'Wild-card spot']] }];
+  }
+  if (league === 'mlb') {
+    table.cuts = [[1, 'Division lead']];
+    const wildCards = group.divisions.flatMap(d => d.rows.slice(1)).sort(order);
+    return [table, { key:'wild-card', name:`${shortGroup(group.group.name)} Wild Card`, rows:wildCards, cuts:[[3, 'Wild-card spot']] }];
+  }
+  if (league === 'nfl') {
+    table.cuts = [[1, 'Division lead']];
+    const seeds = seeded(rows) ? playoffOrder(rows) : [...group.divisions.map(d => d.rows[0]).filter(Boolean).sort(order),
+      ...group.divisions.flatMap(d => d.rows.slice(1)).sort(order)];
+    return [table, { key:'playoffs', name:`${shortGroup(group.group.name)} playoff race`, rows:seeds, cuts:[[7, 'Playoff spot']] }];
+  }
+  if (league === 'nba') return [table, { key:'playoffs', name:`${shortGroup(group.group.name)} playoff race`,
+    rows:playoffOrder(rows), cuts:[[6, 'Direct playoff spot'], [10, 'Play-in spot']] }];
+  if (league === 'wnba') return [{ key:'playoffs', name:'WNBA playoff race',
+    rows:playoffOrder(groups.flatMap(c => c.divisions.flatMap(d => d.rows))), cuts:[[8, 'Playoff spot']] }];
+  table.cuts = league === 'usa.1' ? [[7, 'Direct playoff spot'], [9, 'Wild-card spot']] : [[8, 'Playoff spot']];
+  return [table];
+}
+
+function raceGap(league, mine, rival){
+  if (pointsLeague(league)) return mine.pts == null || rival.pts == null ? null : Math.abs(rival.pts - mine.pts);
+  if (league === 'college-football') {
+    const conference = row => (row.st.vsConf || row.st.conference)?.summary?.match(/^(\d+)-(\d+)/);
+    const a = conference(mine), b = conference(rival);
+    if (a && b) return Math.abs((+a[1] - +a[2] - +b[1] + +b[2]) / 2);
+  }
+  return Math.abs((rival.w - mine.w + mine.l - rival.l) / 2);
+}
+function teamRace(league, data, teamId){
+  const tables = raceTables(league, data, teamId);
+  const positions = [], rivals = new Map();
+  for (const { key, name, rows, cuts } of tables) {
+    const i = rows.findIndex(r => r.id === String(teamId)), mine = rows[i];
+    if (!mine) continue;
+    const slot = cuts.find(([cut]) => i < cut && cut < rows.length)?.[1] || '';
+    const nextCut = cuts.filter(([cut]) => cut <= i && cut < rows.length).at(-1);
+    const units = pointsLeague(league) ? 'point' : 'game';
+    const fmtGap = gap => `${gap} ${units}${gap === 1 ? '' : 's'}`;
+    const behind = nextCut ? raceGap(league, mine, rows[nextCut[0] - 1]) : null;
+    const target = behind == null ? '' : `${behind ? fmtGap(behind) + ' back of' : 'Tied at'} the ${nextCut[1].toLowerCase()} cutoff`;
+    positions.push({ key, name, rank:i + 1, slot, target, mine });
+    rows.forEach((r, j) => {
+      if (j === i || !r.gp || /^e$/i.test(r.clinch)) return;
+      // A race for the cutoff can matter even when the next team in the table isn't playing tonight.
+      const cut = cuts.find(([n]) => n < rows.length && (i < n) !== (j < n));
+      const gap = raceGap(league, mine, r);
+      const limit = league === 'nhl' ? 4 : isSoccer(league) ? 6 : fam(league) === 'nfl' ? 1.5 : 3;
+      if (gap == null || gap > limit || Math.abs(i - j) > (cut ? 3 : 2)) return;
+      const distance = gap === 0 ? (pointsLeague(league) ? 'level on points' : '0 games apart')
+        : pointsLeague(league) ? fmtGap(gap) + (j < i ? ' ahead' : ' behind') : fmtGap(gap) + ' apart';
+      const reason = `${name} · ${ordinal(j + 1)} · ${distance}`;
+      const priority = (cut ? 10 : 0) + (key === 'division' ? 0 : 2) + (3 - Math.abs(i - j)) / 2 - gap / limit;
+      if (!rivals.has(r.id) || rivals.get(r.id).priority < priority) rivals.set(r.id, { reason, priority });
+    });
+  }
+  return { positions, rivals };
+}
+
+const TEAM_RACE_MEMORY_MS = 48*H;
+function teamRaceMemory(team, season, positions, at){
+  const key = `teamRace:${team.league}:${team.id}`;
+  const saved = store.get(key, null);
+  const memory = saved?.season === season ? saved : { season, at:0, positions:{}, moves:{}, picks:{} };
+  const now = Date.now();
+  for (const [id, pick] of Object.entries(memory.picks)) if (Math.abs(now - pick.date) > TEAM_RACE_MEMORY_MS) delete memory.picks[id];
+  for (const [id, move] of Object.entries(memory.moves)) if (now - move.at > TEAM_RACE_MEMORY_MS) delete memory.moves[id];
+  if (at > memory.at && positions.length) {
+    const next = {};
+    for (const p of positions) {
+      const previous = memory.positions[p.key];
+      if (previous && at - memory.at <= TEAM_RACE_MEMORY_MS && p.rank < previous.rank) {
+        memory.moves[p.key] = { from:previous.rank, to:p.rank, slot:p.slot !== previous.slot ? p.slot : '', at };
+      } else if (previous && p.rank > previous.rank) delete memory.moves[p.key];
+      next[p.key] = { rank:p.rank, slot:p.slot };
+    }
+    memory.at = at;
+    memory.positions = next;
+  }
+  return { key, memory };
+}
+
+function raceWatchGames(team, board, season, race, memory, standingsFresh){
+  const normTeam = pseudoTeam(team.info, team.league), now = new Date(), time = +now;
+  const games = [];
+  if (!race.positions.length || /^e$/i.test(race.positions[0].mine.clinch)) return games;
+  const events = new Map((board?.value.events || []).map(e => [String(e.id), { e, board }]));
+  for (const id of Object.keys(memory.picks)) {
+    const final = confirmedFinals.get(gameKey(team.league, id))?.event;
+    if (final && !events.has(id)) events.set(id, { e:final, board:null });
+  }
+  for (const { e, board:snapshot } of events.values()) {
+    const comp = e.competitions?.[0], status = (comp?.status || e.status)?.type;
+    if ((snapshot && !regularRaceGame(team.league, e)) || Number(e.season?.year ?? snapshot?.value.season?.year) !== season
+      || /cancel|postpon|abandon|suspend/i.test(status?.name || '')) continue;
+    const ids = (comp?.competitors || []).map(c => String(c.team?.id));
+    if (ids.includes(team.id) || !ids.some(id => race.rivals.has(id)) && !memory.picks[e.id]) continue;
+    const g = applyFinal(snapshot ? observeGame(e, normTeam, snapshot) : norm(e, normTeam));
+    if (!e.id || !g.home.id || !g.away.id || !Number.isFinite(+g.date)) continue;
+    if (g.state === 'post' ? time - g.date > 30*H || +g.date > time : g.state === 'pre' ? g.date - time > 7*24*H || time - g.date > 6*H : false) continue;
+    const h = String(g.home.id), a = String(g.away.id), home = race.rivals.get(h), away = race.rivals.get(a);
+    const old = memory.picks[g.id];
+    const picked = g.state === 'post' && old && (old.both || old.target === h || old.target === a) ? old : null;
+    if (!home && !away && !picked) continue;
+    if (picked?.both || home && away && !picked) {
+      const reason = picked?.reason || `${home.reason}; ${away.reason}`;
+      const priority = picked?.priority ?? Math.max(home.priority, away.priority);
+      if (!picked && standingsFresh && snapshot && !snapshot.stale) memory.picks[g.id] = { both:true, reason, priority, date:+g.date };
+      games.push({ g, reason, priority, both:true });
+      continue;
+    }
+    const target = picked?.target || (home ? h : a);
+    const rival = target === h ? g.home : g.away, cheer = target === h ? g.away : g.home;
+    const odds = comp?.odds?.[0];
+    const [againstOdds, forOdds] = target === h ? [odds?.homeTeamOdds, odds?.awayTeamOdds] : [odds?.awayTeamOdds, odds?.homeTeamOdds];
+    const underdog = picked?.underdog || forOdds?.favoriteAtOpen === false && againstOdds?.favoriteAtOpen === true
+      || g.state === 'pre' && forOdds?.underdog === true;
+    const { reason, priority } = picked || (target === h ? home : away);
+    if (g.state !== 'post' && standingsFresh && snapshot && !snapshot.stale) memory.picks[g.id] = { target, reason, priority, underdog, date:+g.date };
+    const confirmed = g.state === 'post' && (confirmedFinals.has(gameKey(g.league, g.id)) || status?.completed === true);
+    const mine = num(rival.score), theirs = num(cheer.score);
+    let outcome = '', helpful = false;
+    if (confirmed && mine != null && theirs != null) {
+      if (cheer.winner || !rival.winner && theirs > mine) {
+        const ot = /\b(?:OT|SO)\b/i.test(g.detail || '') || /\/(?:OT|SO)$/i.test(g.detail || '');
+        helpful = true;
+        outcome = (underdog ? 'Helpful upset' : 'Helpful final') + (team.league === 'nhl' && ot ? ' · rival still earns an overtime point' : '');
+      } else if (!rival.winner && mine === theirs) outcome = isSoccer(team.league) ? 'Rival drops points in a draw' : 'Rival ties';
+      else outcome = 'Rival wins';
+    }
+    games.push({ g, rival, cheer, reason, priority, outcome, helpful });
+  }
+  return games.sort((a, b) => {
+    const bucket = item => item.g.state === 'in' ? 0 : sameDay(item.g.date, now) ? 1 : item.g.state === 'post' ? 2 : 3;
+    return bucket(a) - bucket(b) || b.priority - a.priority || a.g.date - b.g.date;
+  }).slice(0, 6);
+}
+const teamPlayerStats = new Map();
+function getTeamPlayers(base, query, maxAge){
+  const url = `${base}/athletes/statistics${query}`;
+  return cachedResponse(teamPlayerStats, url, maxAge ? STANDINGS_MS : 0, () => getJSON(url));
+}
+const OVERVIEW_LEADERS = {
+  nhl:[['team', 'points', 'Points'], ['team', 'goals', 'Goals'], ['team', 'assists', 'Assists']],
+  nba:[['game', 'avgPoints', 'Points per game'], ['game', 'avgRebounds', 'Rebounds per game'], ['game', 'avgAssists', 'Assists per game']],
+  nfl:[['passing', 'passingYards', 'Passing yards'], ['rushing', 'rushingYards', 'Rushing yards'], ['receiving', 'receivingYards', 'Receiving yards']],
+  mlb:[['batting', 'homeRuns', 'Home runs'], ['batting', 'RBIs', 'RBIs'], ['pitching', 'strikeouts', 'Strikeouts']],
+};
+function overviewLeaders(league, data){
+  const groups = Object.fromEntries((data?.results || []).map(c => [c.name, playerRows(c)]));
+  return (OVERVIEW_LEADERS[fam(league)] || []).flatMap(([group, stat, label]) => {
+    const best = (groups[group] || []).reduce((a, b) => Number(b.vals[stat]?.value) > Number(a?.vals[stat]?.value ?? 0) ? b : a, null);
+    return best?.name ? [{ label, detail:best.name, value:best.vals[stat].displayValue ?? best.vals[stat].value }] : [];
+  });
+}
+async function loadTeamOverview(team, base, maxAge, active){
+  const { league, id } = team;
+  const local = TEAMS.find(t => t.league === league && t.id === String(id));
+  team.info ||= { id, displayName:local.label, logo:logoSrc(local, isDarkTheme()),
+    abbreviation:local.abbr.toUpperCase(), overviewFallback:true };
+  const o = team.overview = { ...team.overview, id, league, info:team.info, delayed:false, loading:true };
+  const redraw = () => { if (active()) renderTeam(); };
+  redraw();
+  if (document.hidden) return;
+  const boardRequest = scoreboardSnapshot(league, maxAge ? SCOREBOARD_MS : 0);
+  const board = boardRequest.catch(() => null);
+  const busy = (o.sched || []).some(g => isTodayGame(g)) || (o.watch || []).some(x => isTodayGame(x.g));
+  const standingsAge = maxAge ? (busy ? 60e3 : STANDINGS_MS) : 0;
+  const previousBoard = scoreboards.get(league)?.value;
+  const knownYear = Object.hasOwn(o, 'standRequestYear') ? o.standRequestYear
+    : team.schedCurrent || (previousBoard && raceBoardSeason(league, { value:previousBoard })) || null;
+  const probe = getStandings(league, knownYear, standingsAge).catch(() => null);
+  const standingsJob = Promise.all([probe, board, restoreFinals()]).then(async ([initial, scores]) => {
+    const reportedYear = Number(initial?.value.season?.year || knownYear);
+    const season = Number(raceBoardSeason(league, scores)) ||
+      (Date.parse(initial?.value.season?.startDate) > Date.now() ? reportedYear - 1 : reportedYear);
+    // In the offseason the default response can carry next year's header with last year's records.
+    const different = season && season !== reportedYear;
+    const snap = different ? await getStandings(league, season, standingsAge).catch(() => null) : initial;
+    if (!active()) return;
+    o.standUnavailable = !snap || !season;
+    if (o.standUnavailable) {
+      o.standStale = !!o.race;
+      o.watchUnavailable = true;
+      return;
+    }
+    const race = teamRace(league, snap.value, id);
+    const { key, memory } = teamRaceMemory(team, season, race.positions, snap.stale ? 0 : snap.at);
+    Object.assign(o, { raceYear:season, race, moves:memory.moves, standStale:snap.stale, standRequestYear:different ? season : knownYear,
+      watchUnavailable:!scores || scores.stale || snap.stale, watch:raceWatchGames(team, scores, season, race, memory, !snap.stale) });
+    store.set(key, memory);
+    redraw();
+  });
+  const scheduleJob = loadTeamSchedule(o, base, maxAge, active, boardRequest).then(() => {
+    if (active()) team.info = o.info;
+    redraw();
+  });
+  const leadersJob = isSoccer(league) ? null : getTeamPlayers(base, '?seasontype=2', maxAge).then(data => {
+    if (!active()) return;
+    o.leaderYear = data?.requestedSeason?.year;
+    o.leaders = overviewLeaders(league, data);
+    redraw();
+  });
+  const newsJob = myTeamKey() ? loadNews().then(redraw) : null;
+  const results = await Promise.allSettled([scheduleJob, standingsJob, leadersJob, newsJob]);
+  if (!active()) return;
+  o.loading = false;
+  o.scheduleUnavailable = results[0].status === 'rejected';
+  o.delayed = results.some(r => r.status === 'rejected') || o.schedDelayed || o.standUnavailable || o.standStale;
+}
+
+function overviewRecord(league, row){
+  if (!row) return '';
+  const { w, l, t, pts, st } = row;
+  if (league === 'nhl') return `${w}-${l}-${st.otLosses?.value ?? 0}${pts != null ? ' · ' + pts + ' PTS' : ''}`;
+  if (isSoccer(league)) return `${w}-${l}-${t}${pts != null ? ' · ' + pts + ' PTS' : ''}`;
+  return `${w}-${l}${t ? '-' + t : ''}`;
+}
+function raceGameCard(item){
+  const { g, cheer, rival, reason, both, outcome, helpful } = item;
+  const name = s => s.short || s.name || s.abbr;
+  const status = g.state === 'pre' ? fmtTime(g.date) : g.detail || (g.state === 'in' ? 'Live' : 'Final');
+  const score = g.state !== 'pre' && g.away.score != null && g.home.score != null ? ` · ${g.away.score}–${g.home.score}` : '';
+  const stale = g.state === 'in' && g.staleAt != null ? ` · as of ${fmtTime(new Date(g.staleAt))}` : '';
+  const advice = both ? 'Both teams are in the race' : outcome || (g.state === 'post' ? 'Result pending confirmation'
+    : `Cheer for ${name(cheer)} · root against ${name(rival)}`);
+  return `<article class="box race-card">
+    <div class="small">${esc(fmtDay(g.date) + ' · ' + status + score + stale)}</div>
+    <a class="race-matchup" href="#/g/${g.league}/${esc(g.id)}">${img(g.away.logo, 'logo')}${esc(name(g.away))} at ${img(g.home.logo, 'logo')}${esc(name(g.home))}</a>
+    ${regionMatchup(g.league, g.away.id, g.home.id)}
+    <div class="${helpful ? 'race-good' : ''}">${esc(advice)}</div>
+    <div class="small">${esc(reason)}${!both && !outcome && g.state !== 'post' && g.league === 'nhl' ? ' · A regulation loss helps most.' : ''}</div>
+  </article>`;
+}
+function renderTeamOverview(){
+  const o = tview.overview || {}, race = o.race, league = tview.league;
+  const games = o.sched || [], finals = games.filter(g => g.state === 'post').slice(-3).reverse();
+  const next = [...games.filter(g => g.state === 'in'), ...games.filter(g => g.state === 'pre' && g.date > Date.now())].slice(0, 2);
+  const awaiting = o.loading ? 'Loading…' : 'No data available.';
+  const scheduleList = (items, empty) => items.length ? '<div class="slist">' + items.map(srow).join('') + '</div>'
+    : `<div class="small">${esc(o.loading ? awaiting : o.scheduleUnavailable ? 'Schedule unavailable.' : empty)}</div>`;
+  const positions = (race?.positions || []).map(p => {
+    const move = o.moves?.[p.key];
+    const celebration = isMine(league, tview.id) && move?.to === p.rank
+      ? `<div class="race-good">Up from ${ordinal(move.from)} to ${ordinal(move.to)}${move.slot ? ' · ' + esc(move.slot) : ''}</div>` : '';
+    return `<li><div><b>${esc(p.name)}</b>
+      ${p.slot || p.target ? `<div class="small">${esc(p.slot || p.target)}</div>` : ''}${celebration}</div>
+      <b class="num">${ordinal(p.rank)}</b></li>`;
+  }).join('');
+  const row = race?.positions[0]?.mine;
+  const streak = streakText(row?.st.streak?.displayValue);
+  const soccerStats = [['Goals for', row?.st.pointsFor], ['Goals against', row?.st.pointsAgainst], ['Goal difference', row?.st.pointDifferential]]
+    .filter(([, stat]) => stat?.value != null).map(([label, stat]) => ({ label, value:stat.displayValue ?? stat.value }));
+  const leaders = isSoccer(league) ? soccerStats : o.leaders || [];
+  const statYear = isSoccer(league) ? o.raceYear : o.leaderYear;
+  const statRows = leaders.map(({ label, value, detail }) => `<div class="overview-leader"><span>${esc(label)}</span>
+    <span>${detail ? `${esc(detail)} · ` : ''}<b class="num">${esc(value)}</b></span></div>`).join('');
+  const key = myTeamKey();
+  return `<div class="overview-grid">
+    <section class="box"><h2>${next[0]?.state === 'in' ? 'Live & upcoming' : 'Next games'}</h2>
+      ${scheduleList(next, 'No upcoming games on the schedule.')}</section>
+    <section class="box"><h2>Standings</h2>
+      ${positions ? `<ul class="overview-ranks">${positions}</ul><div class="note">${esc([streak, seasonLabel(league, o.raceYear)].filter(Boolean).join(' · '))}</div>`
+        : `<div class="small">${esc(awaiting)}</div>`}
+      ${o.standStale ? '<div class="note">Showing the last available standings.</div>' : ''}</section>
+    </div>
+    ${isMine(league, tview.id) ? `<section class="overview-watch"><h2 class="sec">Games to watch</h2>
+      ${o.watchUnavailable ? '<div class="note">Latest scores or standings are delayed.</div>' : ''}
+      ${o.watch?.length ? `<div class="grid">${o.watch.map(raceGameCard).join('')}</div>` :
+        `<div class="empty">${o.loading ? 'Checking the standings race…' : o.standUnavailable || o.watchUnavailable
+          ? 'The standings race is temporarily unavailable.' : 'No nearby rivals on the current scoreboard.'}</div>`}</section>` : ''}
+    <div class="overview-grid">
+    <section class="box"><h2>Recent results</h2>${scheduleList(finals, 'No recent results this season.')}</section>
+    <section class="box"><h2>${isSoccer(league) ? 'Season stats' : 'Season leaders'}${statYear ? ` <span class="small">${esc(seasonLabel(league, statYear))}</span>` : ''}</h2>
+      ${statRows || `<div class="small">${esc(awaiting)}</div>`}</section></div>
+    ${key ? newsBlock({ team:key, limit:3 }) : ''}`;
+}
+
 async function loadTeamStats(tview, base, maxAge){
   const want = tview.statSeason;
   const get = async (y) => {
     const q = `?seasontype=${tview.stype}` + (y ? `&season=${y}` : '');
-    const [st, pl, sc] = await Promise.all([getJSON(`${base}/statistics${q}`), getJSON(`${base}/athletes/statistics${q}`),
+    const [st, pl, sc] = await Promise.all([getJSON(`${base}/statistics${q}`), getTeamPlayers(base, q, maxAge),
       fam(tview.league) === 'nba' ? teamSchedule(`${base}/schedule${q}`, tview.id, maxAge).then(snap => snap.value).catch(() => null) : null]);
     let pf = 0, pa = 0, n = 0, lastGame = null;
     for (const e of sc?.events || []) {
@@ -4734,19 +5089,22 @@ async function loadTeamRanks(team, active){
 
 function renderTeam(){
   const t = tview.info, league = tview.league;
-  const rec = t.recordSummary || '';
+  const local = isLocal(league, tview.id), href = `#/t/${league}/${esc(t.id)}`;
+  const row = tview.tab === 'overview' ? tview.overview?.race?.positions[0]?.mine : null;
+  const rec = overviewRecord(league, row) || t.recordSummary || '';
   const color = hexColor(t.color) || 'var(--accent)';
   document.title = `${t.displayName} · ${APP_NAME}`;
-  const body = tview.tab === 'schedule' ? renderTeamSchedule() : tview.tab === 'standings' ? renderStandings()
+  const body = tview.tab === 'overview' ? renderTeamOverview() : tview.tab === 'schedule' ? renderTeamSchedule() : tview.tab === 'standings' ? renderStandings()
     : tview.tab === 'news' ? newsBlock({ team:myTeamKey(), limit:200 }) : renderTeamStatsPage();
   $('#app').innerHTML = `<a class="back" href="#/">← All games</a>
     <div class="team-hero" style="--tc:${color}">
       ${img(logoOf(t), 'tlogo', t.abbreviation)}
       <div><div class="tname">${esc(t.displayName)}</div>
-      <div class="small">${esc([rec, t.standingSummary].filter(Boolean).join(' · '))}</div></div>
+      <div class="small">${esc([rec, row ? '' : t.standingSummary].filter(Boolean).join(' · '))}</div></div>
     </div>
     <div class="tabs" role="tablist">
-      <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}" aria-selected="${tview.tab === 'schedule'}">Schedule</a>
+      ${local ? `<a class="tab" role="tab" href="${href}" aria-selected="${tview.tab === 'overview'}">Overview</a>` : ''}
+      <a class="tab" role="tab" href="${href}${local ? '/schedule' : ''}" aria-selected="${tview.tab === 'schedule'}">Schedule</a>
       <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/stats" aria-selected="${tview.tab === 'stats'}">Team Stats</a>
       <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/standings" aria-selected="${tview.tab === 'standings'}">Standings</a>
       ${myTeamKey() ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/news" aria-selected="${tview.tab === 'news'}">News</a>` : ''}
@@ -4778,7 +5136,7 @@ function srow(g){
   const oppTeam = { id:opp.id, displayName:opp.name, abbreviation:opp.abbr };
   return `<a class="srow" href="#/g/${tview.league}/${esc(g.id)}">
     <span class="sdate">${esc(fmtDay(g.date))}${g.postseason ? '<span class="ptag">Playoffs</span>' : ''}</span>
-    <span class="sopp"><span class="vs">${at}</span>${teamLink(tview.league, oppTeam, img(opp.logo, 'logo', opp.abbr), true)}<span class="nm">${esc(opp.short || opp.name)}</span></span>
+    <span class="sopp"><span class="vs">${at}</span>${teamLink(tview.league, oppTeam, img(opp.logo, 'logo', opp.abbr), true)}<span class="oppname"><span class="nm">${esc(opp.short || opp.name)}</span>${regionMatchup(g.league, g.away.id, g.home.id)}</span></span>
     <span class="sres">${res}</span>
     ${g.state === 'pre' ? `<span class="sbay">${bayPill(g.bay)}</span>` : ''}</a>`;
 }
@@ -5481,8 +5839,8 @@ function wireNews(){
 function currentRoute(){
   let m = location.hash.match(/^#\/g\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)/);
   if (m) return { name:'game', league:m[1], id:m[2] };
-  m = location.hash.match(/^#\/t\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)(?:\/(stats|standings|news))?/);
-  if (m) return { name:'team', league:m[1], id:m[2], tab:m[3] || 'schedule' };
+  m = location.hash.match(/^#\/t\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)(?:\/(schedule|stats|standings|news))?/);
+  if (m) return { name:'team', league:m[1], id:m[2], tab:m[3] || (isLocal(m[1], m[2]) ? 'overview' : 'schedule') };
   return { name:'home' };
 }
 function route(){
@@ -5510,9 +5868,13 @@ $('#refresh').onclick = () => {
   else { newsState.checkedAt = null; showHome(true); }
 };
 document.addEventListener('visibilitychange', () => {
-  if (currentRoute().name === 'home') {
+  const r = currentRoute();
+  if (r.name === 'home') {
     if (document.hidden) clearTimeout(timer);
     else showHome();
+  } else if (r.name === 'team' && r.tab === 'overview') {
+    if (document.hidden) clearTimeout(timer);
+    else showTeam(r.league, r.id, r.tab);
   } else if (!document.hidden) $('#refresh').click();
 });
 route();
