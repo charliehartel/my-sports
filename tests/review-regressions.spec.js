@@ -227,18 +227,21 @@ test('a refresh shares the pending summary and Gamecast keeps its last usable si
   await page.clock.install();
   const requested = deferred(), release = deferred();
   const id = String(nflSummary.header.id);
-  let summaries = 0, boards = 0, outage = false;
+  const { competitors, status } = nflSummary.header.competitions[0];
+  let summaries = 0, boards = 0, outage = false, summaryScore;
   await page.route(/\/summary\?event=/, async route => {
     if (++summaries === 1) {
       requested.resolve();
       await release.promise;
     }
-    await route.fulfill({ json:nflSummary });
+    const summary = structuredClone(nflSummary);
+    if (summaryScore) summary.header.competitions[0].competitors.find(c => c.homeAway === 'home').score = summaryScore;
+    await route.fulfill({ json:summary });
   });
   await page.route(/\/football\/nfl\/scoreboard$/, route => {
     boards++;
     return outage ? route.fulfill({ status:503 }) : route.fulfill({ json:{ events:[{
-      id, competitions:[{ situation:{ possession:'8', downDistanceText:'2nd & 8 at DET 34' } }],
+      id, competitions:[{ status, competitors, situation:{ possession:'8', downDistanceText:'2nd & 8 at DET 34' } }],
     }] } });
   });
   try {
@@ -261,6 +264,13 @@ test('a refresh shares the pending summary and Gamecast keeps its last usable si
     outage = false;
     await page.clock.runFor(5100);
     await expect.poll(() => page.evaluate(() => view.sit?.possession)).toBe('8');
+
+    // A scoreboard with the previous score can still answer after the new summary.
+    summaryScore = '42';
+    await page.clock.runFor(5100);
+    await expect(page.locator('.hero-grid')).toContainText(summaryScore);
+    await expect.poll(() => page.evaluate(() => !view.situationPending && view.sitDelayed)).toBe(true);
+    expect(await page.evaluate(() => view.sit)).toBeNull();
   } finally {
     release.resolve();
   }

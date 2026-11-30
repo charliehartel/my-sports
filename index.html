@@ -1265,8 +1265,15 @@ async function loadGameSituation(game){
     comp?.competitors?.find(c => c.homeAway === 'away'), game.league, at, Date.parse(event?.lastUpdatedAt));
   if (gameCtx().state !== 'in') game.sit = null;
   else {
-    const period = game.s.header.competitions[0].status?.period;
-    const situation = status?.period && period && status.period !== period ? null : comp?.situation;
+    const summary = game.s.header.competitions[0];
+    const period = summary.status?.period;
+    const samePeriod = !status?.period || !period || Number(status.period) === Number(period);
+    const sameScore = (comp?.competitors || []).every(c => {
+      const latest = summary.competitors.find(s => s.homeAway === c.homeAway);
+      const score = scoreOf(c.score), summaryScore = scoreOf(latest?.score);
+      return score == null || summaryScore == null || String(score) === String(summaryScore);
+    });
+    const situation = samePeriod && sameScore ? comp?.situation : null;
     game.sitDelayed = !situation;
     if (situation) {
       game.sit = situation;
