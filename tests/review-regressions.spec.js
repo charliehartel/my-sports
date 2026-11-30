@@ -682,6 +682,59 @@ test('Home stops polling while hidden and resumes only leagues that are due', as
   expect(calls).toHaveLength(4);
 });
 
+test('coming back to Home refreshes a live league that is 10+ seconds old, not idle ones', async ({ page }) => {
+  await page.clock.install();
+  const calls = [];
+  const game = nbaSummary('in').header;
+  game.date = new Date().toISOString();
+  await page.route(/\/scoreboard$/, route => {
+    const league = new URL(route.request().url()).pathname.split('/').at(-2);
+    calls.push(league);
+    return route.fulfill({ json:{ events:league === 'nba' ? [game] : [] } });
+  });
+  await page.route(/\/summary\?event=/, route => route.fulfill({ json:nbaSummary('in') }));
+  await page.goto('/#/');
+  await expect(page.locator('.card')).toBeVisible();
+  await expect.poll(() => calls.length).toBe(3);
+  // a quick look at a game and straight back: scores are only 3 s old, no refresh
+  await page.clock.runFor(3_000);
+  await page.locator('.card').click();
+  await expect(page.locator('.score-hero')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.card')).toBeVisible();
+  expect(calls).toHaveLength(3);
+  // 12 s later: the live league refreshes on return, well before its 30 s deadline; idle leagues wait
+  await page.locator('.card').click();
+  await expect(page.locator('.score-hero')).toBeVisible();
+  await page.clock.runFor(9_000);
+  await page.goBack();
+  // well inside the 30 s deadline (about 13 s have passed): only the return can have triggered it
+  await expect.poll(() => calls.slice(3), { timeout:2000 }).toEqual(['nba']);
+});
+
+test('an unexpected error refreshing a Home league does not stop it polling', async ({ page }) => {
+  await page.clock.install();
+  const calls = [];
+  const game = nbaSummary('in').header;
+  game.date = new Date().toISOString();
+  await page.route(/\/scoreboard$/, route => {
+    const league = new URL(route.request().url()).pathname.split('/').at(-2);
+    calls.push(league);
+    return route.fulfill({ json:{ events:league === 'nba' ? [game] : [] } });
+  });
+  await page.goto('/#/');
+  await expect(page.locator('.card')).toBeVisible();
+  await expect.poll(() => calls.length).toBe(3);
+  // the next refresh blows up after its requests
+  await page.evaluate(() => { const real = mergeGames; let once = true; mergeGames = lists => { if (once) { once = false; throw new Error('boom'); } return real(lists); }; });
+  await page.clock.runFor(30_500);
+  await expect.poll(() => calls.slice(3)).toEqual(['nba']);
+  await expect.poll(() => page.evaluate(() => homeLeagues.get('nba').pending)).toBe(false);
+  await expect(page.locator('.card')).toBeVisible(); // the last scores stay
+  await page.clock.runFor(30_500);
+  await expect.poll(() => calls.slice(3)).toEqual(['nba', 'nba']);
+});
+
 test('NHL samples retry failed faceoffs and stop upstream calls at the cap', async ({ page }) => {
   let plays = 0, personnelCalls = 0;
   await page.route(/\/nhl\/events\/456\/competitions\/456\/plays\?limit=1000$/, route => {

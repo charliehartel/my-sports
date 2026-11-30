@@ -840,6 +840,9 @@ async function loadTeam(t, boardRequest, refreshSchedules){
 }
 
 const HOME_LIVE_MS = 30e3, HOME_IDLE_MS = 5*60e3, HOME_NEAR_MS = 30*60e3;
+// Coming back to Home (from a game page, or the phone waking): a league with a live or starting game refreshes if its
+// scores are older than this, instead of waiting up to 30 seconds behind the score just seen elsewhere
+const HOME_RETURN_MS = 10e3;
 const homeLeagues = new Map();
 for (const team of TEAMS) {
   if (!homeLeagues.has(team.league)) homeLeagues.set(team.league, { teams:[], result:null, pending:false });
@@ -857,8 +860,9 @@ function showHome(force = false){
     // A request that finished off Home may have saved scores without filling in card details.
     if (!force && result && homePollAt(result) > now) fillHomeCardDetails(result.games);
   }
-  pollHome(force);
+  pollHome(force, true);
 }
+const homeFast = result => !!result && homePollAt(result) - result.at <= HOME_LIVE_MS;
 function homePollAt(result){
   if (!result) return 0;
   const { at, games } = result;
@@ -878,11 +882,12 @@ function scheduleHomePoll(){
   clearTimeout(timer);
   if (next < Infinity) schedule(pollHome, Math.max(0, next - Date.now()));
 }
-function pollHome(force = false){
+function pollHome(force = false, returning = false){
   if (!homeActive?.() || document.hidden) return;
   const now = Date.now();
   for (const [league, entry] of homeLeagues) {
-    if (!entry.pending && (force || homePollAt(entry.result) <= now)) refreshHomeLeague(league, entry, force);
+    const due = force || homePollAt(entry.result) <= now || (returning && homeFast(entry.result) && now - entry.result.at >= HOME_RETURN_MS);
+    if (!entry.pending && due) refreshHomeLeague(league, entry, force);
   }
   scheduleHomePoll();
 }
@@ -895,14 +900,22 @@ function redrawHome(){
 }
 async function refreshHomeLeague(league, entry, force){
   entry.pending = true;
-  const board = scoreboardSnapshot(league, force ? 0 : SCOREBOARD_MS);
-  const res = await Promise.allSettled(entry.teams.map(t => loadTeam(t, board, force)));
-  const teams = res.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
-  const games = mergeGames(teams.map(t => t.games));
-  const errors = res.flatMap(r => r.status === 'rejected' ? [r.reason.message] : []);
-  const at = Date.now();
-  entry.result = { games, errors, at, stale:teams.flatMap(t => t.stale), partial:teams.some(t => t.partial) };
-  entry.pending = false;
+  let games;
+  try {
+    const board = scoreboardSnapshot(league, force ? 0 : SCOREBOARD_MS);
+    const res = await Promise.allSettled(entry.teams.map(t => loadTeam(t, board, force)));
+    const teams = res.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
+    games = mergeGames(teams.map(t => t.games));
+    const errors = res.flatMap(r => r.status === 'rejected' ? [r.reason.message] : []);
+    entry.result = { games, errors, at:Date.now(), stale:teams.flatMap(t => t.stale), partial:teams.some(t => t.partial) };
+  } catch (e) {
+    // Anything unexpected still settles the league, so it keeps polling instead of staying pending for good
+    console.warn(`Home ${league} refresh failed: ${e.message}`);
+    entry.result = { games:entry.result?.games || [], errors:entry.result?.errors || [], at:Date.now(), stale:entry.result?.stale || [], partial:true };
+    games = entry.result.games;
+  } finally {
+    entry.pending = false;
+  }
   scheduleHomePoll();
   if (!homeActive?.() || document.hidden) return;
   redrawHome();
