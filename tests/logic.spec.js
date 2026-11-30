@@ -841,6 +841,70 @@ test('football field: score banner, who has the ball, the drive on the field, an
   ]);
 });
 
+test('football play lists omit team attribution on neutral stoppages', async ({ page }) => {
+  const { drives } = require('./fixtures/nfl-live-summary.json');
+  const types = ['Official Timeout', 'Two-minute warning', 'End Period', 'Timeout', 'Penalty'];
+  const feed = drives.previous.flatMap(drive => drive.plays);
+  const plays = types.map(type => feed.find(play => play.type?.text === type));
+  const result = await page.evaluate(plays => {
+    const away = { team: { id: '3', abbreviation: 'CHI', logo: 'https://a.espncdn.com/i/teamlogos/nfl/500/chi.png' } };
+    const home = { team: { id: '8', abbreviation: 'DET', logo: 'https://a.espncdn.com/i/teamlogos/nfl/500/det.png' } };
+    const drive = { id: '1', team: home.team, plays };
+    const g = { league: 'nfl', state: 'in', away, home, s: { drives: { current: drive } },
+      byId: id => [away, home].find(c => c.team.id === String(id)) };
+    const rows = html => {
+      const el = document.createElement('div');
+      el.innerHTML = html;
+      return [...el.querySelectorAll('.plays li')].reverse().map(li => ({
+        text: li.querySelector('.txt').lastChild.textContent,
+        logo: !!li.querySelector('img'),
+        down: li.querySelector('.dd')?.textContent || '',
+        clock: li.querySelector('.clk').textContent,
+        score: li.querySelector('.scr').textContent,
+      }));
+    };
+    view.open = new Set();
+    return { latest: rows(recentPlays(g)), playByPlay: rows(renderPlays(g)) };
+  }, plays);
+  for (const rows of Object.values(result)) {
+    expect(rows).toEqual(plays.map((play, i) => ({
+      text: play.text,
+      logo: i >= 3,
+      down: ['', '', '', 'DET', 'DET · 2nd & 7 at DET 43'][i],
+      clock: `Q${play.period.number} ${play.clock.displayValue}`,
+      score: `${play.awayScore}–${play.homeScore}`,
+    })));
+  }
+});
+
+test('basketball and hockey play displays retain team logos only on attributed events', async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const home = { team: { id: '1', logo: 'https://a.espncdn.com/i/teamlogos/nba/500/atl.png' } };
+    const play = (type, text = type) => ({ type: { text: type }, text, team: home.team, period: { number: 2 } });
+    const check = (league, plays, lastPlay) => {
+      const g = { league, state: 'in', home, s: { plays }, byId: id => id === home.team.id ? home : undefined };
+      const el = document.createElement('div');
+      const logos = (html, selector) => {
+        el.innerHTML = html;
+        return [...el.querySelectorAll(selector)].map(row => !!row.querySelector('img'));
+      };
+      view.period = 'all';
+      return {
+        latest: logos(recentPlays(g), '.plays li'),
+        playByPlay: logos(renderPlays(g), '.plays li'),
+        lastPlay: logos(lastPlay(g), '.lastplay'),
+      };
+    };
+    return {
+      nba: check('nba', [play('Full Timeout'), play('Delay of Game'), play('Coach Challenge'),
+        play('Ref-Initiated Review (Supported)'), play('Timeout', 'Official timeout at 2:15.')], nbaLive),
+      nhl: check('nhl', [play('Hit'), play('Period End')], nhlLive),
+    };
+  });
+  expect(result.nba).toEqual({ latest: [false, false, true, true, true], playByPlay: [false, false, true, true, true], lastPlay: [false] });
+  expect(result.nhl).toEqual({ latest: [false, true], playByPlay: [false, true], lastPlay: [false] });
+});
+
 test('football field: a field-goal drive ends at the kick, a pick-six drive at the interception', async ({ page }) => {
   const r = await page.evaluate(() => {
     const BAL = { id: '33', abbreviation: 'BAL', displayName: 'Baltimore Ravens' }, CLE = { id: '5', abbreviation: 'CLE', displayName: 'Cleveland Browns' };
