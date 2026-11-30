@@ -814,12 +814,12 @@ function mergeGames(lists){
   }
   return [...byId.values()].map(applyFinal);
 }
-async function loadTeam(t, refreshSchedules){
+async function loadTeam(t, boardRequest, refreshSchedules){
   const base = `${API}/${t.sport}/${t.league}`;
   const urls = scheduleUrls(t.league, `${base}/teams/${teamPathId(t)}`);
   const res = await Promise.allSettled([
     ...urls.map(url => teamSchedule(url, t.id, refreshSchedules ? 0 : SCHEDULE_MS)),
-    scoreboardSnapshot(t.league),
+    boardRequest,
   ]);
   const got = res.map(r => r.status === 'fulfilled' ? r.value : null);
   const stale = got.filter(s => s?.stale).map(s => s.at);
@@ -839,32 +839,80 @@ async function loadTeam(t, refreshSchedules){
   return { games:[...events.values()], stale, partial:stale.length > 0 || res.some(r => r.status === 'rejected') };
 }
 
-let homeState = { games:[], errors:[], staleAt:null, partial:false };
+const HOME_LIVE_MS = 30e3, HOME_IDLE_MS = 5*60e3, HOME_NEAR_MS = 30*60e3;
+const homeLeagues = new Map();
+for (const team of TEAMS) {
+  if (!homeLeagues.has(team.league)) homeLeagues.set(team.league, { teams:[], result:null, pending:false });
+  homeLeagues.get(team.league).teams.push(team);
+}
+let homeActive, homeFrame = null;
 const FILTER_KEY = VIEW_KEY === 'cleveland' ? 'teamFilter' : `teamFilter:${VIEW_KEY}`; // each view remembers its own team filter
-async function showHome(refreshSchedules = true){
-  const active = beginPageLoad();
+function showHome(force = false){
+  homeActive = beginPageLoad();
   document.title = `${APP_NAME} · ${VIEW.name}`;
-  if (!$('#app .quick')) {
-    if (homeState.games.length) renderHome();
-    else $('#app').innerHTML = '<div class="loading">Loading your teams…</div>';
+  if (document.hidden) return;
+  renderHome();
+  const now = Date.now();
+  for (const { result } of homeLeagues.values()) {
+    // A request that finished off Home may have saved scores without filling in card details.
+    if (!force && result && homePollAt(result) > now) fillHomeCardDetails(result.games);
   }
-  const res = await Promise.allSettled(TEAMS.map(t => loadTeam(t, refreshSchedules)));
-  if (!active()) return;
+  pollHome(force);
+}
+function homePollAt(result){
+  if (!result) return 0;
+  const { at, games } = result;
+  let next = at + HOME_IDLE_MS;
+  for (const g of games) {
+    if (g.state === 'in') return at + HOME_LIVE_MS;
+    if (g.state !== 'pre') continue;
+    const until = g.date - at;
+    if (until <= HOME_NEAR_MS && until > -3*H) return at + HOME_LIVE_MS;
+    if (until > HOME_NEAR_MS) next = Math.min(next, +g.date - HOME_NEAR_MS);
+  }
+  return next;
+}
+function scheduleHomePoll(){
+  if (!homeActive?.() || document.hidden) return;
+  const next = Math.min(...[...homeLeagues.values()].filter(l => !l.pending).map(l => homePollAt(l.result)));
+  clearTimeout(timer);
+  if (next < Infinity) schedule(pollHome, Math.max(0, next - Date.now()));
+}
+function pollHome(force = false){
+  if (!homeActive?.() || document.hidden) return;
+  const now = Date.now();
+  for (const [league, entry] of homeLeagues) {
+    if (!entry.pending && (force || homePollAt(entry.result) <= now)) refreshHomeLeague(league, entry, force);
+  }
+  scheduleHomePoll();
+}
+function redrawHome(){
+  if (!homeActive?.() || document.hidden || homeFrame != null) return;
+  homeFrame = requestAnimationFrame(() => {
+    homeFrame = null;
+    if (homeActive?.() && !document.hidden) renderHome();
+  });
+}
+async function refreshHomeLeague(league, entry, force){
+  entry.pending = true;
+  const board = scoreboardSnapshot(league, force ? 0 : SCOREBOARD_MS);
+  const res = await Promise.allSettled(entry.teams.map(t => loadTeam(t, board, force)));
   const teams = res.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
   const games = mergeGames(teams.map(t => t.games));
   const errors = res.flatMap(r => r.status === 'rejected' ? [r.reason.message] : []);
-  const stale = teams.flatMap(t => t.stale);
-  homeState = { games, errors, staleAt:stale.length ? Math.min(...stale) : null, partial:teams.some(t => t.partial) };
-  renderHome();
-  if (homeState.partial || errors.length) $('#updated').textContent = 'ESPN updates delayed';
-  else setUpdated();
+  const at = Date.now();
+  entry.result = { games, errors, at, stale:teams.flatMap(t => t.stale), partial:teams.some(t => t.partial) };
+  entry.pending = false;
+  scheduleHomePoll();
+  if (!homeActive?.() || document.hidden) return;
+  redrawHome();
+  fillHomeCardDetails(games);
+}
+async function fillHomeCardDetails(games){
+  fillCardStandings(games).then(changed => { if (changed) redrawHome(); });
   const now = Date.now();
-  const busy = games.some(g => g.state === 'in' || (g.state === 'pre' && g.date - now < 30*60e3 && g.date - now > -3*H));
-  schedule(() => showHome(false), busy ? 30e3 : SCHEDULE_MS);
-
-  fillCardStandings(games).then(changed => { if (changed && active()) renderHome(); });
-  const nearby = games.filter(g => g.date.getTime() < now + 8*24*H && g.date.getTime() > now - 2*24*H && g.bay?.regional);
-  if (nearby.length && await refineBay(nearby) && active()) renderHome();
+  const nearby = games.filter(g => g.date - now < 8*24*H && g.date - now > -2*24*H && g.bay?.regional);
+  if (nearby.length && await refineBay(nearby)) redrawHome();
 }
 function buckets(games, filter){
   const now = new Date(), t = now.getTime();
@@ -1027,35 +1075,34 @@ function homeTeamFilter(){
 }
 function renderHome(){
   const filter = homeTeamFilter();
-  const b = buckets(homeState.games, filter);
+  const results = [...homeLeagues.values()].flatMap(l => l.result ? [l.result] : []);
+  const waiting = results.length < homeLeagues.size;
+  const errors = results.flatMap(r => r.errors);
+  const staleAt = Math.min(...results.flatMap(r => r.stale));
+  const partial = results.some(r => r.partial);
+  const b = buckets(results.flatMap(r => r.games).map(applyFinal), filter);
+  $('#updated').textContent = partial || errors.length ? 'ESPN updates delayed'
+    : results.length ? `Updated ${fmtTime(new Date(Math.max(...results.map(r => r.at))))}` : '';
   const chips = [{key:'all', label:'All teams'}, ...TEAMS].map(t =>
     `<button class="chip" data-filter="${t.key}" aria-pressed="${filter===t.key}">${t.color ? `<span class="sw" style="background:${t.color}"></span>` : ''}${esc(t.label)}</button>`).join('');
   const quick = `<nav class="quick" aria-label="Team pages">${TEAMS.map(t => `<a class="qteam" style="--tc:${t.color}" href="#/t/${t.league}/${t.id}">
       <picture><source media="(prefers-color-scheme: dark)" srcset="${logoSrc(t, true)}"><img src="${logoSrc(t, false)}" alt="" width="44" height="44"></picture>
       <span class="qname">${esc(t.label)}</span><span class="qlg">${esc(leagueLabel(t.league))}</span></a>`).join('')}</nav>`;
   $('#app').innerHTML = `${quick}<div class="chips">${chips}</div>
-    ${homeState.errors.length === TEAMS.length
+    ${errors.length === TEAMS.length
       ? `<div class="err">Can't reach ESPN for scores. If you're offline, this will retry by itself. If you opened this file in a preview window (Files, Mail or a chat app), those usually block internet access, so open it in a web browser instead.</div>`
-      : homeState.errors.map(e => `<div class="err">${esc(e)}. Retrying automatically.</div>`).join('')}
-    ${homeState.staleAt != null
-      ? `<div class="note">ESPN updates delayed. Some scores or schedules were last fetched ${esc(timeAgo(new Date(homeState.staleAt).toISOString()))}.</div>`
-      : homeState.partial ? '<div class="note">Some ESPN scores or schedules are temporarily unavailable.</div>' : ''}
+      : errors.map(e => `<div class="err">${esc(e)}. Retrying automatically.</div>`).join('')}
+    ${staleAt < Infinity
+      ? `<div class="note">ESPN updates delayed. Some scores or schedules were last fetched ${esc(timeAgo(new Date(staleAt).toISOString()))}.</div>`
+      : partial ? '<div class="note">Some ESPN scores or schedules are temporarily unavailable.</div>' : ''}
     ${b.live.length ? section('Live now', b.live, '') : ''}
     ${!b.today.length && !b.recent.length
-      ? `<h2 class="sec">Today</h2><div class="empty slim">No games today or in the last 36 hours.</div>`
+      ? waiting ? '' : '<h2 class="sec">Today</h2><div class="empty slim">No games today or in the last 36 hours.</div>'
       : section('Today', b.today, 'No games today.') + section('Last 36 hours', b.recent, 'No games finished in the last 36 hours.')}
-    ${section('Next 7 days', b.upcoming, 'Nothing scheduled in the next 7 days.')}
+    ${b.upcoming.length || !waiting ? section('Next 7 days', b.upcoming, 'Nothing scheduled in the next 7 days.') : ''}
+    ${waiting ? '<div class="loading">Loading scores and schedules…</div>' : ''}
     ${VIEW.news ? `<div id="home-news">${newsBlock({ team:filter === 'all' ? null : filter, limit:homeNewsLimit, home:true })}</div>` : ''}`;
-  if (VIEW.news && (!newsState.data || Date.now() - newsState.fetchedAt >= 5*60e3)) {
-    loadNews().then(() => {
-      if (currentRoute().name !== 'home') return;
-      const el = $('#home-news');
-      if (!el) return;
-      const filter = homeTeamFilter();
-      el.innerHTML = newsBlock({ team:filter === 'all' ? null : filter, limit:homeNewsLimit, home:true });
-      wireNews();
-    });
-  }
+  if (VIEW.news) loadNews();
   wireNews();
   $('#app').querySelectorAll('[data-filter]').forEach(el => el.onclick = () => { store.set(FILTER_KEY, el.dataset.filter); renderHome(); });
 }
@@ -5023,21 +5070,30 @@ const NEWS_URL = (() => {
   const repo = location.hostname.endsWith('.github.io') ? (location.pathname.split('/')[1] || 'my-sports') : 'my-sports';
   return `https://raw.githubusercontent.com/${owner}/${repo}/news-data/news.json`;
 })();
-const newsState = { data:null, loading:null, error:null, missing:false, source:'all', fetchedAt:0 };
+const newsState = { data:null, loading:null, error:null, missing:false, source:'all', checkedAt:null };
 let homeNewsLimit = 8;
 function myTeamKey(){ return VIEW.news && TEAMS.find(t => t.league === tview.league && String(t.id) === String(tview.id))?.key || null; } // News covers only views with a feed
 function loadNews(){
-  if (newsState.data && Date.now() - newsState.fetchedAt < 5*60e3) return Promise.resolve();
+  if (newsState.checkedAt != null && Date.now() - newsState.checkedAt < 5*60e3) return Promise.resolve();
   newsState.loading ||= (async () => {
     try {
       const data = await getJSON(NEWS_URL, { cache:'no-cache' });
       if (!Array.isArray(data?.items)) throw new Error('News data unavailable');
-      Object.assign(newsState, { data, missing:false, error:null, fetchedAt:Date.now() });
+      Object.assign(newsState, { data, missing:false, error:null });
     } catch (e) {
       newsState.missing = e.message === 'HTTP 404' && !newsState.data;
       newsState.error = e.message;
     }
-    finally { newsState.loading = null; }
+    finally {
+      newsState.checkedAt = Date.now();
+      newsState.loading = null;
+      const el = currentRoute().name === 'home' && $('#home-news');
+      if (el) {
+        const filter = homeTeamFilter();
+        el.innerHTML = newsBlock({ team:filter === 'all' ? null : filter, limit:homeNewsLimit, home:true });
+        wireNews();
+      }
+    }
   })();
   return newsState.loading;
 }
@@ -5134,7 +5190,7 @@ function route(){
   window.scrollTo(0, 0);
   if (r.name === 'game') showGame(r.league, r.id);
   else if (r.name === 'team') { view = {}; showTeam(r.league, r.id, r.tab); }
-  else { view = {}; showHome(false); }
+  else { view = {}; showHome(); }
 }
 window.addEventListener('hashchange', route);
 setLocalBias(localBias);
@@ -5149,10 +5205,15 @@ $('#bias').onclick = () => {
 $('#refresh').onclick = () => {
   const r = currentRoute(); clearTimeout(timer);
   if (r.name === 'game') showGame(r.league, r.id);
-  else if (r.name === 'team') { tview.sched = null; tview.stats = null; tview.stand = null; newsState.fetchedAt = 0; showTeam(r.league, r.id, r.tab, true); }
-  else { newsState.fetchedAt = 0; showHome(); }
+  else if (r.name === 'team') { tview.sched = null; tview.stats = null; tview.stand = null; newsState.checkedAt = null; showTeam(r.league, r.id, r.tab, true); }
+  else { newsState.checkedAt = null; showHome(true); }
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) $('#refresh').click(); });
+document.addEventListener('visibilitychange', () => {
+  if (currentRoute().name === 'home') {
+    if (document.hidden) clearTimeout(timer);
+    else showHome();
+  } else if (!document.hidden) $('#refresh').click();
+});
 route();
 </script>
 </body>

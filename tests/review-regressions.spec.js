@@ -175,9 +175,18 @@ test('MLS cards derive streaks from completed matches and reuse the tracked sche
   expect(requests).toBe(1);
 });
 
-test('a hung ESPN request times out and home renders the available data', async ({ page }) => {
+test('Home renders other leagues while a schedule request is hung', async ({ page }) => {
   await page.clock.install();
   const received = deferred(), release = deferred();
+  let newsRequests = 0;
+  await page.route(/raw\.githubusercontent\.com\/.*news\.json/, route => {
+    newsRequests++;
+    return route.fulfill({ status:503 });
+  });
+  const game = nbaSummary('in').header;
+  game.date = new Date().toISOString();
+  game.competitions[0].competitors[0].team = { id:'5', abbreviation:'CLE', displayName:'Cleveland Browns' };
+  await page.route(/\/nfl\/scoreboard$/, route => route.fulfill({ json:{ events:[game] } }));
   await page.route(/\/nba\/teams\/cle\/schedule\?seasontype=2$/, async route => {
     received.resolve();
     await release.promise;
@@ -186,10 +195,16 @@ test('a hung ESPN request times out and home renders the available data', async 
   try {
     await page.goto('/#/');
     await received.promise;
-    await expect(page.getByText('Loading your teams…')).toBeVisible();
+    const card = page.locator('.card[href="#/g/nfl/401000001"]');
+    await expect(card).toBeVisible({ timeout:3000 });
+    const loading = page.getByText('Loading scores and schedules…');
+    await expect(loading).toBeVisible();
     await page.clock.runFor(15_100);
-    await expect(page.locator('.quick')).toBeVisible({ timeout:3000 });
+    await expect(loading).toHaveCount(0);
+    await expect(card).toBeVisible();
     await expect(page.locator('.err')).toHaveCount(0);
+    await expect(page.locator('#updated')).toHaveText('ESPN updates delayed');
+    expect(newsRequests).toBe(1);
   } finally {
     release.resolve();
   }
@@ -549,7 +564,7 @@ test('an earlier season response cannot overwrite the selected season', async ({
   }
 });
 
-test('Bay Area polls only scoreboards while schedules are fresh and keeps scores through an outage', async ({ page }) => {
+test('Bay Area polls its active league more often and keeps scores through an outage', async ({ page }) => {
   await page.clock.install();
   let schedules = 0, boards = 0, score = '6', offline = false;
   const game = {
@@ -565,7 +580,7 @@ test('Bay Area polls only scoreboards while schedules are fresh and keeps scores
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/schedule')) schedules++;
     if (path.endsWith('/scoreboard')) boards++;
-    if (offline) return route.fulfill({ status:503 });
+    if (offline && path.includes('/mlb/')) return route.fulfill({ status:503 });
     if (path.endsWith('/mlb/scoreboard')) {
       game.competitions[0].competitors[0].score = score;
       return route.fulfill({ json:{ events:[game] } });
@@ -578,18 +593,18 @@ test('Bay Area polls only scoreboards while schedules are fresh and keeps scores
   score = '7';
   await page.clock.runFor(30_100);
   await expect(page.locator('.card')).toContainText('7');
-  expect([schedules, boards]).toEqual([13, 14]);
+  expect([schedules, boards]).toEqual([13, 8]); // only the live baseball league refreshes
   score = '8';
   await page.clock.fastForward(300_100);
   await expect(page.locator('.card')).toContainText('8');
-  expect([schedules, boards]).toEqual([26, 21]);
+  await expect.poll(() => [schedules, boards]).toEqual([26, 15]); // idle leagues are due after five minutes
   offline = true;
   await page.getByRole('button', { name:'Refresh now' }).click();
   await expect(page.locator('#updated')).toHaveText('ESPN updates delayed');
   await expect(page.locator('.card')).toContainText('8');
   await expect(page.locator('.card .status-stale')).toContainText(/Bottom 7th · score as of \d/); // the card itself says its score is old
   await expect(page.locator('.card .status-live')).toHaveCount(0);
-  expect([schedules, boards]).toEqual([39, 28]);
+  await expect.poll(() => [schedules, boards]).toEqual([39, 22]); // manual refresh checks all leagues
   offline = false;
   score = '9';
   await page.getByRole('button', { name:'Refresh now' }).click();
@@ -597,6 +612,74 @@ test('Bay Area polls only scoreboards while schedules are fresh and keeps scores
   await expect(page.locator('#updated')).toContainText('Updated');
   await expect(page.locator('.card .status-live')).toHaveText('Bottom 7th');
   await expect(page.locator('.card .status-stale')).toHaveCount(0);
+});
+
+test('Home polls a league as its game nears the start, then slows down after the final', async ({ page }) => {
+  const now = new Date('2026-11-29T22:00:00Z');
+  await page.clock.install({ time:now });
+  const date = new Date(+now + 30*60_000 + 20_000).toISOString();
+  const event = state => ({
+    id:EVENT, date, competitions:[{
+      date, status:{ type:{ state, completed:state === 'post', shortDetail:state === 'post' ? 'Final' : '1st 9:00' } },
+      competitors:[{ team:TEAM_A, homeAway:'home', score:'21', winner:state === 'post' }, { team:TEAM_B, homeAway:'away', score:'16' }],
+    }],
+  });
+  const requests = [];
+  let state = 'pre';
+  await page.route(/\/nba\/teams\/cle\/schedule\?seasontype=2$/, route => route.fulfill({ json:{ events:[event(state)] } }));
+  await page.route(/\/scoreboard$/, route => {
+    const league = new URL(route.request().url()).pathname.split('/').at(-2);
+    requests.push(league);
+    return route.fulfill({ json:{ events:league === 'nba' && state !== 'pre' ? [event(state)] : [] } });
+  });
+  await page.goto('/#/');
+  const card = page.locator('.card[href="#/g/nba/401000001"]');
+  await expect(card).toBeVisible();
+  await expect.poll(() => requests.length).toBe(3);
+  await page.clock.runFor(10_000);
+  expect(requests).toHaveLength(3);
+  await page.clock.runFor(10_500);
+  await expect.poll(() => requests.slice(3)).toEqual(['nba']);
+
+  state = 'in';
+  await page.clock.fastForward(30*60_000 + 500);
+  await expect(card.locator('.status-live')).toHaveText('1st 9:00');
+  state = 'post';
+  await page.clock.runFor(30_500);
+  await expect(card).toContainText('Final');
+  const afterFinal = requests.length;
+  await page.clock.runFor(30_500);
+  expect(requests).toHaveLength(afterFinal);
+});
+
+test('Home stops polling while hidden and resumes only leagues that are due', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { get:() => hidden });
+    window.setHidden = value => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); };
+  });
+  const calls = [];
+  const game = nbaSummary('in').header;
+  game.date = new Date().toISOString();
+  await page.route(/\/scoreboard$/, route => {
+    const league = new URL(route.request().url()).pathname.split('/').at(-2);
+    calls.push(league);
+    return route.fulfill({ json:{ events:league === 'nba' ? [game] : [] } });
+  });
+  await page.route(/\/summary\?event=/, route => route.fulfill({ json:nbaSummary('post') }));
+  await page.goto('/#/');
+  await expect(page.locator('.card')).toBeVisible();
+  await expect.poll(() => calls.length).toBe(3);
+  await page.evaluate(() => window.setHidden(true));
+  await page.clock.runFor(31_000);
+  expect(calls).toHaveLength(3);
+  await page.evaluate(() => window.setHidden(false));
+  await expect.poll(() => calls.slice(3)).toEqual(['nba']);
+  await page.locator('.card').click();
+  await expect(page.locator('.score-hero')).toBeVisible();
+  await page.clock.fastForward(301_000);
+  expect(calls).toHaveLength(4);
 });
 
 test('NHL samples retry failed faceoffs and stop upstream calls at the cap', async ({ page }) => {
