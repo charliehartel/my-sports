@@ -69,7 +69,9 @@ test('local overview shows the schedule, standings, leaders, news, and games tha
   await expect(page.locator('.srow[href="#/g/nhl/501"]')).toContainText('4–2');
   await expect(page.locator('.overview-ranks').getByText('Western Wild Card', { exact:true })).toBeVisible();
   await expect(page.getByText('1 point back of the wild-card spot cutoff')).toBeVisible();
-  await expect(page.getByText('Macklin Celebrini · 34')).toBeVisible();
+  const points = page.locator('.overview-leader').filter({ hasText:'Points' });
+  await expect(points.locator('.num')).toHaveText('34');
+  await expect(points.locator('.who')).toHaveText('Macklin Celebrini');
   await expect(page.getByText('Sharks practice report')).toBeVisible();
   await expect(page.getByText('Bulls practice report')).toHaveCount(0);
   await expect(page.getByRole('heading', { name:'Root for the Bruins' })).toBeVisible();

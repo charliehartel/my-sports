@@ -282,24 +282,34 @@ svg text{font-family:inherit}
 .team-hero{display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--border);border-left:6px solid var(--tc);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow)}
 .team-hero .tlogo{width:56px;height:56px;object-fit:contain}
 .team-hero .tname{font-size:20px;font-weight:800;letter-spacing:-.01em}
-.overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
-.overview-grid .box{margin:0}
-.overview-grid h2{margin:0 0 9px;font-size:15px}
-.overview-grid .slist{border:0}
-.overview-grid .srow{padding:9px 0}
-.overview-grid .sres{white-space:normal}
-.overview-watch{margin-bottom:16px}
+.ov-sec>h2.sec:first-child{margin-top:20px}
+.ov-card{margin:0}
+.ov-card>.ov-part+.ov-part{border-top:1px solid var(--border);margin-top:14px;padding-top:14px}
+.ov-part h3{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--muted)}
+.ov-sub{font-size:12px;color:var(--muted);margin:-4px 0 8px}
+.ov-part>.ov-sub:last-child{margin:8px 0 0}
+.ov-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}
+.ov-split>.ov-part+.ov-part{border-top:0;margin-top:0;padding-top:0;border-left:1px solid var(--border);padding-left:24px}
+.ov-card .slist{border:0;border-radius:0;background:none}
+.ov-card .srow{padding:9px 0}
+.ov-card .srow:last-child{border-bottom:0}
+.ov-card .sres{white-space:normal}
 .sopp .oppname{min-width:0}
 .oppname .nm{display:block}
-.overview-ranks{display:grid;gap:9px;margin:0;padding:0;list-style:none}
-.overview-ranks li,.overview-leader{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
-.overview-leader+.overview-leader{border-top:1px solid var(--border);margin-top:7px;padding-top:7px}
-.overview-leader span:last-child{text-align:right}
-.team-streaks h2{margin:0 0 5px;font-size:17px}
+.overview-ranks{display:grid;gap:9px;margin:0 0 8px;padding:0;list-style:none}
+.overview-ranks li{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.ov-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.overview-leader{display:grid;gap:1px;padding:10px 12px;border-radius:10px;background:var(--surface-2,color-mix(in srgb,var(--text) 4%,var(--surface)))}
+.overview-leader .lbl{font-size:12px;color:var(--muted)}
+.overview-leader .num{font-size:22px;font-weight:800;line-height:1.15}
+.overview-leader .who{font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-watch-grid{display:grid;gap:18px}
+.ov-watch-grid>.race-card+.race-card{border-top:1px solid var(--border);padding-top:14px}
+.ov-card .race-card{border:0;border-radius:0;box-shadow:none;padding:0;margin:0;background:none}
+.ov-card .race-card h3{font-size:15px;color:var(--text)}
+.ov-card .race-card h3.race-good{color:var(--good)}
+.team-streaks .pvl{margin:0}
 .team-streaks .meta+.meta{margin-top:3px}
-.rookie-watch{margin-bottom:16px}
-.rookie-watch h2{margin:0 0 5px;font-size:17px}
-.rookie-watch .small{margin-bottom:8px}
 .rookie-watch th:first-child{position:static}
 .rookie-watch tbody th[scope="row"]{background:inherit;color:var(--text);font-size:inherit;text-align:left;white-space:normal}
 .rookie-watch td strong{font-size:15px}
@@ -337,7 +347,7 @@ svg text{font-family:inherit}
 .card .region-matchup{margin-top:6px}
 .hero-foot .region-matchup{margin-top:8px}
 .srow .region-matchup{display:block}
-@media(max-width:640px){.overview-grid{grid-template-columns:1fr}}
+@media(max-width:640px){.ov-split{grid-template-columns:1fr}.ov-split>.ov-part+.ov-part{border-left:0;padding-left:0;border-top:1px solid var(--border);margin-top:14px;padding-top:14px}}
 a.tab{text-decoration:none;display:inline-block}
 .toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:4px 0 4px}
 .seasonsel select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:4px 8px;margin-left:6px}
@@ -5219,8 +5229,8 @@ function renderOverviewStreaks(overview){
   const empty = error && !data ? 'Player streaks are temporarily unavailable.'
     : data ? (data.incomplete ? 'No streaks found in the available game logs.' : 'No notable active streaks.')
       : 'Checking recent games…';
-  return `<section class="box team-streaks" aria-labelledby="team-streaks-heading"><h2 id="team-streaks-heading">Player streaks</h2>
-    ${context ? `<div class="small">${esc(context)}</div>` : ''}
+  return `<section class="ov-part team-streaks" aria-labelledby="team-streaks-heading"><h3 id="team-streaks-heading">Player streaks</h3>
+    ${context ? `<div class="ov-sub">${esc(context)}</div>` : ''}
     ${list.length ? `<ul class="pvl">${list.map(p => `<li><div class="top"><span class="nm">${esc(p.name)}</span>
       <span class="small">${esc(p.pos || '')}</span></div>${p.streaks.map(s => `<div class="meta">${esc(s.text)}</div>`).join('')}</li>`).join('')}</ul>`
       : `<div class="small">${esc(empty)}</div>`}
@@ -5268,7 +5278,7 @@ function renderRookieWatch(overview){
   if (tview.league !== 'nhl') return '';
   const sharks = tview.id === '18', data = overview.rookies;
   const pinnedEmpty = sharks ? '<div class="small">Ivar Stenberg has no rookie totals in this snapshot.</div>' : '';
-  if (!data) return sharks ? `<section class="box rookie-watch"><h2>Rookie watch</h2>
+  if (!data) return sharks ? `<section class="ov-part rookie-watch"><h3>Rookie watch</h3>
     <div class="small">${overview.rookiesDelayed ? 'NHL rookie standings are temporarily unavailable.' : 'Loading NHL rookie standings…'}</div></section>` : '';
   const abbreviation = sharks ? 'SJS' : tview.info.abbreviation?.toUpperCase();
   const players = data.players.filter(p => p.team === abbreviation &&
@@ -5289,8 +5299,8 @@ function renderRookieWatch(overview){
         <td class="num">${rookieRank(p.stats[key])}</td><td class="num">${p.stats[key].total}</td></tr>`).join('')}</tbody></table>`;
   }).join('');
   const delayed = overview.rookiesDelayed || Date.now() - Date.parse(data.through + 'T12:00:00Z') > 2*24*H;
-  return `<section class="box rookie-watch"><h2>Rookie watch</h2>
-    <div class="small">${delayed ? 'Last available · ' : ''}Through ${rookieDate(data.through)} · Rank change vs ${rookieDate(data.previousThrough)}</div>
+  return `<section class="ov-part rookie-watch"><h3>Rookie watch</h3>
+    <div class="ov-sub">${delayed ? 'Last available · ' : ''}Through ${rookieDate(data.through)} · Rank change vs ${rookieDate(data.previousThrough)}</div>
     ${sharks && !players.some(pinned) ? pinnedEmpty : ''}
     ${lines ? `<table aria-label="Local NHL rookie rankings"><thead><tr><th scope="col">Rookie</th>
       ${ROOKIE_METRICS.map(([, label]) => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${lines}</tbody></table>` : ''}
@@ -5422,28 +5432,39 @@ function renderTeamOverview(){
     .filter(([, stat]) => stat?.value != null).map(([label, stat]) => ({ label, value:stat.displayValue ?? stat.value }));
   const leaders = isSoccer(league) ? soccerStats : o.leaders || [];
   const statYear = isSoccer(league) ? o.raceYear : o.leaderYear;
-  const statRows = leaders.map(({ label, value, detail }) => `<div class="overview-leader"><span>${esc(label)}</span>
-    <span>${detail ? `${esc(detail)} · ` : ''}<b class="num">${esc(value)}</b></span></div>`).join('');
-  const key = myTeamKey();
-  return `<div class="overview-grid">
-    <section class="box"><h2>${next[0]?.state === 'in' ? 'Live & upcoming' : 'Next games'}</h2>
-      ${scheduleList(next, 'No upcoming games on the schedule.')}</section>
-    <section class="box"><h2>Standings</h2>
-      ${positions ? `<ul class="overview-ranks">${positions}</ul><div class="note">${esc([streak, seasonLabel(league, o.raceYear)].filter(Boolean).join(' · '))}</div>`
-        : `<div class="small">${esc(awaiting)}</div>`}
-      ${o.standStale ? '<div class="note">Showing the last available standings.</div>' : ''}</section>
-    </div>
-    ${isMine(league, tview.id) ? `<section class="overview-watch"><h2 class="sec">Games to watch</h2>
-      ${o.watchUnavailable ? '<div class="note">Latest scores or standings are delayed.</div>' : ''}
-      ${o.watch?.length ? `<div class="grid">${o.watch.map(raceGameCard).join('')}</div>` :
-        `<div class="empty">${o.loading ? 'Checking the standings race…' : o.standUnavailable || o.watchUnavailable
-          ? 'The standings race is temporarily unavailable.' : 'No nearby rivals on the current scoreboard.'}</div>`}</section>` : ''}
-    <div class="overview-grid">
-    <section class="box"><h2>Recent results</h2>${scheduleList(finals, 'No recent results this season.')}</section>
-    <section class="box"><h2>${isSoccer(league) ? 'Season stats' : 'Season leaders'}${statYear ? ` <span class="small">${esc(seasonLabel(league, statYear))}</span>` : ''}</h2>
-      ${statRows || `<div class="small">${esc(awaiting)}</div>`}</section></div>
-    ${renderOverviewStreaks(o)}
-    ${renderRookieWatch(o)}
+  // Leaders as tiles: the stat, the number, then who
+  const statRows = leaders.map(({ label, value, detail }) => `<div class="overview-leader"><span class="lbl">${esc(label)}</span>
+    <b class="num">${esc(value)}</b>${detail ? `<span class="who">${esc(detail)}</span>` : ''}</div>`).join('');
+  const key = myTeamKey(), mine = isMine(league, tview.id);
+  const yearTag = y => y ? ` <span class="count">${esc(seasonLabel(league, y))}</span>` : '';
+  // Four sections, each one card, labeled like News: Games, Standings (with the rooting picks), Players, News
+  const watch = mine ? `<section class="ov-part overview-watch"><h3>Games to watch</h3>
+      ${o.watchUnavailable ? '<div class="ov-sub">Latest scores or standings are delayed.</div>' : ''}
+      ${o.watch?.length ? `<div class="ov-watch-grid">${o.watch.map(raceGameCard).join('')}</div>` :
+        `<div class="small">${o.loading ? 'Checking the standings race…' : o.standUnavailable || o.watchUnavailable
+          ? 'The standings race is temporarily unavailable.' : 'No nearby rivals on the current scoreboard.'}</div>`}</section>` : '';
+  const rookies = renderRookieWatch(o);
+  return `<section class="ov-sec" aria-labelledby="ov-games"><h2 class="sec" id="ov-games">Games</h2>
+    <div class="box ov-card ov-split">
+      <section class="ov-part"><h3>${next[0]?.state === 'in' ? 'Live & upcoming' : 'Next games'}</h3>
+        ${scheduleList(next, 'No upcoming games on the schedule.')}</section>
+      <section class="ov-part"><h3>Recent results</h3>${scheduleList(finals, 'No recent results this season.')}</section>
+    </div></section>
+    <section class="ov-sec" aria-labelledby="ov-standings"><h2 class="sec" id="ov-standings">Standings${yearTag(o.raceYear)}</h2>
+    <div class="box ov-card${watch ? ' ov-split' : ''}">
+      <section class="ov-part">
+        ${positions ? `<ul class="overview-ranks">${positions}</ul>${streak ? `<div class="ov-sub">${esc(streak)}</div>` : ''}`
+          : `<div class="small">${esc(awaiting)}</div>`}
+        ${o.standStale ? '<div class="ov-sub">Showing the last available standings.</div>' : ''}</section>
+      ${watch}
+    </div></section>
+    <section class="ov-sec" aria-labelledby="ov-players"><h2 class="sec" id="ov-players">${isSoccer(league) ? 'Team' : 'Players'}${yearTag(statYear)}</h2>
+    <div class="box ov-card">
+      <section class="ov-part"><h3>${isSoccer(league) ? 'Season stats' : 'Season leaders'}</h3>
+        ${statRows ? `<div class="ov-tiles">${statRows}</div>` : `<div class="small">${esc(awaiting)}</div>`}</section>
+      ${renderOverviewStreaks(o)}
+      ${rookies}
+    </div></section>
     ${key ? newsBlock({ team:key, limit:3 }) : ''}`;
 }
 
