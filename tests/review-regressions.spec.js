@@ -424,6 +424,7 @@ test('Local bias filters Gamecast and Summary insights before ranking them', asy
   const opponentStruggle = 'GS is 5 for 24 from three.';
   const neutral = [localHighlight, 'Visiting Player (GS) has a triple-double.', 'CLE is 2 for 24 from three.'];
   await expect(insights).toHaveText([localHighlight, opponentStruggle]);
+  await page.getByLabel('Settings', { exact:true }).click();
   await bias.click();
   await expect(insights).toHaveText(neutral);
 
@@ -431,6 +432,7 @@ test('Local bias filters Gamecast and Summary insights before ranking them', asy
   await page.getByRole('button', { name:'Refresh now' }).click();
   await page.getByRole('tab', { name:'Summary', exact:true }).click();
   await expect(insights).toHaveText(neutral);
+  await page.getByLabel('Settings', { exact:true }).click();
   await bias.click();
   await expect(insights).toHaveText([localHighlight, opponentStruggle]);
 

@@ -1468,17 +1468,17 @@ test('local bias: on by default, saved per region, and it gates every bias', asy
       return [...el.querySelectorAll('.teamhead')].map(x => x.textContent.trim()); };
     const play = { scoringPlay: true, team: { id: mine.id } };
     const gk = () => goalKind({ league: 'nhl', away: { team: { id: '9991' } }, home: { team: { id: mine.id } } }, play);
-    const out = { start: localBias, button: document.getElementById('bias').getAttribute('aria-pressed'), on: { order: order(), mine: isMine(mine.league, mine.id) } };
+    const out = { start: localBias, checked: document.getElementById('bias').checked, on: { order: order(), mine: isMine(mine.league, mine.id) } };
     setLocalBias(false);
     out.off = { order: order(), mine: isMine(mine.league, mine.id), local: isLocal(mine.league, mine.id), stored: localStorage.getItem(`localBias:${VIEW_KEY}`),
-      button: document.getElementById('bias').getAttribute('aria-pressed') };
+      checked: document.getElementById('bias').checked };
     setLocalBias(true);
     return out;
   });
   expect(r.start).toBe(true);
-  expect(r.button).toBe('true');
+  expect(r.checked).toBe(true);
   expect(r.on).toEqual({ order: ['Mine', 'Visitors'], mine: true });
-  expect(r.off).toEqual({ order: ['Visitors', 'Mine'], mine: false, local: true, stored: 'false', button: 'false' });
+  expect(r.off).toEqual({ order: ['Visitors', 'Mine'], mine: false, local: true, stored: 'false', checked: false });
 });
 
 test('local bias toggle redraws at once, without waiting on ESPN', async ({ page }) => {
