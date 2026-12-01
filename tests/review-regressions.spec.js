@@ -1276,5 +1276,5 @@ test('MLS team page: draws show as D, the record is W-L-D, and a match only on t
   await expect(page.locator('.srow .wl')).toHaveText(['W', 'D', 'L'].reverse());
   const today = page.locator('section', { has:page.locator('h2.sec', { hasText:'Today' }) });
   await expect(today.locator('.srow')).toContainText('Opponent 4');
-  await expect(today.locator('.ptag')).toHaveText('Playoffs');
+  await expect(today.locator('.playoff-meta')).toHaveText('Playoffs · Western Conference First Round');
 });
