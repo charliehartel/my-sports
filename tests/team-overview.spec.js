@@ -171,7 +171,7 @@ test('games to watch drops yesterday’s finals from a crowded list and ranks to
   await expect(links).toHaveText(['Panthers at Mammoth', 'Canucks at Oilers', 'Bruins at Stars']);
 });
 
-test('cross-region matchups are labeled on Home and the game page', async ({ page }) => {
+test('cross-region matchups keep their label on the game page and omit it on Home', async ({ page }) => {
   const matchup = game('510', '4', '18', 'pre', 180);
   await page.route(/\/nhl\/scoreboard(?:\?|$)/, route => route.fulfill({ json:{ events:[matchup] } }));
   await page.route(/\/nhl\/teams\/sj\/schedule\?/, route => route.fulfill({ json:{ team:clubs['18'], events:[matchup] } }));
@@ -180,7 +180,8 @@ test('cross-region matchups are labeled on Home and the game page', async ({ pag
   } }));
   await page.goto('/?view=bayarea#/');
   const card = page.locator('.card[href="#/g/nhl/510"]');
-  await expect(card.locator('.region-matchup')).toHaveText('Chicago vs Bay Area');
+  await expect(card).toBeVisible();
+  await expect(card.locator('.region-matchup')).toHaveCount(0);
   await card.click();
   await expect(page.locator('.score-hero .region-matchup')).toHaveText('Chicago vs Bay Area');
   expect(await page.evaluate(() => regionMatchup('mlb', 4, 16))).toBe('');
