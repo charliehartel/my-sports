@@ -125,6 +125,9 @@ test('a watch card leads with the pick and highlights the local team and a non-a
   await page.route(/\/nhl\/scoreboard$/, route => route.fulfill({ json:{ events:[matchup] } }));
   await page.route(/\/nhl\/standings\?/, route => route.fulfill({ json:data }));
   await page.route(/\/nhl\/teams\/18\/schedule\?/, route => route.fulfill({ json:{ team:clubs['18'], season:{ year:2027 }, events:[] } }));
+  await page.route(/\/nhl\/summary\?event=515$/, route => route.fulfill({
+    json:{ header:{ season:matchup.season, competitions:matchup.competitions } },
+  }));
   await page.goto('/?view=bayarea#/t/nhl/18');
   const card = page.locator('.race-card');
   await expect(card.locator(':scope > h3:first-child')).toHaveText('Root for the Jets');
@@ -134,7 +137,10 @@ test('a watch card leads with the pick and highlights the local team and a non-a
   await expect(table.locator('.race-local td')).toHaveText(['3', '37']);
   await expect(table.locator('.race-rival td')).toHaveText(['5', '35']);
   await expect(card.getByText(/regulation win/i)).toHaveCount(0);
-  await expect(card.getByRole('link', { name:'Blackhawks at Jets' })).toHaveAttribute('href', '#/g/nhl/515');
+  const link = card.getByRole('link', { name:'Blackhawks at Jets' });
+  await expect(link).toHaveAttribute('href', '#/g/nhl/515');
+  await link.click();
+  await expect(page.locator('.fan-rooting').getByRole('heading', { name:'Root for the Jets' })).toBeVisible();
 });
 
 test('cross-region matchups are labeled on Home and the game page', async ({ page }) => {
@@ -153,7 +159,7 @@ test('cross-region matchups are labeled on Home and the game page', async ({ pag
   expect(await page.evaluate(() => regionMatchup('nhl', 1, 18))).toBe('');
 });
 
-test('a saved fan region adds the same rooting pick to another region’s home and game page', async ({ page }) => {
+async function mockFanMatchup(page){
   const id = '550';
   let finished = false, nhlStandingsCalls = 0;
   const matchup = () => game(id, '4', '28', finished ? 'post' : 'pre', finished ? -45 : 180, [1, 3], finished ? 'Final' : '');
@@ -169,7 +175,11 @@ test('a saved fan region adds the same rooting pick to another region’s home a
     const e = matchup();
     return route.fulfill({ json:{ header:{ season:e.season, competitions:e.competitions } } });
   });
+  return { id, finish:() => { finished = true; }, standingsCalls:() => nhlStandingsCalls };
+}
 
+test('a saved fan region adds the same rooting pick to another region’s home and game page', async ({ page }) => {
+  const { id, finish, standingsCalls } = await mockFanMatchup(page);
   await page.goto('/?view=bayarea#/');
   const fan = page.getByLabel('Fan region', { exact:true });
   await page.getByLabel('Fan region settings').click();
@@ -179,14 +189,14 @@ test('a saved fan region adds the same rooting pick to another region’s home a
   await expect(page.getByRole('button', { name:'Local bias for Bay Area teams' })).toContainText('🎉');
   const card = page.locator(`.card[href="#/g/nhl/${id}"]`);
   await expect(card.locator('.fan-pick')).toHaveText('Root for the Jets · Sharks race');
-  const callsOnHome = nhlStandingsCalls;
+  const callsOnHome = standingsCalls();
   await card.locator('.fan-pick').click();
   const guidance = page.locator('.fan-rooting');
   await expect(guidance.getByRole('heading', { name:'Root for the Jets' })).toBeVisible();
   await expect(guidance).toContainText('A loss by the Blackhawks helps the Sharks in the standings.');
   await expect(guidance.locator('.race-local th')).toHaveText('Sharks Your team');
   await expect(guidance.locator('.race-rival th')).toHaveText('Blackhawks Rival');
-  expect(nhlStandingsCalls).toBe(callsOnHome);
+  expect(standingsCalls()).toBe(callsOnHome);
   const insight = await page.evaluate(() => ({
     preferred: insightsBox(gameCtx(), [
       { who:'1', score:1, teamId:'28', positive:true, text:'Jets doing well' },
@@ -198,12 +208,12 @@ test('a saved fan region adds the same rooting pick to another region’s home a
   expect(insight.preferred).not.toContain('Blackhawks doing well');
   expect(insight.favorite).toBe(false);
 
-  await page.setViewportSize({ width:390, height:844 });
+  await page.setViewportSize({ width:320, height:844 });
   await page.getByLabel('Fan region settings').click();
   await expect(fan).toHaveValue('bayarea');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await fan.press('Escape');
-  finished = true;
+  finish();
   await page.reload();
   await expect(guidance.getByRole('heading', { name:'Helpful final' })).toBeVisible();
   await expect(guidance.getByRole('table', { name:'Western Wild Card At time of pick' })).toBeVisible();
@@ -213,6 +223,20 @@ test('a saved fan region adds the same rooting pick to another region’s home a
   await expect(guidance).toHaveCount(0);
   await page.getByLabel('Region', { exact:true }).selectOption('bayarea');
   await expect(page.getByRole('button', { name:'Local bias for Bay Area teams' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a rooting pick shown only on Home survives a final that moves the rival out of range', async ({ page }) => {
+  const { id, finish } = await mockFanMatchup(page);
+  await page.addInitScript(() => localStorage.setItem('fanRegion', JSON.stringify('bayarea')));
+  await page.goto('/?view=chicago#/');
+  const card = page.locator(`.card[href="#/g/nhl/${id}"]`);
+  await expect(card.locator('.fan-pick')).toHaveText('Root for the Jets · Sharks race');
+  finish();
+  await page.reload();
+  await expect(card.locator('.fan-pick')).toHaveText('Helpful final · Sharks race');
+  await card.locator('.fan-pick').click();
+  const guidance = page.locator('.fan-rooting');
+  await expect(guidance.getByRole('table', { name:'Western Wild Card At time of pick' }).locator('.race-rival td:last-child')).toHaveText('35');
 });
 
 test('a non-odds upset keeps its pregame evidence without using postgame standings to guess', async ({ page }) => {
