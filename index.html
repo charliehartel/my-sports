@@ -5147,7 +5147,7 @@ function teamInjuries(league, id, refresh){
       const a = people.get(aid);
       const status = d.status || d.type?.description || 'Injured';
       rows.push({ id:aid, name:a?.displayName || a?.fullName || '', pos:a?.position?.abbreviation || '', status, grp:injuryGroup(status),
-        injury:[d.details?.type, d.details?.detail, d.details?.side].filter(Boolean).join(', '), back:d.details?.returnDate || '',
+        injury:[d.details?.type, d.details?.detail, d.details?.side].filter(x => x && !/^not specified$/i.test(x)).join(', '), back:d.details?.returnDate || '',
         note:d.shortComment || '', date:d.date || '' });
     });
     return rows.filter(r => r.name);

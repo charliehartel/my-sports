@@ -306,7 +306,7 @@ test('overview leader tiles show league ranks, and the injury report groups who 
     { $ref:`${core}/teams/18/injuries/1` }, { $ref:`${core}/teams/18/injuries/2` }, { $ref:`${core}/teams/18/injuries/3` }] } }));
   const injury = (aid, status, type, returnDate, shortComment) => ({ status, athlete:{ $ref:`${core}/athletes/${aid}` },
     details:{ type, returnDate }, shortComment, date:NOW.toISOString() });
-  await page.route(/\/nhl\/teams\/18\/injuries\/1$/, route => route.fulfill({ json:injury('201', 'Injured Reserve', 'Upper Body', '2026-12-08') }));
+  await page.route(/\/nhl\/teams\/18\/injuries\/1$/, route => route.fulfill({ json:{ ...injury('201', 'Injured Reserve', 'Upper Body', '2026-12-08'), details:{ type:'Upper Body', detail:'Not Specified', returnDate:'2026-12-08' } } }));
   await page.route(/\/nhl\/teams\/18\/injuries\/2$/, route => route.fulfill({ json:injury('202', 'Day-To-Day', 'Lower Body', '2026-12-01', 'Trouba will be a game-time decision Tuesday.') }));
   await page.route(/\/nhl\/teams\/18\/injuries\/3$/, route => route.fulfill({ json:injury('203', 'Out', 'Suspension', '') }));
   await page.route(/\/nhl\/teams\/18\/roster$/, route => route.fulfill({ json:{ athletes:[{ position:'Forwards', items:[
