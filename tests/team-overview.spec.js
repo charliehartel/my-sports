@@ -326,3 +326,32 @@ test('overview leader tiles show league ranks, and the injury report groups who 
   await expect(report.locator('.outblock.dtd')).toContainText('Trouba will be a game-time decision Tuesday.');
   await expect(report.locator('.outblock.out')).toContainText('Brenden Dillon');
 });
+
+test('a failed roster or injury detail keeps the last full injury report', async ({ page }) => {
+  await page.clock.pauseAt(new Date(+NOW + 1000));
+  const core = 'https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl';
+  let failRoster = false, failDetail = false;
+  await page.route(/\/nhl\/teams\/18\/injuries$/, route => route.fulfill({ json:{ items:[{ $ref:`${core}/teams/18/injuries/1` }, { $ref:`${core}/teams/18/injuries/2` }] } }));
+  await page.route(/\/nhl\/teams\/18\/injuries\/1$/, route => route.fulfill({ json:{ status:'Out', athlete:{ $ref:`${core}/athletes/201` }, details:{ type:'Knee' } } }));
+  await page.route(/\/nhl\/teams\/18\/injuries\/2$/, route => failDetail ? route.fulfill({ status:500, body:'' })
+    : route.fulfill({ json:{ status:'Day-To-Day', athlete:{ $ref:`${core}/athletes/299` }, details:{ type:'Illness' } } }));
+  // 299 isn't on the roster: their athlete record supplies the name
+  await page.route(/\/athletes\/299$/, route => route.fulfill({ json:{ id:'299', displayName:'Long Term', position:{ abbreviation:'C' } } }));
+  await page.route(/\/nhl\/teams\/18\/roster$/, route => failRoster ? route.fulfill({ status:500, body:'' })
+    : route.fulfill({ json:{ athletes:[{ items:[{ id:'201', displayName:'Logan Couture', position:{ abbreviation:'C' } }] }] } }));
+  await page.goto('/?view=bayarea#/t/nhl/18');
+  const report = page.locator('.injury-report');
+  await expect(report).toContainText('Logan Couture');
+  await expect(report).toContainText('Long Term');
+  for (const fail of ['roster', 'detail']) {
+    failRoster = fail === 'roster'; failDetail = fail === 'detail';
+    await page.getByRole('button', { name:'Refresh now' }).click();
+    await expect(report).toContainText('Showing the last available report.');
+    await expect(report).toContainText('Logan Couture');
+    await expect(report).toContainText('Long Term');
+    await expect(report).not.toContainText('No injuries reported');
+    failRoster = failDetail = false;
+    await page.getByRole('button', { name:'Refresh now' }).click();
+    await expect(report).not.toContainText('Showing the last available report.');
+  }
+});

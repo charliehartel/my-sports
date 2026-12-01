@@ -5136,21 +5136,25 @@ const injuryLeague = league => !isSoccer(league) && league !== 'college-football
 function teamInjuries(league, id, refresh){
   return cachedResponse(injuryCache, `${league}:${id}`, refresh ? 0 : INJURY_MS, async () => {
     const core = `${pxCore({ league })}/teams/${id}/injuries`;
-    const [list, roster] = await Promise.all([getJSON(core), getJSON(`${API}/${SPORT[league]}/${league}/teams/${id}/roster`).catch(() => null)]);
+    // Any failed request fails the whole report, so a refresh keeps the last full one instead of showing a partial list
+    const [list, roster] = await Promise.all([getJSON(core), getJSON(`${API}/${SPORT[league]}/${league}/teams/${id}/roster`)]);
     const people = new Map((roster?.athletes || []).flatMap(g => g.items || [g]).map(a => [String(a.id), a]));
     const refs = (list.items || []).map(x => String(x.$ref || '').replace(/^http:/, 'https:')).filter(Boolean);
     const rows = [];
-    await runPool(refs, 4, async ref => {
-      const d = await getJSON(ref).catch(() => null);
-      if (!d) return;
+    let failed = 0; // runPool swallows each item's error: count them
+    await runPool(refs, 4, async ref => { try {
+      const d = await getJSON(ref);
       const aid = String(d.athlete?.$ref || '').match(/athletes\/(\d+)/)?.[1] || '';
-      const a = people.get(aid);
+      // someone not on the current roster (long-term injured, sent down): their own athlete record has the name
+      const a = people.get(aid) || (d.athlete?.$ref ? await getJSON(String(d.athlete.$ref).replace(/^http:/, 'https:')) : null);
       const status = d.status || d.type?.description || 'Injured';
-      rows.push({ id:aid, name:a?.displayName || a?.fullName || '', pos:a?.position?.abbreviation || '', status, grp:injuryGroup(status),
+      if (!(a?.displayName || a?.fullName)) throw new Error('Injured player unavailable');
+      rows.push({ id:aid, name:a.displayName || a.fullName, pos:a.position?.abbreviation || '', status, grp:injuryGroup(status),
         injury:[d.details?.type, d.details?.detail, d.details?.side].filter(x => x && !/^not specified$/i.test(x)).join(', '), back:d.details?.returnDate || '',
         note:d.shortComment || '', date:d.date || '' });
-    });
-    return rows.filter(r => r.name);
+    } catch (e) { failed++; throw e; } });
+    if (failed) throw new Error('Injury details unavailable');
+    return rows;
   });
 }
 async function loadInjuries(o, refresh){
