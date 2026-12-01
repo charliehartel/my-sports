@@ -1535,16 +1535,23 @@ function rememberPlayoff(league, id, playoff){
   entry.value = mergePlayoffs(entry.value, playoff);
 }
 async function fillPlayoffDetails(games, redraw){
-  const want = games.filter(g => {
-    const p = mergePlayoffs(playoffDetails.get(gameKey(g.league, g.id))?.value, g.playoff);
-    return p && (!p.round || p.multiple && (!p.game || !p.status));
+  const want = games.flatMap(g => {
+    const key = gameKey(g.league, g.id), entry = playoffDetails.get(key);
+    const p = mergePlayoffs(entry?.value, g.playoff);
+    if (!p) return [];
+    const summaryStatus = p.multiple && !g.playoff?.status;
+    const stateChanged = summaryStatus && entry?.at != null && entry.state !== g.state;
+    const maxAge = stateChanged ? 0 : STANDINGS_MS;
+    if (entry?.at != null && Date.now() - entry.at < maxAge) return [];
+    return !p.round || p.multiple && (!p.game || !p.status || summaryStatus) ? [{ g, key, maxAge }] : [];
   }).slice(0, 6);
   let changed = false;
-  await runPool(want, 3, async g => {
-    const key = gameKey(g.league, g.id), before = playoffDetails.get(key)?.value;
-    const after = await cachedResponse(playoffDetails, key, STANDINGS_MS, async () => {
+  await runPool(want, 3, async ({ g, key, maxAge }) => {
+    const before = playoffDetails.get(key)?.value;
+    const after = await cachedResponse(playoffDetails, key, maxAge, async () => {
       const summary = await gameSummary(g.league, g.id);
       if (!summary?.header?.competitions?.length) throw new Error('Playoff details unavailable');
+      playoffDetails.get(key).state = g.state;
       return mergePlayoffs(playoffDetails.get(key)?.value, playoffOf(summary.header)) || g.playoff;
     });
     if (after !== before) changed = true;

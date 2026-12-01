@@ -74,3 +74,31 @@ test('a direct NFL playoff game fills in its round without inventing a game numb
   expect(saved.round).toMatchObject({ round:'NL Division Series', game:2, status:'LAD leads series 1–0' });
   expect(saved.regular).toBeNull();
 });
+
+test('series scores supplied by summaries refresh on a final and after the cache expires', async ({ page }) => {
+  let status = 'Series tied 1-1', calls = 0;
+  await page.route(/\/usa\.1\/summary\?event=401933715$/, route => {
+    calls++;
+    return route.fulfill({ json:{ header:{ id:MLS_GAME, season:{ type:13835 }, competitions:[{
+      series:[{ type:'playoff', description:'Western Conference Playoffs - Round One', summary:status, totalCompetitions:3 }],
+    }] } } });
+  });
+  await page.goto('/?view=bayarea#/');
+  const refresh = state => page.evaluate(async ({ state, id }) => {
+    const g = { id, league:'usa.1', state, playoff:{ round:'Western Conference First Round', game:3, multiple:true } };
+    await fillPlayoffDetails([g], () => {});
+    const label = document.createElement('div');
+    label.innerHTML = playoffLabel(g);
+    return label.textContent;
+  }, { state, id:MLS_GAME });
+  expect(await refresh('pre')).toContain('Series tied 1–1');
+  expect(await refresh('pre')).toContain('Series tied 1–1');
+  expect(calls).toBe(1);
+  status = 'SJ wins series 2-1';
+  expect(await refresh('post')).toContain('SJ wins series 2–1');
+  expect(calls).toBe(2);
+  await page.clock.setFixedTime(new Date(+NOW + 31 * 60e3));
+  status = 'HOU wins series 2-1';
+  expect(await refresh('post')).toContain('HOU wins series 2–1');
+  expect(calls).toBe(3);
+});
