@@ -211,7 +211,12 @@ test('a saved fan region adds the same rooting pick to another region’s home a
   await page.setViewportSize({ width:320, height:844 });
   await page.getByLabel('Fan region settings').click();
   await expect(fan).toHaveValue('bayarea');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const layout = await page.evaluate(() => ({
+    width:document.documentElement.scrollWidth,
+    header:document.querySelector('header.top').scrollWidth,
+    app:document.getElementById('app').scrollWidth,
+  }));
+  expect(layout).toEqual({ width:320, header:320, app:320 });
   await fan.press('Escape');
   finish();
   await page.reload();

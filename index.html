@@ -128,7 +128,7 @@ h2.sec .count{color:var(--faint);font-weight:500}
 .fan-settings{position:absolute;z-index:1;right:0;top:calc(100% + 8px);width:232px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow)}
 .fan-settings label{display:block;font-weight:700;margin-bottom:5px}
 .fan-settings select{width:100%;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:6px}
-.fan-rooting{display:grid;gap:8px;margin:12px 0}
+.fan-rooting{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:12px 0}
 .fan-rooting h2{margin:0;font-size:17px}
 .fan-rooting-case{display:grid;gap:5px}
 .card .fan-pick{display:block;margin-top:6px;font-size:12px;font-weight:700;color:var(--muted)}
@@ -136,8 +136,10 @@ h2.sec .count{color:var(--faint);font-weight:500}
 @media (max-width:560px){.fan-full,.updated{display:none}}
 @media (max-width:480px){
   header.top .wrap{gap:6px}
-  .brand{gap:5px;font-size:15px}
-  .brand select{padding-left:7px;padding-right:20px;background-position:calc(100% - 11px) 55%,calc(100% - 7px) 55%}
+  .brand{min-width:0;gap:5px;font-size:15px}
+  .brand label{min-width:0}
+  .brand select{display:block;max-width:100%;text-overflow:ellipsis;padding-left:7px;padding-right:20px;background-position:calc(100% - 11px) 55%,calc(100% - 7px) 55%}
+  .fan-controls,#refresh{flex-shrink:0}
 }
 @media (max-width:360px){
   .brand .dot{display:none}
