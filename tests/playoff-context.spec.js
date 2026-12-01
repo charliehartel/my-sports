@@ -1,0 +1,76 @@
+const { test, expect } = require('@playwright/test');
+
+const NOW = new Date('2026-12-01T21:00:00Z');
+const MLS_GAME = '401933715';
+const QUAKES = { id:'191', abbreviation:'SJ', displayName:'San Jose Earthquakes', shortDisplayName:'San Jose' };
+const DYNAMO = { id:'6077', abbreviation:'HOU', displayName:'Houston Dynamo FC', shortDisplayName:'Houston' };
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  await page.route(/^https:\/\/(?:site|site\.web|sports\.core)\.api\.espn\.com\//, route => route.fulfill({ json:{ events:[], children:[], results:[] } }));
+  await page.route('https://a.espncdn.com/**', route => route.abort());
+  await page.route(/raw\.githubusercontent\.com/, route => route.fulfill({ status:404 }));
+});
+
+test('MLS Game 3 shows the playoff series on Home, the team schedule, and the game header', async ({ page }) => {
+  const date = '2026-12-03T03:00Z';
+  const competitors = [{ team:DYNAMO, homeAway:'away' }, { team:QUAKES, homeAway:'home' }];
+  const series = { title:'Playoff Series', totalCompetitions:3 };
+  const comp = { id:MLS_GAME, date, competitors, status:{ type:{ state:'pre', name:'STATUS_SCHEDULED' } },
+    notes:[{ headline:'Series tied 1-1' }], series };
+  const playoff = { id:MLS_GAME, date, season:{ year:2026, type:13835, slug:'western-conference-playoffs---round-one' }, competitions:[comp] };
+  const regular = { ...playoff, id:'765432', season:{ year:2026, type:13846, slug:'regular-season' },
+    competitions:[{ date, competitors, status:comp.status }] };
+  const summary = { header:{ id:MLS_GAME, season:{ year:2026, type:13835, name:'2026 MLS, Western Conference Playoffs - Round One' },
+    competitions:[{ ...comp, series:[{ ...series, type:'playoff', description:'Western Conference Playoffs - Round One',
+      summary:'series tied 1-1', events:['401933738', '401933724', MLS_GAME].map(id => ({ id })) }] }] },
+    seasonseries:[{ type:'head-to-head', summary:'SJ leads series 3-1-1' }] };
+  let summaryCalls = 0, regularCalls = 0;
+  await page.route(/\/usa\.1\/scoreboard$/, route => route.fulfill({ json:{ events:[playoff, regular] } }));
+  await page.route(/\/usa\.1\/teams\/191\/schedule$/, route => route.fulfill({ json:{
+    team:QUAKES, season:{ year:2026 }, events:[regular],
+  } }));
+  await page.route(/\/usa\.1\/summary\?event=401933715$/, route => { summaryCalls++; return route.fulfill({ json:summary }); });
+  await page.route(/\/usa\.1\/summary\?event=765432$/, route => { regularCalls++; return route.abort(); });
+
+  const label = 'Playoffs · Western Conference First Round · Game 3 · Series tied 1–1';
+  await page.goto('/?view=bayarea#/');
+  await expect(page.locator('.card[href="#/g/usa.1/401933715"] .playoff-meta')).toHaveText(label);
+  await expect(page.locator('.card[href="#/g/usa.1/765432"] .playoff-meta')).toHaveCount(0);
+  await page.getByRole('navigation', { name:'Team pages' }).getByRole('link', { name:/Earthquakes/ }).click();
+  const scheduleLink = page.getByRole('tab', { name:'Schedule', exact:true });
+  await scheduleLink.click();
+  const row = page.locator('.srow[href="#/g/usa.1/401933715"]');
+  await expect(row.locator('.playoff-meta')).toHaveText(label);
+  expect(summaryCalls).toBe(1);
+  expect(regularCalls).toBe(0);
+  await row.click();
+  await expect(page.locator('.score-hero .playoff-meta')).toHaveText(label);
+  await expect(page.getByRole('heading', { name:'Head-to-head' })).toBeVisible();
+  await expect(page.locator('.score-hero')).not.toContainText('SJ leads series 3-1-1');
+  await page.setViewportSize({ width:320, height:800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('a direct NFL playoff game fills in its round without inventing a game number or series score', async ({ page }) => {
+  const id = '401772986', date = '2026-01-25T20:00Z', season = { year:2025, type:3 };
+  const comp = { date, status:{ type:{ state:'pre', name:'STATUS_SCHEDULED' } }, competitors:[
+    { team:{ id:'17', abbreviation:'NE', displayName:'Patriots' }, homeAway:'away' },
+    { team:{ id:'7', abbreviation:'DEN', displayName:'Broncos' }, homeAway:'home' },
+  ] };
+  await page.route(/\/nfl\/summary\?event=401772986$/, route => route.fulfill({ json:{ header:{ id, season, competitions:[comp] } } }));
+  await page.route(/\/nfl\/scoreboard\?dates=20260125$/, route => route.fulfill({ json:{ events:[
+    { id, date, season, competitions:[{ ...comp, notes:[{ headline:'AFC Championship' }] }] },
+  ] } }));
+  await page.goto('/#/g/nfl/401772986');
+  await expect(page.locator('.score-hero .playoff-meta')).toHaveText('Playoffs · AFC Championship');
+  const saved = await page.evaluate(() => {
+    const event = { id:'9', date:'2026-09-30T00:00Z', season:{ type:3 }, competitions:[{
+      notes:[{ headline:'NLDS - Game 2' }], series:{ type:'playoff', summary:'LAD leads series 1-0' },
+    }] };
+    return { round:playoffOf(savedEvent(event)),
+      regular:playoffOf({ season:{ type:2 }, competitions:[{ notes:[{ headline:'Super Bowl rematch' }] }] }) };
+  });
+  expect(saved.round).toMatchObject({ round:'NL Division Series', game:2, status:'LAD leads series 1–0' });
+  expect(saved.regular).toBeNull();
+});
