@@ -84,6 +84,7 @@ test('local overview shows the schedule, standings, leaders, news, and games tha
   await page.setViewportSize({ width:390, height:844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
+  await page.getByLabel('Settings', { exact:true }).click();
   await page.locator('#bias').click();
   await expect(page.getByRole('heading', { name:'Games to watch' })).toHaveCount(0);
   await expect(page.getByText('Chicago vs Bay Area')).toBeVisible();
@@ -188,6 +189,64 @@ test('cross-region matchups keep their label on the game page and omit it on Hom
   expect(await page.evaluate(() => regionMatchup('nhl', 1, 18))).toBe('');
 });
 
+test('Bay Area TV starts on and its setting carries across pages and reloads', async ({ page }) => {
+  const date = '2026-12-06T18:00:00Z';
+  const browns = { id:'5', abbreviation:'CLE', shortDisplayName:'Browns', displayName:'Cleveland Browns' };
+  const comp = {
+    date, status:{ type:{ state:'pre', name:'STATUS_SCHEDULED' } },
+    competitors:[{ team:browns, homeAway:'home' }, { team:{ id:'23', abbreviation:'PIT', displayName:'Steelers' }, homeAway:'away' }],
+    broadcasts:[{ market:'national', names:['CBS'] }], venue:{ fullName:'Cleveland Stadium' },
+  };
+  const event = { id:'705', date, season:{ year:2026, type:2 }, competitions:[comp] };
+  let regionalRequests = 0, summaries = 0;
+  await page.route(/\/nfl\/scoreboard\?dates=20261206$/, route => {
+    regionalRequests++;
+    return route.fulfill({ json:{ events:[{ id:'706', date, competitions:[{
+      broadcasts:comp.broadcasts, competitors:[{ team:{ abbreviation:'SF' } }],
+    }] }] } });
+  });
+  await page.route(/\/nfl\/scoreboard$/, route => route.fulfill({ json:{ events:[event] } }));
+  await page.route(/\/nfl\/teams\/(?:5|cle)\/schedule\?/, route => route.fulfill({ json:{
+    team:browns, season:{ year:2026 }, events:route.request().url().includes('seasontype=2') ? [event] : [],
+  } }));
+  await page.route(/\/nfl\/summary\?event=705$/, route => {
+    summaries++;
+    return route.fulfill({ json:{ header:{ season:event.season, competitions:[comp] }, gameInfo:{ venue:comp.venue } } });
+  });
+
+  await page.goto('/#/');
+  const settings = page.getByLabel('Settings', { exact:true });
+  const tv = page.getByRole('checkbox', { name:'Bay Area TV', exact:true });
+  const card = page.locator('.card[href="#/g/nfl/705"]');
+  await expect(card.locator('.bay')).toContainText('KPIX 5 has the 49ers');
+  await settings.click();
+  await expect(tv).toBeChecked();
+  await tv.uncheck();
+  await expect(card.locator('.bay')).toHaveCount(0);
+  await expect(card.locator('.foot')).toHaveText('CBS · Cleveland Stadium');
+
+  await page.goto('/#/t/nfl/5/schedule');
+  await expect(page.locator('.srow[href="#/g/nfl/705"]')).toBeVisible();
+  await expect(page.locator('.srow[href="#/g/nfl/705"] .sbay')).toHaveCount(0);
+  await page.goto('/#/g/nfl/705');
+  await page.reload();
+  const footer = page.locator('.hero-foot');
+  await expect(footer).toContainText('Cleveland Stadium · CBS');
+  await expect(footer.locator('.bay, .baynote')).toHaveCount(0);
+  expect(regionalRequests).toBe(1);
+  const previousLookups = regionalRequests, previousSummaries = summaries;
+  await settings.click();
+  await expect(tv).not.toBeChecked();
+  await tv.check();
+  await expect(footer.locator('.bay')).toContainText('KPIX 5 has the 49ers');
+  await expect(footer.locator('.baynote')).toBeVisible();
+  expect(regionalRequests).toBe(previousLookups + 1);
+  expect(summaries).toBe(previousSummaries);
+  await page.reload();
+  await settings.click();
+  await expect(tv).toBeChecked();
+});
+
 async function mockFanMatchup(page){
   const id = '550';
   let finished = false, nhlStandingsCalls = 0;
@@ -211,11 +270,10 @@ test('a saved fan region adds the same rooting pick to another region’s home a
   const { id, finish, standingsCalls } = await mockFanMatchup(page);
   await page.goto('/?view=bayarea#/');
   const fan = page.getByLabel('Fan region', { exact:true });
-  await page.getByLabel('Fan region settings').click();
+  await page.getByLabel('Settings', { exact:true }).click();
   await fan.selectOption('bayarea');
   await page.getByLabel('Region', { exact:true }).selectOption('chicago');
   await expect(page).toHaveURL(/view=chicago/);
-  await expect(page.getByRole('button', { name:'Local bias for Bay Area teams' })).toContainText('🎉');
   const card = page.locator(`.card[href="#/g/nhl/${id}"]`);
   await expect(card.locator('.fan-pick')).toHaveText('Root for the Jets · Sharks race');
   const callsOnHome = standingsCalls();
@@ -238,7 +296,8 @@ test('a saved fan region adds the same rooting pick to another region’s home a
   expect(insight.favorite).toBe(false);
 
   await page.setViewportSize({ width:320, height:844 });
-  await page.getByLabel('Fan region settings').click();
+  await page.getByLabel('Settings', { exact:true }).click();
+  await expect(page.getByRole('checkbox', { name:'Local bias for Bay Area teams' })).toBeChecked();
   await expect(fan).toHaveValue('bayarea');
   const layout = await page.evaluate(() => ({
     width:document.documentElement.scrollWidth,
@@ -253,10 +312,12 @@ test('a saved fan region adds the same rooting pick to another region’s home a
   await expect(guidance.getByRole('table', { name:'Western Wild Card At time of pick' })).toBeVisible();
   await expect(page.locator('.winbanner')).toHaveCount(0);
 
-  await page.getByRole('button', { name:'Local bias for Bay Area teams' }).click();
+  await page.getByLabel('Settings', { exact:true }).click();
+  await page.getByRole('checkbox', { name:'Local bias for Bay Area teams' }).uncheck();
   await expect(guidance).toHaveCount(0);
   await page.getByLabel('Region', { exact:true }).selectOption('bayarea');
-  await expect(page.getByRole('button', { name:'Local bias for Bay Area teams' })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByLabel('Settings', { exact:true }).click();
+  await expect(page.getByRole('checkbox', { name:'Local bias for Bay Area teams' })).not.toBeChecked();
 });
 
 test('a rooting pick shown only on Home survives a final that moves the rival out of range', async ({ page }) => {
@@ -385,6 +446,7 @@ test('enabling Local bias starts refreshing a live rival while the local team is
   await page.clock.runFor(40e3);
   expect(calls).toBe(1);
 
+  await page.getByLabel('Settings', { exact:true }).click();
   await page.locator('#bias').click();
   const rival = page.locator('.race-card').filter({ hasText:'Bruins at Stars' });
   await expect(rival).toContainText('2–2');

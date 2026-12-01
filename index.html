@@ -118,28 +118,29 @@ h2.sec .count{color:var(--faint);font-weight:500}
 .hteam .ts{font-size:38px;font-weight:800;line-height:1;letter-spacing:-.02em;margin-top:2px}
 .hteam.lose .ts{color:var(--muted)}
 /* Local bias celebrations */
-.fan-controls{display:flex;align-items:center;gap:5px}
-.biasbtn[aria-pressed="false"]{filter:grayscale(1)}
-.biasbtn[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 10%,var(--surface));border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
-.fan-menu{position:relative}
-.fan-menu summary{list-style:none;font-weight:600}
-.fan-menu summary::-webkit-details-marker{display:none}
-.fan-menu[open] summary{border-color:var(--focus)}
-.fan-settings{position:absolute;z-index:1;right:0;top:calc(100% + 8px);width:232px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow)}
-.fan-settings label{display:block;font-weight:700;margin-bottom:5px}
-.fan-settings select{width:100%;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:6px}
+.settings-menu{position:relative;flex:none}
+.settings-menu summary{display:grid;place-items:center;min-width:32px;min-height:32px;list-style:none;font-size:18px;line-height:1}
+.settings-menu summary::-webkit-details-marker{display:none}
+.settings-menu[open] summary{border-color:var(--focus)}
+.settings-panel{position:absolute;z-index:1;right:0;top:calc(100% + 8px);width:min(248px,calc(100vw - 58px));padding:6px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow)}
+.settings-panel label{font-size:14px;font-weight:600;padding:9px 0}
+.settings-panel label+label{border-top:1px solid var(--border)}
+.settings-toggle{display:flex;gap:8px;align-items:center;justify-content:space-between;cursor:pointer}
+.settings-toggle input{width:16px;height:16px;margin:0;accent-color:var(--accent);cursor:pointer}
+.settings-field{display:grid;gap:5px}
+.settings-field select{width:100%;font:inherit;font-weight:400;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:6px}
 .fan-rooting{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:12px 0}
 .fan-rooting h2{margin:0;font-size:17px}
 .fan-rooting-case{display:grid;gap:5px}
 .card .fan-pick{display:block;margin-top:6px;font-size:12px;font-weight:700;color:var(--muted)}
 .card .fan-pick.good{color:var(--good)}
-@media (max-width:560px){.fan-full,.updated{display:none}}
+@media (max-width:560px){.updated{display:none}}
 @media (max-width:480px){
   header.top .wrap{gap:6px}
   .brand{min-width:0;gap:5px;font-size:15px}
   .brand label{min-width:0}
   .brand select{display:block;max-width:100%;text-overflow:ellipsis;padding-left:7px;padding-right:20px;background-position:calc(100% - 11px) 55%,calc(100% - 7px) 55%}
-  .fan-controls,#refresh{flex-shrink:0}
+  #refresh{flex-shrink:0}
 }
 @media (max-width:360px){
   .brand .dot{display:none}
@@ -513,12 +514,14 @@ details.acc .tablewrap{max-width:620px}
     <label><span class="visually-hidden">Region</span><select id="view" aria-label="Region"></select></label></div>
   <span class="spacer"></span>
   <span class="updated" id="updated"></span>
-  <div class="fan-controls">
-    <button class="iconbtn biasbtn" id="bias" aria-pressed="true"><span aria-hidden="true">🎉</span></button>
-    <details class="fan-menu" id="fan-menu"><summary class="iconbtn" aria-label="Fan region settings">Fan<span class="fan-full"> region</span></summary>
-      <div class="fan-settings"><label for="fan-region">Fan region</label><select id="fan-region"></select></div>
-    </details>
-  </div>
+  <details class="settings-menu" id="settings">
+    <summary class="iconbtn" aria-label="Settings" title="Settings"><span aria-hidden="true">⚙</span></summary>
+    <div class="settings-panel">
+      <label class="settings-toggle"><span><span aria-hidden="true">🎉</span> Local bias</span><input id="bias" type="checkbox" checked></label>
+      <label class="settings-field" for="fan-region">Fan region<select id="fan-region"></select></label>
+      <label class="settings-toggle">Bay Area TV<input id="bay-tv" type="checkbox" checked></label>
+    </div>
+  </details>
   <button class="iconbtn" id="refresh" title="Refresh now" aria-label="Refresh now">↻</button>
 </div></header>
 <main class="wrap" id="app"><div class="loading">Loading…</div></main>
@@ -709,14 +712,15 @@ if (!Object.hasOwn(VIEWS, fanRegion)) fanRegion = '';
 const fanRegionId = () => fanRegion || VIEW_KEY;
 const fanView = () => VIEWS[fanRegionId()];
 const localBiasKey = () => `localBias:${fanRegionId()}`;
+const BAY_TV_KEY = 'showBayTV';
+let showBayTV = store.get(BAY_TV_KEY, true) !== false;
 let localBias = store.get(localBiasKey(), true) !== false;
 function setLocalBias(on){
   localBias = !!on;
   store.set(localBiasKey(), localBias);
   const b = document.getElementById('bias');
   if (b) {
-    b.setAttribute('aria-pressed', String(localBias));
-    b.title = `Local bias ${localBias ? 'on' : 'off'} for ${fanView().name}`;
+    b.checked = localBias;
     b.setAttribute('aria-label', `Local bias for ${fanView().local} teams`);
   }
 }
@@ -904,6 +908,7 @@ function bayArea(league, date, bcs, home, away){
 // For a regional NFL game: if the 49ers are on the same network at the same time, Bay Area TV shows the 49ers.
 const sfCache = {};
 async function refineBay(games){
+  if (!showBayTV) return false;
   let changed = false;
   const jobs = games.filter(g => g.bay?.regional && g.league === 'nfl').map(async g => {
     const et = etParts(g.date), ymd = `${et.year}${et.month}${et.day}`;
@@ -927,6 +932,7 @@ async function refineBay(games){
 const TV_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="3.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 14.5h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const TV_OFF = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="3.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2 2l12 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 function bayPill(bay){
+  if (!showBayTV) return '';
   if (!bay) return `<span class="bay none">${TV_ICON}Bay Area TV: not announced</span>`;
   const cls = ['no', 'maybe', 'yes'][bay.lvl];
   const text = bay.lvl === 2 ? `Bay Area TV: ${bay.label}` : bay.lvl === 1 ? `Bay Area TV: ${bay.label}` : `${bay.label}${bay.sub ? ' · ' + bay.sub : ''}`;
@@ -1234,8 +1240,11 @@ async function refreshHomeLeague(league, entry, force){
   redrawHome();
   fillHomeCardDetails(games);
 }
-async function fillHomeCardDetails(games){
+function fillHomeCardDetails(games){
   fillCardStandings(games).then(changed => { if (changed) redrawHome(); });
+  refineHomeBay(games);
+}
+async function refineHomeBay(games){
   const now = Date.now();
   const nearby = games.filter(g => g.date - now < 8*24*H && g.date - now > -2*24*H && g.bay?.regional);
   if (nearby.length && await refineBay(nearby)) redrawHome();
@@ -1714,11 +1723,6 @@ async function showGame(league, id){
     rememberMatchupSeries(league, id, s.seasonseries);
     const rawState = hc.status?.type?.state || 'pre';
     const date = new Date(hc.date || 0);
-    const side = name => {
-      const t = hc.competitors?.find(x => x.homeAway === name)?.team;
-      return t ? { abbr:t.abbreviation, short:t.shortDisplayName || t.name } : null;
-    };
-    const bay = { league, date, id, bay:isFinite(date) ? bayArea(league, date, bcList(hc), side('home'), side('away')) : null };
     const ids = playIds(s);
     game.fresh = game.seen ? new Set(ids.filter(x => !game.seen.has(x))) : new Set();
     game.seen = new Set(ids);
@@ -1740,17 +1744,7 @@ async function showGame(league, id){
     }
     game.sitKey = sitKey;
     game.lastPlayId = lastPlayId;
-    const regional = state !== 'post' && league === 'nfl' && bay.bay?.regional;
-    const broadcast = regional ? `${date.toISOString()}|${bay.bay.net}` : null;
-    game.bay = game.regionalBay?.broadcast === broadcast ? game.regionalBay.result : bay.bay;
-    if (regional) {
-      refineBay([bay]).then(() => {
-        if (!isCurrentGame(game) || game.s !== s) return;
-        game.regionalBay = { broadcast, result:bay.bay };
-        game.bay = bay.bay;
-        renderGame();
-      });
-    }
+    loadGameBay(game, g);
     if (!game.tab) game.tab = state === 'in' ? 'gamecast' : state === 'post' ? 'box' : 'preview';
     renderGame();
     loadGameRooting(game, g);
@@ -1773,6 +1767,21 @@ async function showGame(league, id){
     const live = game.s?.header?.competitions?.[0]?.status?.type?.state === 'in';
     schedule(() => showGame(league, id), live ? Math.min(30e3, LIVE_MS * 2 ** Math.min(game.failures, 3)) : 20e3);
   }
+}
+
+function loadGameBay(game, { comp, home, away, state }){
+  const { league, id, s } = game, date = new Date(comp.date || 0);
+  const bay = { league, date, id, bay:isFinite(date) ? bayArea(league, date, bcList(comp), side(home), side(away)) : null };
+  const regional = state !== 'post' && league === 'nfl' && bay.bay?.regional;
+  const broadcast = regional ? `${date.toISOString()}|${bay.bay.net}` : null;
+  game.bay = game.regionalBay?.broadcast === broadcast ? game.regionalBay.result : bay.bay;
+  if (!showBayTV || !regional) return;
+  refineBay([bay]).then(() => {
+    if (!isCurrentGame(game) || game.s !== s) return;
+    game.regionalBay = { broadcast, result:bay.bay };
+    game.bay = bay.bay;
+    renderGame();
+  });
 }
 
 /* Team colors for charts: readable on the current background and clearly different from each other.
@@ -1968,12 +1977,13 @@ function hero(g){
     : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
   const venue = view.s.gameInfo?.venue?.fullName;
   const bc = bcOf(comp);
+  const footer = [esc([venue, bc].filter(Boolean).join(' · ')),
+    bayPill(view.bay) + regionMatchup(g.league, away?.team?.id, home?.team?.id)].filter(Boolean).join('<br>');
   return `<div class="score-hero"><div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>${winBanner(g)}
     ${linescore(g)}${g.league === 'nhl' ? nhlShotTable(g) : ''}
     ${state === 'in' ? `<div class="livebar" id="livebar" role="status" aria-live="off"></div>` : ''}
-    <div class="hero-foot">${esc([venue, bc].filter(Boolean).join(' · '))}<br>${bayPill(view.bay)}
-      ${regionMatchup(g.league, away?.team?.id, home?.team?.id)}
-      ${view.bay?.why ? `<div class="baynote">${esc(view.bay.why)}${view.bay.regional ? ` <a href="https://506sports.com/nfl.php" target="_blank" rel="noopener">See this week's coverage maps</a>` : ''}</div>` : ''}</div></div>`;
+    <div class="hero-foot">${footer}
+      ${showBayTV && view.bay?.why ? `<div class="baynote">${esc(view.bay.why)}${view.bay.regional ? ` <a href="https://506sports.com/nfl.php" target="_blank" rel="noopener">See this week's coverage maps</a>` : ''}</div>` : ''}</div></div>`;
 }
 
 // "5th in Pacific": from the division table ESPN includes with each game summary (listed in standings order).
@@ -4804,9 +4814,9 @@ async function loadTeamSchedule(team, base, maxAge, active, boardRequest){
   }
   applyTeamSchedule(team, snapshots, board, current);
   team.schedDelayed = results.some(r => r.status === 'rejected' || r.value.stale);
-  const now = Date.now();
-  await refineBay(team.sched.filter(g => g.state === 'pre' && g.date - now < 8*24*H));
+  await refineTeamBay(team);
 }
+const refineTeamBay = team => refineBay((team?.sched || []).filter(g => g.state === 'pre' && g.date - Date.now() < 8*24*H));
 function applyTeamSchedule(tview, snapshots, board, current){
   const t = pseudoTeam(tview.info, tview.league);
   const events = new Map();
@@ -5824,7 +5834,7 @@ function srow(g){
     <span class="sdate">${esc(fmtDay(g.date))}${g.postseason ? '<span class="ptag">Playoffs</span>' : ''}</span>
     <span class="sopp"><span class="vs">${at}</span>${teamLink(tview.league, oppTeam, img(opp.logo, 'logo', opp.abbr), true)}<span class="oppname"><span class="nm">${esc(opp.short || opp.name)}</span>${regionMatchup(g.league, g.away.id, g.home.id)}</span></span>
     <span class="sres">${res}</span>
-    ${g.state === 'pre' ? `<span class="sbay">${bayPill(g.bay)}</span>` : ''}</a>`;
+    ${showBayTV && g.state === 'pre' ? `<span class="sbay">${bayPill(g.bay)}</span>` : ''}</a>`;
 }
 // Today: anything on today's date, in any state, plus a game still live after midnight
 const isTodayGame = (g, now = new Date()) => g.state === 'in' || sameDay(g.date, now);
@@ -6556,28 +6566,44 @@ function refreshFanBias(){
   }
   else if (r.name === 'home') renderHome();
 }
-$('#bias').onclick = () => {
-  setLocalBias(!localBias);
+$('#bias').onchange = e => {
+  setLocalBias(e.target.checked);
   refreshFanBias();
 };
-const fanMenu = $('#fan-menu'), fanSelect = $('#fan-region'), fanButton = fanMenu.querySelector('summary');
+const settingsMenu = $('#settings'), settingsButton = settingsMenu.querySelector('summary'), fanSelect = $('#fan-region');
 fanSelect.innerHTML = '<option value="">Follow browsing region</option>' +
   Object.entries(VIEWS).map(([key, region]) => `<option value="${key}">${esc(region.name)}</option>`).join('');
 fanSelect.value = fanRegion;
-fanButton.title = `Fan region · ${fanView().name}`;
 fanSelect.onchange = () => {
   fanRegion = fanSelect.value;
   store.set(FAN_REGION_KEY, fanRegion);
   setLocalBias(store.get(localBiasKey(), true) !== false);
-  fanButton.title = `Fan region · ${fanView().name}`;
-  fanMenu.open = false;
-  fanButton.focus();
   refreshFanBias();
 };
-fanMenu.onkeydown = e => {
-  if (e.key === 'Escape') { fanMenu.open = false; fanButton.focus(); }
+const bayTVToggle = $('#bay-tv');
+bayTVToggle.checked = showBayTV;
+bayTVToggle.onchange = () => {
+  showBayTV = bayTVToggle.checked;
+  store.set(BAY_TV_KEY, showBayTV);
+  const r = currentRoute();
+  if (r.name === 'game' && view.s) {
+    if (showBayTV) loadGameBay(view, gameCtx());
+    renderGame();
+  } else if (r.name === 'team' && tview.info) {
+    const team = tview, hash = location.hash;
+    renderTeam();
+    if (showBayTV) refineTeamBay(r.tab === 'overview' ? team.overview : team).then(changed => {
+      if (changed && tview === team && location.hash === hash) renderTeam();
+    });
+  } else if (r.name === 'home') {
+    renderHome();
+    if (showBayTV) refineHomeBay([...homeLeagues.values()].flatMap(l => l.result?.games || []));
+  }
 };
-document.addEventListener('click', e => { if (fanMenu.open && !fanMenu.contains(e.target)) fanMenu.open = false; });
+settingsMenu.onkeydown = e => {
+  if (e.key === 'Escape') { settingsMenu.open = false; settingsButton.focus(); }
+};
+document.addEventListener('click', e => { if (settingsMenu.open && !settingsMenu.contains(e.target)) settingsMenu.open = false; });
 $('#refresh').onclick = () => {
   const r = currentRoute(); clearTimeout(timer);
   if (r.name === 'game') showGame(r.league, r.id);
