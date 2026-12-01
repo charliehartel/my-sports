@@ -302,6 +302,9 @@ svg text{font-family:inherit}
 .overview-leader{display:grid;gap:1px;padding:10px 12px;border-radius:10px;background:var(--surface-2,color-mix(in srgb,var(--text) 4%,var(--surface)))}
 .overview-leader .lbl{font-size:12px;color:var(--muted)}
 .overview-leader .num{font-size:22px;font-weight:800;line-height:1.15}
+.injury-report .outblock+.outblock{margin-top:12px}
+.injury-report .inj-note{color:var(--text);opacity:.85}
+.overview-leader .lrk{margin-top:2px}
 .overview-leader .who{font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ov-watch-grid{display:grid;gap:18px}
 .ov-watch-grid>.race-card+.race-card{border-top:1px solid var(--border);padding-top:14px}
@@ -457,6 +460,10 @@ details.acc .tablewrap{max-width:620px}
 .outblock.scr{border-color:var(--focus)}
 .outgrp.ir,.outlbl.ir{color:var(--live)}
 .outgrp.out,.outlbl.out{color:var(--warn)}
+.outblock.dtd{border-color:var(--focus)}
+.outgrp.dtd{color:var(--focus)}
+.outblock.other{border-color:var(--faint)}
+.outgrp.other{color:var(--muted)}
 .outgrp.scr,.outlbl.scr{color:var(--focus)}
 .outlbl{font-weight:700}
 .outnote div+div{margin-top:2px}
@@ -5091,8 +5098,92 @@ const playerGroups = data => Object.fromEntries((data?.results || []).map(c => [
 function overviewLeaders(league, groups){
   return (OVERVIEW_LEADERS[fam(league)] || []).flatMap(([group, stat, label]) => {
     const best = (groups[group] || []).reduce((a, b) => Number(b.vals[stat]?.value) > Number(a?.vals[stat]?.value ?? 0) ? b : a, null);
-    return best?.name ? [{ label, detail:best.name, value:best.vals[stat].displayValue ?? best.vals[stat].value }] : [];
+    return best?.name ? [{ label, detail:best.name, value:best.vals[stat].displayValue ?? best.vals[stat].value, id:best.id, group, stat }] : [];
   });
+}
+/* League ranks for the overview's leader tiles, from each player's season statistics (rankDisplayValue per stat, the
+   same source as the game page's season leaders). Keyed "category.stat", plus "stat" for the first category that has it. */
+const leaderRankCache = new Map();
+function playerSeasonRanks(league, season, aid, refresh){
+  return cachedResponse(leaderRankCache, `${league}:${season}:${aid}`, refresh ? 0 : STANDINGS_MS, async () => {
+    const d = await getJSON(`${pxCore({ league })}/seasons/${season}/types/2/athletes/${aid}/statistics`);
+    const ranks = {};
+    for (const c of d.splits?.categories || []) for (const st of c.stats || []) {
+      if (!st.rankDisplayValue) continue;
+      ranks[`${c.name}.${st.name}`] = st.rankDisplayValue;
+      if (!(st.name in ranks)) ranks[st.name] = st.rankDisplayValue;
+    }
+    return ranks;
+  });
+}
+const leagueRankText = (league, rank) => rank ? `${rank.replace(/^Tied-/, 'T-')} in ${leagueLabel(league)}` : '';
+async function loadLeaderRanks(o, refresh){
+  const year = o.leaderYear;
+  if (!year || isSoccer(o.league)) return;
+  const ids = [...new Set((o.leaders || []).map(l => l.id).filter(Boolean))];
+  const ranks = {};
+  await runPool(ids, 3, async aid => { ranks[aid] = await playerSeasonRanks(o.league, year, aid, refresh).catch(() => null); });
+  o.leaderRanks = ranks;
+}
+
+/* Injury report: who's out, from the team roster (names, positions) and ESPN's injury entries (status, injury, expected
+   return, latest note). ESPN lists these for the pro leagues, not college football or MLS. */
+const INJURY_GROUPS = [['ir', 'Injured reserve'], ['out', 'Out'], ['dtd', 'Day-to-day'], ['other', 'Other']];
+const injuryCache = new Map(), INJURY_MS = 10*60e3;
+const injuryGroup = status => /injured reserve|^ir\b|^il\b|injured list|^\d+-day/i.test(status) ? 'ir'
+  : /^out|suspen/i.test(status) ? 'out' : /day.to.day|questionable|doubtful|probable|game.time/i.test(status) ? 'dtd' : 'other';
+const injuryLeague = league => !isSoccer(league) && league !== 'college-football';
+function teamInjuries(league, id, refresh){
+  return cachedResponse(injuryCache, `${league}:${id}`, refresh ? 0 : INJURY_MS, async () => {
+    const core = `${pxCore({ league })}/teams/${id}/injuries`;
+    // Any failed request fails the whole report, so a refresh keeps the last full one instead of showing a partial list
+    const [list, roster] = await Promise.all([getJSON(core), getJSON(`${API}/${SPORT[league]}/${league}/teams/${id}/roster`)]);
+    const people = new Map((roster?.athletes || []).flatMap(g => g.items || [g]).map(a => [String(a.id), a]));
+    const refs = (list.items || []).map(x => String(x.$ref || '').replace(/^http:/, 'https:')).filter(Boolean);
+    const rows = [];
+    let failed = 0; // runPool swallows each item's error: count them
+    await runPool(refs, 4, async ref => { try {
+      const d = await getJSON(ref);
+      const aid = String(d.athlete?.$ref || '').match(/athletes\/(\d+)/)?.[1] || '';
+      // someone not on the current roster (long-term injured, sent down): their own athlete record has the name
+      const a = people.get(aid) || (d.athlete?.$ref ? await getJSON(String(d.athlete.$ref).replace(/^http:/, 'https:')) : null);
+      const status = d.status || d.type?.description || 'Injured';
+      if (!(a?.displayName || a?.fullName)) throw new Error('Injured player unavailable');
+      rows.push({ id:aid, name:a.displayName || a.fullName, pos:a.position?.abbreviation || '', status, grp:injuryGroup(status),
+        injury:[d.details?.type, d.details?.detail, d.details?.side].filter(x => x && !/^not specified$/i.test(x)).join(', '), back:d.details?.returnDate || '',
+        note:d.shortComment || '', date:d.date || '' });
+    } catch (e) { failed++; throw e; } });
+    if (failed) throw new Error('Injury details unavailable');
+    return rows;
+  });
+}
+async function loadInjuries(o, refresh){
+  if (!injuryLeague(o.league)) return;
+  try {
+    o.injuries = await teamInjuries(o.league, o.id, refresh);
+    o.injuriesError = false;
+  } catch {
+    o.injuriesError = true;
+  }
+}
+function renderInjuryReport(o){
+  if (!injuryLeague(tview.league)) return '';
+  const rows = o.injuries;
+  const body = !rows ? `<div class="small">${o.injuriesError ? 'The injury report is temporarily unavailable.' : 'Loading the injury report…'}</div>`
+    : !rows.length ? '<div class="small">No injuries reported.</div>'
+    : INJURY_GROUPS.map(([k, label]) => {
+      const list = rows.filter(r => r.grp === k).sort((a, b) => (a.back || '9') .localeCompare(b.back || '9') || a.name.localeCompare(b.name));
+      if (!list.length) return '';
+      return `<div class="outblock ${k}"><div class="outgrp ${k}">${esc(label)}</div><ul class="pvl">${list.map(r => {
+        const back = r.back ? new Date(r.back + 'T12:00:00') : null;
+        const meta = [r.injury, back && !isNaN(back) ? `expected back ${shortDate(back)}` : ''].filter(Boolean).join(' · ');
+        const odd = (k === 'out' && !/^out$/i.test(r.status)) || (k === 'other');
+        return `<li><div class="top"><span class="nm">${esc(r.name)}</span><span class="small">${esc(r.pos)}</span>${odd ? `<span class="tagx">${esc(r.status)}</span>` : ''}</div>
+          ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${r.note ? `<div class="meta inj-note">${esc(r.note)}</div>` : ''}</li>`;
+      }).join('')}</ul></div>`;
+    }).join('');
+  return `<section class="ov-sec" aria-labelledby="ov-injuries"><h2 class="sec" id="ov-injuries">Injury report${rows?.length ? ` <span class="count">${rows.length}</span>` : ''}</h2>
+    <div class="box ov-card injury-report">${body}${o.injuries && o.injuriesError ? '<div class="ov-sub">Showing the last available report.</div>' : ''}</div></section>`;
 }
 // ESPN supplies soccer player stats in match lineups. Keep just the played rows from each final.
 const soccerStreakMatches = new Map(), SOCCER_STREAK_MATCHES = 8;
@@ -5360,12 +5451,14 @@ async function loadTeamOverview(team, base, maxAge, active){
     o.leaderYear = data?.requestedSeason?.year;
     o.leaders = overviewLeaders(league, playerGroups(data));
     redraw();
+    loadLeaderRanks(o, maxAge === 0).then(() => { if (active()) redraw(); }); // ranks fill in after the tiles
   });
   Promise.all([scheduleJob, playersJob]).then(async ([, data]) => {
     if (!active()) return;
     o.playerStreaks = await overviewPlayerStreaks(o, base, data, maxAge === 0, active);
     o.playerStreaksError = false;
   }).catch(() => { o.playerStreaksError = true; }).finally(redraw);
+  loadInjuries(o, maxAge === 0).then(redraw);
   const newsJob = myTeamKey() ? loadNews().then(redraw) : null;
   const results = await Promise.allSettled([scheduleJob, standingsJob, leadersJob, newsJob]);
   if (!active()) return;
@@ -5433,8 +5526,11 @@ function renderTeamOverview(){
   const leaders = isSoccer(league) ? soccerStats : o.leaders || [];
   const statYear = isSoccer(league) ? o.raceYear : o.leaderYear;
   // Leaders as tiles: the stat, the number, then who
-  const statRows = leaders.map(({ label, value, detail }) => `<div class="overview-leader"><span class="lbl">${esc(label)}</span>
-    <b class="num">${esc(value)}</b>${detail ? `<span class="who">${esc(detail)}</span>` : ''}</div>`).join('');
+  const statRows = leaders.map(({ label, value, detail, id, group, stat }) => {
+    const ranks = o.leaderRanks?.[id], rank = leagueRankText(league, ranks?.[`${group}.${stat}`] || ranks?.[stat]);
+    return `<div class="overview-leader"><span class="lbl">${esc(label)}</span>
+      <b class="num">${esc(value)}</b>${detail ? `<span class="who">${esc(detail)}</span>` : ''}${rank ? `<span class="lrk">${esc(rank)}</span>` : ''}</div>`;
+  }).join('');
   const key = myTeamKey(), mine = isMine(league, tview.id);
   const yearTag = y => y ? ` <span class="count">${esc(seasonLabel(league, y))}</span>` : '';
   // Four sections, each one card, labeled like News: Games, Standings (with the rooting picks), Players, News
@@ -5458,6 +5554,7 @@ function renderTeamOverview(){
         ${o.standStale ? '<div class="ov-sub">Showing the last available standings.</div>' : ''}</section>
       ${watch}
     </div></section>
+    ${renderInjuryReport(o)}
     <section class="ov-sec" aria-labelledby="ov-players"><h2 class="sec" id="ov-players">${isSoccer(league) ? 'Team' : 'Players'}${yearTag(statYear)}</h2>
     <div class="box ov-card">
       <section class="ov-part"><h3>${isSoccer(league) ? 'Season stats' : 'Season leaders'}</h3>
