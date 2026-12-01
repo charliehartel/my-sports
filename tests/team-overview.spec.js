@@ -153,6 +153,68 @@ test('cross-region matchups are labeled on Home and the game page', async ({ pag
   expect(await page.evaluate(() => regionMatchup('nhl', 1, 18))).toBe('');
 });
 
+test('a saved fan region adds the same rooting pick to another region’s home and game page', async ({ page }) => {
+  const id = '550';
+  let finished = false, nhlStandingsCalls = 0;
+  const matchup = () => game(id, '4', '28', finished ? 'post' : 'pre', finished ? -45 : 180, [1, 3], finished ? 'Final' : '');
+  await page.route(/\/nhl\/scoreboard$/, route => route.fulfill({ json:{ events:[matchup()] } }));
+  await page.route(/\/nhl\/standings\?/, route => {
+    nhlStandingsCalls++;
+    const data = standings(37);
+    const chicago = data.children[0].children[1].standings.entries.find(e => e.team.id === '4');
+    chicago.stats.find(s => s.name === 'points').value = finished ? 25 : 35;
+    return route.fulfill({ json:data });
+  });
+  await page.route(/\/nhl\/summary\?event=550$/, route => {
+    const e = matchup();
+    return route.fulfill({ json:{ header:{ season:e.season, competitions:e.competitions } } });
+  });
+
+  await page.goto('/?view=bayarea#/');
+  const fan = page.getByLabel('Fan region', { exact:true });
+  await page.getByLabel('Fan region settings').click();
+  await fan.selectOption('bayarea');
+  await page.getByLabel('Region', { exact:true }).selectOption('chicago');
+  await expect(page).toHaveURL(/view=chicago/);
+  await expect(page.getByRole('button', { name:'Local bias for Bay Area teams' })).toContainText('🎉');
+  const card = page.locator(`.card[href="#/g/nhl/${id}"]`);
+  await expect(card.locator('.fan-pick')).toHaveText('Root for the Jets · Sharks race');
+  const callsOnHome = nhlStandingsCalls;
+  await card.locator('.fan-pick').click();
+  const guidance = page.locator('.fan-rooting');
+  await expect(guidance.getByRole('heading', { name:'Root for the Jets' })).toBeVisible();
+  await expect(guidance).toContainText('A loss by the Blackhawks helps the Sharks in the standings.');
+  await expect(guidance.locator('.race-local th')).toHaveText('Sharks Your team');
+  await expect(guidance.locator('.race-rival th')).toHaveText('Blackhawks Rival');
+  expect(nhlStandingsCalls).toBe(callsOnHome);
+  const insight = await page.evaluate(() => ({
+    preferred: insightsBox(gameCtx(), [
+      { who:'1', score:1, teamId:'28', positive:true, text:'Jets doing well' },
+      { who:'2', score:2, teamId:'4', positive:true, text:'Blackhawks doing well' },
+    ]),
+    favorite: isMine('nhl', '28'),
+  }));
+  expect(insight.preferred).toContain('Jets doing well');
+  expect(insight.preferred).not.toContain('Blackhawks doing well');
+  expect(insight.favorite).toBe(false);
+
+  await page.setViewportSize({ width:390, height:844 });
+  await page.getByLabel('Fan region settings').click();
+  await expect(fan).toHaveValue('bayarea');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await fan.press('Escape');
+  finished = true;
+  await page.reload();
+  await expect(guidance.getByRole('heading', { name:'Helpful final' })).toBeVisible();
+  await expect(guidance.getByRole('table', { name:'Western Wild Card At time of pick' })).toBeVisible();
+  await expect(page.locator('.winbanner')).toHaveCount(0);
+
+  await page.getByRole('button', { name:'Local bias for Bay Area teams' }).click();
+  await expect(guidance).toHaveCount(0);
+  await page.getByLabel('Region', { exact:true }).selectOption('bayarea');
+  await expect(page.getByRole('button', { name:'Local bias for Bay Area teams' })).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('a non-odds upset keeps its pregame evidence without using postgame standings to guess', async ({ page }) => {
   await page.clock.pauseAt(new Date(+NOW + 1000));
   let final = false, calls = 0;

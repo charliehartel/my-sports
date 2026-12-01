@@ -118,8 +118,28 @@ h2.sec .count{color:var(--faint);font-weight:500}
 .hteam .ts{font-size:38px;font-weight:800;line-height:1;letter-spacing:-.02em;margin-top:2px}
 .hteam.lose .ts{color:var(--muted)}
 /* Local bias celebrations */
-.biasbtn{color:var(--muted)}
-.biasbtn[aria-pressed="true"]{color:#e00000;border-color:color-mix(in srgb,#e00000 45%,var(--border))}
+.fan-controls{display:flex;align-items:center;gap:5px}
+.biasbtn[aria-pressed="false"]{filter:grayscale(1)}
+.biasbtn[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 10%,var(--surface));border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
+.fan-menu{position:relative}
+.fan-menu summary{list-style:none;font-weight:600}
+.fan-menu summary::-webkit-details-marker{display:none}
+.fan-menu[open] summary{border-color:var(--focus)}
+.fan-settings{position:absolute;z-index:1;right:0;top:calc(100% + 8px);width:232px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow)}
+.fan-settings label{display:block;font-weight:700;margin-bottom:5px}
+.fan-settings select{width:100%;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:6px}
+.fan-rooting{display:grid;gap:8px;margin:12px 0}
+.fan-rooting h2{margin:0;font-size:17px}
+.fan-rooting-case{display:grid;gap:5px}
+.card .fan-pick{display:block;margin-top:6px;font-size:12px;font-weight:700;color:var(--muted)}
+.card .fan-pick.good{color:var(--good)}
+@media (max-width:560px){.fan-full,.updated{display:none}}
+@media (max-width:480px){
+  header.top .wrap{gap:6px}
+  .brand{gap:5px;font-size:15px}
+  .brand select{padding-left:7px;padding-right:20px;background-position:calc(100% - 11px) 55%,calc(100% - 7px) 55%}
+}
+@media (max-width:360px){.brand .dot{display:none}header.top .wrap{padding-inline:10px}}
 .winbanner{position:relative;overflow:hidden;margin:12px auto 0;max-width:420px;padding:8px 14px;border-radius:10px;background:var(--tc);color:#fff;text-align:center;font-weight:900;font-size:18px;text-transform:uppercase;letter-spacing:.05em;text-shadow:0 1px 2px rgba(0,0,0,.35)}
 .winbanner .confetti{position:absolute;inset:0;pointer-events:none}
 .winbanner .confetti i{position:absolute;top:-8px;left:var(--x);width:6px;height:10px;border-radius:1px;background:#fff;opacity:0;transform:rotate(var(--r))}
@@ -489,7 +509,12 @@ details.acc .tablewrap{max-width:620px}
     <label><span class="visually-hidden">Region</span><select id="view" aria-label="Region"></select></label></div>
   <span class="spacer"></span>
   <span class="updated" id="updated"></span>
-  <button class="iconbtn biasbtn" id="bias" aria-pressed="true">♥</button>
+  <div class="fan-controls">
+    <button class="iconbtn biasbtn" id="bias" aria-pressed="true"><span aria-hidden="true">🎉</span></button>
+    <details class="fan-menu" id="fan-menu"><summary class="iconbtn" aria-label="Fan region settings">Fan<span class="fan-full"> region</span></summary>
+      <div class="fan-settings"><label for="fan-region">Fan region</label><select id="fan-region"></select></div>
+    </details>
+  </div>
   <button class="iconbtn" id="refresh" title="Refresh now" aria-label="Refresh now">↻</button>
 </div></header>
 <main class="wrap" id="app"><div class="loading">Loading…</div></main>
@@ -673,17 +698,21 @@ function saveSportsCache(name, row, merge){
     } catch {} // A closed or unavailable database must not affect the current scores.
   });
 }
-// Local bias: favor and celebrate this region's teams (my team first, goal lights, win banners). On by default; one setting per region.
-const LOCAL_BIAS_KEY = `localBias:${VIEW_KEY}`;
-let localBias = store.get(LOCAL_BIAS_KEY, true) !== false;
+// The fan region can follow the view or stay fixed while browsing elsewhere.
+const FAN_REGION_KEY = 'fanRegion';
+let fanRegion = store.get(FAN_REGION_KEY, '');
+if (!Object.hasOwn(VIEWS, fanRegion)) fanRegion = '';
+const fanView = () => VIEWS[fanRegion || VIEW_KEY];
+const localBiasKey = () => `localBias:${fanRegion || VIEW_KEY}`;
+let localBias = store.get(localBiasKey(), true) !== false;
 function setLocalBias(on){
   localBias = !!on;
-  store.set(LOCAL_BIAS_KEY, localBias);
+  store.set(localBiasKey(), localBias);
   const b = document.getElementById('bias');
   if (b) {
     b.setAttribute('aria-pressed', String(localBias));
-    b.title = `Local bias ${localBias ? 'on' : 'off'}: ${localBias ? 'favoring and celebrating' : 'treating all teams the same, including'} ${VIEW.local} teams`;
-    b.setAttribute('aria-label', `Local bias for ${VIEW.local} teams`);
+    b.title = `Local bias ${localBias ? 'on' : 'off'} for ${fanView().name}`;
+    b.setAttribute('aria-label', `Local bias for ${fanView().local} teams`);
   }
 }
 const FETCH_MS = 15000; // a request that hangs would otherwise stop the live refresh loop, which only reschedules once a request settles
@@ -1275,8 +1304,11 @@ function standingsByTeam(league, d){
 async function loadCardStandings(g){
   const { league, season } = g;
   const key = cardStandingsKey(g);
-  const { value, at } = await getStandings(league, season);
-  if (cardStandings.get(key)?.data !== value) cardStandings.set(key, { data:value, at, value:standingsByTeam(league, value) });
+  const snapshot = await getStandings(league, season), { value, at } = snapshot;
+  const current = cardStandings.get(key);
+  if (current?.data !== value || current.snapshot?.stale !== snapshot.stale) {
+    cardStandings.set(key, { data:value, at, snapshot, value:standingsByTeam(league, value) });
+  }
 }
 function soccerScheduleStreak(events, id){
   const results = [], seen = new Set();
@@ -1355,6 +1387,7 @@ function card(g){
     <div class="meta"><span class="lg">${esc(leagueLabel(g.team.league))}${won ? '<span class="wbadge">WIN</span>' : ''}</span>${status}</div>
     ${teamRow(g.away, g)}${teamRow(g.home, g)}
     ${regionMatchup(g.league, g.away.id, g.home.id)}
+    ${homeRootingPill(g)}
     ${foot ? `<div class="foot">${esc(foot)}</div>` : ''}
     ${bayPill(g.bay)}</a>`;
 }
@@ -1716,6 +1749,7 @@ async function showGame(league, id){
     }
     if (!game.tab) game.tab = state === 'in' ? 'gamecast' : state === 'post' ? 'box' : 'preview';
     renderGame();
+    loadGameRooting(game, g);
     setUpdated(state === 'in' ? ' · live' : '');
     if (rawState === 'in') {
       schedule(() => showGame(league, id), gamePollDelay(game.brk));
@@ -1783,7 +1817,8 @@ function gameCtx(){
     away = { ...away, ...final.away };
   } else if (done) [home, away] = withWinners(home, away);
   const { ac, hc } = teamColors(away?.team, home?.team);
-  return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, ac, hc,
+  const rooting = localBias && view.rooting?.region === fanRegion ? view.rooting.items : [];
+  return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, ac, hc, rooting,
     byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
 }
 
@@ -1824,6 +1859,7 @@ function renderGame(){
   const panel = tabs.find(t => t.key === view.tab).render(g);
   const html = `<a class="back" href="#/">← All games</a>
     ${hero(g)}
+    ${renderGameRooting(g)}
     <div class="tabs" role="tablist">${tabs.map(t => `<button class="tab" role="tab" data-tab="${t.key}" aria-selected="${t.key===view.tab}">${esc(t.label)}</button>`).join('')}</div>
     <div class="panel" role="tabpanel">${panel}</div>${statGlossary(g)}`;
   if (view.html !== html || !$('#app .score-hero')) {
@@ -2081,7 +2117,7 @@ function soccerTeamStats(g, a, h, vars){
 // One of this region's teams, whatever the setting
 const isLocal = (league, id) => TEAMS.some(t => t.league === league && String(t.id) === String(id));
 // Every bias (my team first, goal lights, celebrations) goes through here, so the Local bias setting turns them all off
-const isMine = (league, id) => localBias && isLocal(league, id);
+const isMine = (league, id) => localBias && fanView().teams.some(t => t.league === league && String(t.id) === String(id));
 function orderedPlayers(g){
   const ps = g.s.boxscore?.players || [];
   const rank = p => isMine(g.league, p.team?.id) ? 0 : String(p.team?.id) === String(g.away?.team?.id) ? 1 : 2;
@@ -2683,7 +2719,9 @@ function fbInsightPlayers(g){
 function insightsBox(g, found, sub = 'this game against the season so far'){
   let eligible = found.filter(Boolean);
   const homeId = g.home?.team?.id, awayId = g.away?.team?.id;
-  const homeMine = isMine(g.league, homeId), awayMine = isMine(g.league, awayId);
+  const root = rootingSide(g.rooting)?.id;
+  const homeMine = isMine(g.league, homeId) || root != null && String(homeId) === String(root);
+  const awayMine = isMine(g.league, awayId) || root != null && String(awayId) === String(root);
   if (homeId != null && awayId != null && homeMine !== awayMine) {
     const mine = String(homeMine ? homeId : awayId), opponent = String(homeMine ? awayId : homeId);
     eligible = eligible.filter(f => typeof f.positive === 'boolean' && String(f.teamId) === (f.positive ? mine : opponent));
@@ -5014,13 +5052,59 @@ function pregameUpsetReason(league, winner, rival, winnerComp, rivalComp, rows){
   return '';
 }
 
+function raceWatchPick(g, comp, status, race, memory, standings, rows, canSave){
+  const h = String(g.home.id), a = String(g.away.id), home = race.rivals.get(h), away = race.rivals.get(a);
+  const old = memory.picks[g.id];
+  const picked = (g.state === 'post' || !standings) && old && (old.both || old.target === h || old.target === a) ? old : null;
+  if (!home && !away && !picked) return null;
+  if (picked?.both || home && away && !picked) {
+    const tables = picked ? picked.tables : combineRaceTables(home.table, away.table);
+    const priority = picked ? picked.priority : Math.max(home.priority, away.priority);
+    if (!picked && canSave && g.state !== 'post') memory.picks[g.id] = { both:true, tables, priority, date:+g.date };
+    return { g, tables, reason:picked?.reason, saved:!!picked, priority, both:true };
+  }
+  const target = picked?.target || (home ? h : a);
+  const rival = target === h ? g.home : g.away, cheer = target === h ? g.away : g.home;
+  const odds = comp?.odds?.[0];
+  const [againstOdds, forOdds] = target === h ? [odds?.homeTeamOdds, odds?.awayTeamOdds] : [odds?.awayTeamOdds, odds?.homeTeamOdds];
+  const pregame = g.state === 'pre' && !standings?.stale && g.staleAt == null && g.fetchedAt <= +g.date;
+  const prior = old?.target === target ? old : null;
+  const openingUnderdog = prior?.underdog || forOdds?.favoriteAtOpen === false && againstOdds?.favoriteAtOpen === true
+    || pregame && forOdds?.underdog === true;
+  const compFor = id => (comp?.competitors || []).find(c => String(c.team?.id) === String(id));
+  const evidence = pregame ? pregameUpsetReason(g.league, cheer, rival, compFor(cheer.id), compFor(rival.id),
+    standings?.at <= +g.date ? rows : null) : prior?.upsetReason;
+  const upsetReason = openingUnderdog ? `Pregame odds favored ${watchTeamName(rival)}.` : evidence
+    || (canSave || g.state === 'post' ? matchupUpsetReason(g, String(cheer.id), String(rival.id), watchTeamName(rival)) : '');
+  const context = target === h ? home : away;
+  const tables = picked ? picked.tables : [context.table];
+  const priority = picked ? picked.priority : context.priority;
+  if (g.state !== 'post' && canSave) {
+    memory.picks[g.id] = { target, tables, priority, underdog:!!openingUnderdog, upsetReason, date:+g.date };
+  }
+  const confirmed = g.state === 'post' && (confirmedFinals.has(gameKey(g.league, g.id)) || status?.state === 'post' && status.completed === true);
+  const mine = num(rival.score), theirs = num(cheer.score);
+  let outcome = '', helpful = false;
+  if (confirmed && mine != null && theirs != null) {
+    if (cheer.winner || !rival.winner && theirs > mine) {
+      const ot = /\b(?:OT|SO)\b/i.test(g.detail || '') || /\/(?:OT|SO)$/i.test(g.detail || '');
+      helpful = true;
+      outcome = (upsetReason ? 'Helpful upset' : 'Helpful final') + (g.league === 'nhl' && ot ? ' · rival still earns an overtime point' : '');
+    } else if (!rival.winner && mine === theirs) outcome = isSoccer(g.league) ? 'Rival drops points in a draw' : 'Rival ties';
+    else outcome = 'Rival wins';
+  }
+  return { g, cheer, rival, tables, reason:picked?.reason, saved:!!picked, priority, outcome, helpful, upsetReason:helpful ? upsetReason : '' };
+}
+function watchRaceRows(standings){
+  return new Map(standingsLeaves(standings.value).flatMap(group => standRows(group.standings.entries)).map(r => [r.id, r]));
+}
+
 function raceWatchGames(team, board, season, race, memory, standings){
   const normTeam = pseudoTeam(team.info, team.league), now = new Date(), time = +now;
   const games = [];
   if (!race.positions.length || /^e$/i.test(race.positions[0].mine.clinch)) return games;
   const standingsFresh = !standings.stale;
-  const rows = standingsFresh ? new Map(standingsLeaves(standings.value)
-    .flatMap(group => standRows(group.standings.entries)).map(r => [r.id, r])) : null;
+  const rows = standingsFresh ? watchRaceRows(standings) : null;
   const events = new Map((board?.value.events || []).map(e => [String(e.id), { e, board }]));
   for (const id of Object.keys(memory.picks)) {
     const final = confirmedFinals.get(gameKey(team.league, id))?.event;
@@ -5035,53 +5119,108 @@ function raceWatchGames(team, board, season, race, memory, standings){
     const g = applyFinal(snapshot ? observeGame(e, normTeam, snapshot) : norm(e, normTeam));
     if (!e.id || !g.home.id || !g.away.id || !Number.isFinite(+g.date)) continue;
     if (g.state === 'post' ? time - g.date > 30*H || +g.date > time : g.state === 'pre' ? g.date - time > 7*24*H || time - g.date > 6*H : false) continue;
-    const h = String(g.home.id), a = String(g.away.id), home = race.rivals.get(h), away = race.rivals.get(a);
-    const old = memory.picks[g.id];
-    const picked = g.state === 'post' && old && (old.both || old.target === h || old.target === a) ? old : null;
-    if (!home && !away && !picked) continue;
-    if (picked?.both || home && away && !picked) {
-      const tables = picked ? picked.tables : combineRaceTables(home.table, away.table);
-      const priority = picked ? picked.priority : Math.max(home.priority, away.priority);
-      if (!picked && standingsFresh && snapshot && !snapshot.stale) memory.picks[g.id] = { both:true, tables, priority, date:+g.date };
-      games.push({ g, tables, reason:picked?.reason, saved:!!picked, priority, both:true });
-      continue;
-    }
-    const target = picked?.target || (home ? h : a);
-    const rival = target === h ? g.home : g.away, cheer = target === h ? g.away : g.home;
-    const odds = comp?.odds?.[0];
-    const [againstOdds, forOdds] = target === h ? [odds?.homeTeamOdds, odds?.awayTeamOdds] : [odds?.awayTeamOdds, odds?.homeTeamOdds];
-    const pregame = g.state === 'pre' && snapshot && !snapshot.stale && snapshot.at <= +g.date;
-    const prior = old?.target === target ? old : null;
-    const openingUnderdog = prior?.underdog || forOdds?.favoriteAtOpen === false && againstOdds?.favoriteAtOpen === true
-      || pregame && forOdds?.underdog === true;
-    const compFor = id => (comp?.competitors || []).find(c => String(c.team?.id) === String(id));
-    const evidence = pregame ? pregameUpsetReason(g.league, cheer, rival, compFor(cheer.id), compFor(rival.id),
-      standings.at <= +g.date ? rows : null) : prior?.upsetReason;
-    const upsetReason = openingUnderdog ? `Pregame odds favored ${watchTeamName(rival)}.` : evidence
-      || matchupUpsetReason(g, String(cheer.id), String(rival.id), watchTeamName(rival));
-    const context = target === h ? home : away;
-    const tables = picked ? picked.tables : [context.table];
-    const priority = picked ? picked.priority : context.priority;
-    if (g.state !== 'post' && standingsFresh && snapshot && !snapshot.stale) {
-      memory.picks[g.id] = { target, tables, priority, underdog:!!openingUnderdog, upsetReason, date:+g.date };
-    }
-    const confirmed = g.state === 'post' && (confirmedFinals.has(gameKey(g.league, g.id)) || status?.completed === true);
-    const mine = num(rival.score), theirs = num(cheer.score);
-    let outcome = '', helpful = false;
-    if (confirmed && mine != null && theirs != null) {
-      if (cheer.winner || !rival.winner && theirs > mine) {
-        const ot = /\b(?:OT|SO)\b/i.test(g.detail || '') || /\/(?:OT|SO)$/i.test(g.detail || '');
-        helpful = true;
-        outcome = (upsetReason ? 'Helpful upset' : 'Helpful final') + (team.league === 'nhl' && ot ? ' · rival still earns an overtime point' : '');
-      } else if (!rival.winner && mine === theirs) outcome = isSoccer(team.league) ? 'Rival drops points in a draw' : 'Rival ties';
-      else outcome = 'Rival wins';
-    }
-    games.push({ g, cheer, tables, reason:picked?.reason, saved:!!picked, priority, outcome, helpful, upsetReason:helpful ? upsetReason : '' });
+    const pick = raceWatchPick(g, comp, status, race, memory, standings, rows, standingsFresh && snapshot && !snapshot.stale);
+    if (pick) games.push(pick);
   }
   return games.sort((a, b) => {
     const bucket = item => item.g.state === 'in' ? 0 : sameDay(item.g.date, now) ? 1 : item.g.state === 'post' ? 2 : 3;
     return bucket(a) - bucket(b) || b.priority - a.priority || a.g.date - b.g.date;
   }).slice(0, 6);
+}
+
+const fanRaces = new WeakMap(), noFanRace = { positions:[], rivals:new Map() };
+function fanRace(team, standings){
+  if (!standings || standings.stale) return noFanRace;
+  let races = fanRaces.get(standings.value);
+  if (!races) { races = new Map(); fanRaces.set(standings.value, races); }
+  const key = gameKey(team.league, team.id);
+  if (!races.has(key)) races.set(key, teamRace(team.league, standings.value, team.id));
+  return races.get(key);
+}
+function fanRaceTeams(g){
+  if (!localBias || !fanRegion || !g.season || !g.home?.id || !g.away?.id || !Number.isFinite(+g.date)) return [];
+  if (/cancel|postpon|abandon|suspend/i.test(g.detail || '')) return [];
+  if (g.postseason || (!isSoccer(g.league) && g.seasonType != null && Number(g.seasonType) !== 2)) return [];
+  if (g.state === 'post' && (Date.now() - g.date > 30*H || g.date > Date.now())) return [];
+  if (g.state === 'pre' && (g.date - Date.now() > 7*24*H || Date.now() - g.date > 6*H)) return [];
+  const teams = fanView().teams.filter(t => t.league === g.league);
+  return teams.some(t => [String(g.home.id), String(g.away.id)].includes(t.id)) ? [] : teams;
+}
+function fanRacePicks(g, teams, standings, comp, status, save){
+  return teams.flatMap(team => {
+    const fresh = standings && !standings.stale && g.staleAt == null;
+    const race = fanRace(team, standings);
+    const { key, memory } = teamRaceMemory(team, Number(g.season), [], 0);
+    const old = memory.picks[g.id];
+    if (!race.positions.length && !old || /^e$/i.test(race.positions[0]?.mine.clinch) && !(g.state === 'post' && old)) return [];
+    const rows = fresh && comp && g.state === 'pre' ? watchRaceRows(standings) : null;
+    const pick = raceWatchPick(g, comp, status, race, memory, fresh ? standings : null, rows, save && fresh);
+    if (!pick) return [];
+    if (memory.picks[g.id] !== old) store.set(key, memory);
+    return [{ ...pick, team }];
+  });
+}
+function rootingSide(picks){
+  const side = picks?.[0]?.cheer;
+  return side && picks.every(p => String(p.cheer?.id) === String(side.id)) ? side : null;
+}
+function homeRootingPill(g){
+  const teams = fanRaceTeams(g);
+  if (!teams.length) return '';
+  const picks = fanRacePicks(g, teams, cardStandings.get(cardStandingsKey(g))?.snapshot);
+  if (!picks.length) return '';
+  const side = rootingSide(picks);
+  const advice = !side ? 'No clear rooting pick' : g.state === 'post'
+    ? (picks[0].outcome || 'Standings race') : `Root for ${watchTeamPhrase(g.league, side)}`;
+  const good = side && (g.state !== 'post' || picks[0].helpful);
+  return `<span class="fan-pick${good ? ' good' : ''}">${esc(advice)} · ${esc(picks.map(p => p.team.label).join(' / '))} race</span>`;
+}
+function loadGameRooting(game, ctx){
+  const { league, id } = game, { comp, s, home, away, state, st } = ctx;
+  const g = { id, league, home:side(home), away:side(away), state, detail:st.shortDetail || st.detail,
+    date:new Date(comp.date), season:s.header.season?.year, seasonType:s.header.season?.type,
+    fetchedAt:+game.fetchedAt };
+  const teams = fanRaceTeams(g), region = fanRegion;
+  const status = comp.status?.type;
+  if (!teams.length || /cancel|postpon|abandon|suspend/i.test(status?.name || '')) {
+    game.fanRaceKey = null;
+    if (game.rooting) { game.rooting = null; renderGame(); }
+    return;
+  }
+  const key = [region, g.season, state, ...(state === 'post' ? [g.detail, g.home.score, g.away.score] : [])].join('|');
+  const display = standings => {
+    if (!isCurrentGame(game) || !localBias || region !== fanRegion || game.fanRaceKey !== key) return;
+    if (game.rooting?.key === key && game.rooting.snapshot?.value === standings?.value &&
+      game.rooting.snapshot?.stale === standings?.stale) return;
+    const items = fanRacePicks(g, teams, standings, comp, status, true);
+    game.rooting = { region, items, key, snapshot:standings };
+    renderGame();
+  };
+  game.fanRaceKey = key;
+  if (game.rooting?.key !== key) display(game.rooting?.snapshot);
+  getStandings(league, g.season).then(display).catch(() => display(null));
+}
+function renderGameRooting(g){
+  const picks = g.rooting;
+  if (!picks?.length) return '';
+  const side = rootingSide(picks), final = g.state === 'post';
+  const advice = !side ? 'No clear rooting pick' : final
+    ? (picks[0].outcome || 'Result pending confirmation') : `Root for ${watchTeamPhrase(g.league, side)}`;
+  return `<section class="box fan-rooting" aria-labelledby="fan-rooting-heading">
+    <h2 id="fan-rooting-heading" class="${side && (!final || picks[0].helpful) ? 'race-good' : ''}">${esc(advice)}</h2>
+    ${picks.map(pick => {
+      const { team, rival, both, tables, saved, upsetReason } = pick;
+      const name = watchTeamPhrase(g.league, { short:team.label });
+      const against = rival && watchTeamPhrase(g.league, rival);
+      const reason = both ? `Both sides are close to ${name} in the standings.`
+        : final ? `Standings race between ${name} and ${against}.`
+          : `A loss by ${against} helps ${name} in the standings.`;
+      return `<div class="fan-rooting-case"><div>${esc(reason)}</div>
+        ${final && !saved ? '<div class="small">Based on current standings</div>' : ''}
+        ${tables.map(table => renderRaceTable(g.league, table, saved)).join('')}
+        ${upsetReason ? `<div class="small">${esc(upsetReason)}</div>` : ''}</div>`;
+    }).join('')}
+  </section>`;
 }
 const teamPlayerStats = new Map();
 function getTeamPlayers(base, query, maxAge){
@@ -6390,16 +6529,40 @@ function route(){
 window.addEventListener('hashchange', route);
 setLocalBias(localBias);
 // Redraw from the data already loaded, so the change shows at once even when ESPN is slow or unreachable
-$('#bias').onclick = () => {
-  setLocalBias(!localBias);
+function refreshFanBias(){
   const r = currentRoute();
-  if (r.name === 'game') renderGame();
+  if (r.name === 'game' && view.s) {
+    renderGame();
+    loadGameRooting(view, gameCtx());
+  }
   else if (r.name === 'team') {
-    if (r.tab === 'overview' && localBias && !tview.overview?.loading) showTeam(r.league, r.id, r.tab);
+    if (r.tab === 'overview' && isMine(r.league, r.id) && !tview.overview?.loading) showTeam(r.league, r.id, r.tab);
     else if (tview.info) renderTeam();
   }
-  else renderHome();
+  else if (r.name === 'home') renderHome();
+}
+$('#bias').onclick = () => {
+  setLocalBias(!localBias);
+  refreshFanBias();
 };
+const fanMenu = $('#fan-menu'), fanSelect = $('#fan-region'), fanButton = fanMenu.querySelector('summary');
+fanSelect.innerHTML = '<option value="">Follow browsing region</option>' +
+  Object.entries(VIEWS).map(([key, region]) => `<option value="${key}">${esc(region.name)}</option>`).join('');
+fanSelect.value = fanRegion;
+fanButton.title = `Fan region · ${fanView().name}`;
+fanSelect.onchange = () => {
+  fanRegion = fanSelect.value;
+  store.set(FAN_REGION_KEY, fanRegion);
+  setLocalBias(store.get(localBiasKey(), true) !== false);
+  fanButton.title = `Fan region · ${fanView().name}`;
+  fanMenu.open = false;
+  fanButton.focus();
+  refreshFanBias();
+};
+fanMenu.onkeydown = e => {
+  if (e.key === 'Escape') { fanMenu.open = false; fanButton.focus(); }
+};
+document.addEventListener('click', e => { if (fanMenu.open && !fanMenu.contains(e.target)) fanMenu.open = false; });
 $('#refresh').onclick = () => {
   const r = currentRoute(); clearTimeout(timer);
   if (r.name === 'game') showGame(r.league, r.id);
