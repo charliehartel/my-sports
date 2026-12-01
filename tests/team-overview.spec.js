@@ -286,3 +286,43 @@ test('race tables use records for baseball and basketball and league points for 
   expect(result).toEqual({ division:['a','b','c'], wild:['e','b','c'], nba:['d','e','a','b','c'],
     nwsl:['b','a'], nwslCut:8, nfl:['b','a'] });
 });
+
+test('overview leader tiles show league ranks, and the injury report groups who is out', async ({ page }) => {
+  await page.clock.pauseAt(new Date(+NOW + 1000));
+  const core = 'https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl';
+  await page.route(/\/nhl\/teams\/18\/athletes\/statistics\?/, route => route.fulfill({ json:{
+    requestedSeason:{ year:2027 }, results:[{ name:'team', leaders:[
+      { athlete:{ id:'101', displayName:'Macklin Celebrini' }, statistics:[{ stats:[
+        { name:'points', value:35, displayValue:'35' }, { name:'goals', value:12, displayValue:'12' }, { name:'assists', value:23, displayValue:'23' }] }] },
+    ] }],
+  } }));
+  let rankCalls = 0;
+  await page.route(/sports\.core\.api\.espn\.com\/v2\/sports\/hockey\/leagues\/nhl\/seasons\/2027\/types\/2\/athletes\/101\/statistics/, route => {
+    rankCalls++;
+    return route.fulfill({ json:{ splits:{ categories:[{ name:'offensive', stats:[
+      { name:'points', rankDisplayValue:'3rd' }, { name:'goals', rankDisplayValue:'Tied-14th' }, { name:'assists', rankDisplayValue:'2nd' }] }] } } });
+  });
+  await page.route(/\/nhl\/teams\/18\/injuries$/, route => route.fulfill({ json:{ count:3, items:[
+    { $ref:`${core}/teams/18/injuries/1` }, { $ref:`${core}/teams/18/injuries/2` }, { $ref:`${core}/teams/18/injuries/3` }] } }));
+  const injury = (aid, status, type, returnDate, shortComment) => ({ status, athlete:{ $ref:`${core}/athletes/${aid}` },
+    details:{ type, returnDate }, shortComment, date:NOW.toISOString() });
+  await page.route(/\/nhl\/teams\/18\/injuries\/1$/, route => route.fulfill({ json:injury('201', 'Injured Reserve', 'Upper Body', '2026-12-08') }));
+  await page.route(/\/nhl\/teams\/18\/injuries\/2$/, route => route.fulfill({ json:injury('202', 'Day-To-Day', 'Lower Body', '2026-12-01', 'Trouba will be a game-time decision Tuesday.') }));
+  await page.route(/\/nhl\/teams\/18\/injuries\/3$/, route => route.fulfill({ json:injury('203', 'Out', 'Suspension', '') }));
+  await page.route(/\/nhl\/teams\/18\/roster$/, route => route.fulfill({ json:{ athletes:[{ position:'Forwards', items:[
+    { id:'201', displayName:'Igor Chernyshov', position:{ abbreviation:'LW' } }, { id:'203', displayName:'Brenden Dillon', position:{ abbreviation:'D' } }] },
+    { position:'Defense', items:[{ id:'202', displayName:'Jacob Trouba', position:{ abbreviation:'D' } }] }] } }));
+  await page.goto('/?view=bayarea#/t/nhl/18');
+  const tile = label => page.locator('.overview-leader').filter({ hasText:label });
+  await expect(tile('Points').locator('.lrk')).toHaveText('3rd in NHL');
+  await expect(tile('Goals').locator('.lrk')).toHaveText('T-14th in NHL');
+  await expect(tile('Assists').locator('.lrk')).toHaveText('2nd in NHL');
+  expect(rankCalls).toBe(1); // one player leads all three: one request
+  const report = page.locator('.injury-report');
+  await expect(page.getByRole('heading', { name:/Injury report/ })).toContainText('3');
+  await expect(report.locator('.outgrp')).toHaveText(['Injured reserve', 'Out', 'Day-to-day']);
+  await expect(report.locator('.outblock.ir')).toContainText('Igor Chernyshov');
+  await expect(report.locator('.outblock.ir')).toContainText('Upper Body · expected back Dec 8');
+  await expect(report.locator('.outblock.dtd')).toContainText('Trouba will be a game-time decision Tuesday.');
+  await expect(report.locator('.outblock.out')).toContainText('Brenden Dillon');
+});
