@@ -316,6 +316,7 @@ test('a saved fan region adds the same rooting pick to another region’s home a
   await page.getByRole('checkbox', { name:'Local bias for Bay Area teams' }).uncheck();
   await expect(guidance).toHaveCount(0);
   await page.getByLabel('Region', { exact:true }).selectOption('bayarea');
+  await expect(page).toHaveURL(/view=bayarea/);
   await page.getByLabel('Settings', { exact:true }).click();
   await expect(page.getByRole('checkbox', { name:'Local bias for Bay Area teams' })).not.toBeChecked();
 });

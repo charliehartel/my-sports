@@ -123,8 +123,8 @@ h2.sec .count{color:var(--faint);font-weight:500}
 .settings-menu summary::-webkit-details-marker{display:none}
 .settings-menu[open] summary{border-color:var(--focus)}
 .settings-panel{position:absolute;z-index:1;right:0;top:calc(100% + 8px);width:min(248px,calc(100vw - 58px));padding:6px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow)}
-.settings-panel label{font-size:14px;font-weight:600;padding:9px 0}
-.settings-panel label+label{border-top:1px solid var(--border)}
+.settings-panel>*{font-size:14px;font-weight:600;padding:9px 0}
+.settings-panel>*+*{border-top:1px solid var(--border)}
 .settings-toggle{display:flex;gap:8px;align-items:center;justify-content:space-between;cursor:pointer}
 .settings-toggle input{width:16px;height:16px;margin:0;accent-color:var(--accent);cursor:pointer}
 .settings-field{display:grid;gap:5px}
@@ -518,7 +518,7 @@ details.acc .tablewrap{max-width:620px}
     <summary class="iconbtn" aria-label="Settings" title="Settings"><span aria-hidden="true">⚙</span></summary>
     <div class="settings-panel">
       <label class="settings-toggle"><span><span aria-hidden="true">🎉</span> Local bias</span><input id="bias" type="checkbox" checked></label>
-      <label class="settings-field" for="fan-region">Fan region<select id="fan-region"></select></label>
+      <div class="settings-field"><label for="fan-region">Fan region</label><select id="fan-region"></select></div>
       <label class="settings-toggle">Bay Area TV<input id="bay-tv" type="checkbox" checked></label>
     </div>
   </details>
