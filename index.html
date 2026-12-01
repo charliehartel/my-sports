@@ -332,11 +332,8 @@ svg text{font-family:inherit}
 .injury-report .inj-note{color:var(--text);opacity:.85}
 .overview-leader .lrk{margin-top:2px}
 .overview-leader .who{font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ov-watch-grid{display:grid;gap:18px}
-.ov-watch-grid>.race-card+.race-card{border-top:1px solid var(--border);padding-top:14px}
-.ov-card .race-card{border:0;border-radius:0;box-shadow:none;padding:0;margin:0;background:none}
-.ov-card .race-card h3{font-size:15px;color:var(--text)}
-.ov-card .race-card h3.race-good{color:var(--good)}
+.ov-watch-grid{display:grid;gap:9px}
+.ov-watch-grid>.race-card+.race-card{border-top:1px solid var(--border);padding-top:9px}
 .team-streaks .pvl{margin:0}
 .team-streaks .meta+.meta{margin-top:3px}
 .rookie-watch th:first-child{position:static}
@@ -350,11 +347,13 @@ svg text{font-family:inherit}
 .rookie-leaders summary{cursor:pointer;font-size:13px;font-weight:600}
 .rookie-leaders table caption{padding:8px 0 4px;text-align:left;font-weight:700}
 .rookie-leader-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
-.race-card{display:grid;gap:7px;align-content:start}
-.race-card h3{margin:0;font-size:17px}
+.race-card{display:grid;gap:4px;align-content:start}
+.race-card h3{margin:0;font-size:15px;color:var(--text)}
+.race-card h3.race-good{color:var(--good)}
 .race-standings-box{border:1px solid var(--border);border-radius:8px;overflow:hidden}
-.race-standings caption{padding:7px 9px;text-align:left;font-weight:700}
-.race-standings th,.race-standings td{padding:5px 8px}
+.race-standings{line-height:1.25}
+.race-standings caption{padding:5px 8px;text-align:left;font-weight:700}
+.race-standings th,.race-standings td{padding:3px 8px}
 .race-standings th:first-child,.race-standings td:first-child{position:static;text-align:right}
 .race-standings thead th:first-child,.race-standings thead th:last-child{width:1%}
 .race-standings thead th:nth-child(2),.race-standings tbody th{text-align:left}
@@ -366,11 +365,11 @@ svg text{font-family:inherit}
 .race-local .race-role{color:var(--good)}
 .race-rival .race-role{color:var(--warn)}
 .race-standings .race-rank-gap td{text-align:center;color:var(--muted);padding:0}
-.race-details{display:grid;gap:4px;border-top:1px solid var(--border);margin-top:3px;padding-top:9px}
+.race-details{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
 .race-card a{font-weight:700;text-decoration:none}
 .race-card a:hover{text-decoration:underline}
-.race-matchup{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:13px}
-.race-matchup .logo{width:22px;height:22px;object-fit:contain}
+.race-matchup{display:inline-flex;gap:5px;align-items:center;flex-wrap:wrap;font-size:13px}
+.race-matchup .logo{width:17px;height:17px;object-fit:contain}
 .race-good{color:var(--good);font-weight:700}
 .region-matchup{font-size:12px;color:var(--muted);line-height:1.3}
 .card .region-matchup{margin-top:6px}
@@ -4901,11 +4900,12 @@ function raceGap(league, mine, rival){
   return Math.abs((rival.w - mine.w + mine.l - rival.l) / 2);
 }
 function raceTableExcerpt(league, key, name, rows, mine, rival){
-  const indexes = [...new Set([mine - 1, mine, mine + 1, rival])].filter(i => rows[i]).sort((a, b) => a - b);
-  return { key, name, rows:indexes.map(i => ({
-    rank:i + 1, name:watchTeamName(rows[i]), role:i === mine ? 'local' : i === rival ? 'rival' : '',
-    value:pointsLeague(league) ? rows[i].pts ?? '—' : overviewRecord(league, rows[i]),
-  })) };
+  const first = Math.min(mine, rival), last = Math.max(mine, rival);
+  return { key, name, rows:rows.slice(first, last + 1).map((row, offset) => {
+    const i = first + offset;
+    return { rank:i + 1, name:watchTeamName(row), role:i === mine ? 'local' : i === rival ? 'rival' : '',
+      value:pointsLeague(league) ? row.pts ?? '—' : overviewRecord(league, row) };
+  }) };
 }
 function combineRaceTables(a, b){
   if (a.key !== b.key) return [a, b];
@@ -5132,10 +5132,13 @@ function raceWatchGames(team, board, season, race, memory, standings){
     const pick = raceWatchPick(g, comp, status, race, memory, standings, rows, standingsFresh && snapshot && !snapshot.stale);
     if (pick) games.push(pick);
   }
-  return games.sort((a, b) => {
-    const bucket = item => item.g.state === 'in' ? 0 : sameDay(item.g.date, now) ? 1 : item.g.state === 'post' ? 2 : 3;
-    return bucket(a) - bucket(b) || b.priority - a.priority || a.g.date - b.g.date;
-  }).slice(0, 6);
+  return games;
+}
+function topRaceWatchGames(games, now = new Date()){
+  const limit = 3;
+  const visible = games.length > limit ? games.filter(({ g }) => g.state !== 'post' || sameDay(g.date, now)) : [...games];
+  const bucket = ({ g }) => g.state === 'in' ? 0 : sameDay(g.date, now) ? 1 : g.state === 'post' ? 3 : 2;
+  return visible.sort((a, b) => bucket(a) - bucket(b) || b.priority - a.priority || a.g.date - b.g.date).slice(0, limit);
 }
 
 const fanRaces = new WeakMap(), noFanRace = { positions:[], rivals:new Map() };
@@ -5624,8 +5627,11 @@ function overviewRecord(league, row){
   return `${w}-${l}${t ? '-' + t : ''}`;
 }
 function renderRaceTable(league, table, saved){
-  const rows = table.rows.map(({ rank, name, role, value }, i) => {
-    const gap = i && rank > table.rows[i - 1].rank + 1;
+  // Saved picks can predate the narrower standings excerpts.
+  const first = table.rows.findIndex(row => row.role);
+  const excerpt = first < 0 ? table.rows : table.rows.slice(first, table.rows.findLastIndex(row => row.role) + 1);
+  const rows = excerpt.map(({ rank, name, role, value }, i) => {
+    const gap = i && rank > excerpt[i - 1].rank + 1;
     const label = role === 'local' ? 'Your team' : role === 'rival' ? 'Rival' : '';
     return `${gap ? '<tr class="race-rank-gap"><td colspan="3"><span aria-hidden="true">…</span><span class="visually-hidden">Standings rows omitted</span></td></tr>' : ''}
       <tr${label ? ` class="race-${role}"` : ''}><td class="num">${esc(rank)}</td><th scope="row">${esc(name)}${label ? ` <span class="race-role">${label}</span>` : ''}</th>
@@ -5642,15 +5648,15 @@ function raceGameCard(item){
   const stale = g.state === 'in' && g.staleAt != null ? ` · as of ${fmtTime(new Date(g.staleAt))}` : '';
   const hasPick = !both && g.state !== 'post';
   const advice = both ? 'No clear rooting pick' : outcome || (hasPick ? `Root for ${watchTeamPhrase(g.league, cheer)}` : 'Result pending confirmation');
-  return `<article class="box race-card">
+  return `<article class="race-card">
     <h3 class="${hasPick || helpful ? 'race-good' : ''}">${esc(advice)}</h3>
-    ${tables?.length ? tables.map(table => renderRaceTable(g.league, table, saved)).join('') : reason ? `<div class="small">${esc(reason)}</div>` : ''}
-    ${upsetReason ? `<div class="small">${esc(upsetReason)}</div>` : ''}
     <div class="race-details">
       <a class="race-matchup" href="#/g/${g.league}/${esc(g.id)}">${img(g.away.logo, 'logo')}${esc(watchTeamName(g.away))} at ${img(g.home.logo, 'logo')}${esc(watchTeamName(g.home))}</a>
-      <div class="small">${esc(fmtDay(g.date) + ' · ' + status + score + stale)}</div>
+      <span class="small">${esc(fmtDay(g.date) + ' · ' + status + score + stale)}</span>
       ${regionMatchup(g.league, g.away.id, g.home.id)}
     </div>
+    ${tables?.length ? tables.map(table => renderRaceTable(g.league, table, saved)).join('') : reason ? `<div class="small">${esc(reason)}</div>` : ''}
+    ${upsetReason ? `<div class="small">${esc(upsetReason)}</div>` : ''}
   </article>`;
 }
 function renderTeamOverview(){
@@ -5683,9 +5689,10 @@ function renderTeamOverview(){
   const key = myTeamKey(), mine = isMine(league, tview.id);
   const yearTag = y => y ? ` <span class="count">${esc(seasonLabel(league, y))}</span>` : '';
   // Four sections, each one card, labeled like News: Games, Standings (with the rooting picks), Players, News
+  const picks = mine ? topRaceWatchGames(o.watch || []) : [];
   const watch = mine ? `<section class="ov-part overview-watch"><h3>Games to watch</h3>
       ${o.watchUnavailable ? '<div class="ov-sub">Latest scores or standings are delayed.</div>' : ''}
-      ${o.watch?.length ? `<div class="ov-watch-grid">${o.watch.map(raceGameCard).join('')}</div>` :
+      ${picks.length ? `<div class="ov-watch-grid">${picks.map(raceGameCard).join('')}</div>` :
         `<div class="small">${o.loading ? 'Checking the standings race…' : o.standUnavailable || o.watchUnavailable
           ? 'The standings race is temporarily unavailable.' : 'No nearby rivals on the current scoreboard.'}</div>`}</section>` : '';
   const rookies = renderRookieWatch(o);

@@ -133,7 +133,7 @@ test('a watch card leads with the pick and highlights the local team and a non-a
   await expect(card.locator(':scope > h3:first-child')).toHaveText('Root for the Jets');
   const table = card.getByRole('table', { name:'Western Wild Card' });
   await expect(table.getByRole('columnheader')).toHaveText(['Rank', 'Team', 'PTS']);
-  await expect(table.locator('tbody th')).toHaveText(['Canucks', 'Sharks Your team', 'Mammoth', 'Blackhawks Rival']);
+  await expect(table.locator('tbody th')).toHaveText(['Sharks Your team', 'Mammoth', 'Blackhawks Rival']);
   await expect(table.locator('.race-local td')).toHaveText(['3', '37']);
   await expect(table.locator('.race-rival td')).toHaveText(['5', '35']);
   await expect(card.getByText(/regulation win/i)).toHaveCount(0);
@@ -141,6 +141,34 @@ test('a watch card leads with the pick and highlights the local team and a non-a
   await expect(link).toHaveAttribute('href', '#/g/nhl/515');
   await link.click();
   await expect(page.locator('.fan-rooting').getByRole('heading', { name:'Root for the Jets' })).toBeVisible();
+});
+
+test('games to watch drops yesterday’s finals from a crowded list and ranks today’s games by stakes', async ({ page }) => {
+  const live = game('540', '7', '129764', 'in', -20, [2, 1], '2nd');
+  const stars = game('541', '1', '25', 'pre', 30);
+  const blackhawks = game('542', '4', '10', 'pre', 50);
+  const canucks = game('543', '22', '6', 'pre', 180);
+  const yesterday = game('544', '1', '22', 'post', -20*60, [3, 1], 'Final');
+  const anotherFinal = game('545', '1', '4', 'post', -21*60, [3, 2], 'Final');
+  let events = [yesterday, stars, live];
+  const data = standings(37);
+  data.children[0].children[1].standings.entries.find(e => e.team.id === '4')
+    .stats.find(s => s.name === 'points').value = 35;
+  await page.route(/\/nhl\/scoreboard$/, route => route.fulfill({ json:{ events } }));
+  await page.route(/\/nhl\/standings\?/, route => route.fulfill({ json:data }));
+  await page.route(/\/nhl\/teams\/18\/schedule\?/, route => route.fulfill({ json:{ team:clubs['18'], season:{ year:2027 }, events:[] } }));
+  await page.goto('/?view=bayarea#/t/nhl/18');
+  const links = page.locator('.race-card .race-matchup');
+  await expect(links).toHaveText(['Panthers at Mammoth', 'Bruins at Stars', 'Bruins at Canucks']);
+
+  events = [...events, anotherFinal];
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await expect(links).toHaveText(['Panthers at Mammoth', 'Bruins at Stars']);
+
+  // The closer wild-card matchup ranks ahead of an earlier start, and the fourth pick is hidden.
+  events = [blackhawks, stars, live, canucks, yesterday, anotherFinal];
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await expect(links).toHaveText(['Panthers at Mammoth', 'Canucks at Oilers', 'Bruins at Stars']);
 });
 
 test('cross-region matchups are labeled on Home and the game page', async ({ page }) => {
@@ -236,12 +264,20 @@ test('a rooting pick shown only on Home survives a final that moves the rival ou
   await page.goto('/?view=chicago#/');
   const card = page.locator(`.card[href="#/g/nhl/${id}"]`);
   await expect(card.locator('.fan-pick')).toHaveText('Root for the Jets · Sharks race');
+  await page.evaluate(gameId => {
+    const key = 'teamRace:nhl:18', data = JSON.parse(localStorage.getItem(key)), rows = data.picks[gameId].tables[0].rows;
+    rows.unshift({ rank:2, name:'Canucks', value:38 });
+    rows.push({ rank:6, name:'Kraken', value:28 });
+    localStorage.setItem(key, JSON.stringify(data));
+  }, id);
   finish();
   await page.reload();
   await expect(card.locator('.fan-pick')).toHaveText('Helpful final · Sharks race');
   await card.locator('.fan-pick').click();
   const guidance = page.locator('.fan-rooting');
-  await expect(guidance.getByRole('table', { name:'Western Wild Card At time of pick' }).locator('.race-rival td:last-child')).toHaveText('35');
+  const saved = guidance.getByRole('table', { name:'Western Wild Card At time of pick' });
+  await expect(saved.locator('tbody th')).toHaveText(['Sharks Your team', 'Mammoth', 'Blackhawks Rival']);
+  await expect(saved.locator('.race-rival td:last-child')).toHaveText('35');
 });
 
 test('a non-odds upset keeps its pregame evidence without using postgame standings to guess', async ({ page }) => {
