@@ -2,6 +2,7 @@ name: Publish NHL rookie standings
 on:
   schedule:
     - cron: '23 14 * * *'
+    - cron: '47 18 * * *' # Catch up if GitHub skips the morning run or NHL Stats posts a correction.
   workflow_dispatch:
   push:
     branches: [main]
@@ -35,6 +36,13 @@ jobs:
             status=$?
             if [ "$status" -ne 2 ]; then exit "$status"; fi
             git init -q --initial-branch="$branch" "$output"
+          fi
+          if [ -f "$output/rookies.json" ] && node -e '
+            const [published, incoming] = process.argv.slice(1).map(file => require(file));
+            process.exit(published.through > incoming.through ? 0 : 1);
+          ' "$output/rookies.json" "$RUNNER_TEMP/rookies.json"; then
+            echo "A newer rookie standings snapshot is already published."
+            exit 0
           fi
           cp "$RUNNER_TEMP/rookies.json" "$output/rookies.json"
           cd "$output"
