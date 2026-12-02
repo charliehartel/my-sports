@@ -118,6 +118,8 @@ h2.sec .count{color:var(--faint);font-weight:500}
 .hmid .tol{display:flex;justify-content:center;align-items:baseline;gap:10px;margin-top:1.2em;white-space:nowrap}
 .hmid .tol span{font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--faint)}
 .hmid .tol b{font-size:15px}
+.hmid .tol+.tol.sog{margin-top:.35em}
+.cmp .sub{font-size:12px;color:var(--muted);font-weight:500}
 .hteam .tr{font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .hteam .ts{font-size:38px;font-weight:800;line-height:1;letter-spacing:-.02em;margin-top:2px}
 .hteam.lose .ts{color:var(--muted)}
@@ -2116,6 +2118,16 @@ function timeoutsLeft(g, c){
   return null;
 }
 // Timeouts left as numbers in the middle of the header, under the clock: away (left) · TOL · home (right), like the teams
+// Hockey shots on goal the same way, under the clock (and under TOL): away · SOG · home
+function sogMid(g){
+  if (g.league !== 'nhl' || g.state === 'pre') return '';
+  const n = c => (orderedTeams(g).find(t => String(t?.team?.id) === String(c?.team?.id))?.statistics || []).find(s => s.name === 'shotsTotal')?.displayValue
+    ?? nhlShotsByPeriod(g)?.[c === g.away ? 'away' : 'home'].total;
+  const a = n(g.away), h = n(g.home);
+  if (a == null || h == null) return '';
+  const label = `Shots on goal: ${g.away?.team?.abbreviation} ${a}, ${g.home?.team?.abbreviation} ${h}`;
+  return `<div class="tol sog" title="${esc(label)}" aria-label="${esc(label)}"><b class="num">${esc(a)}</b><span>SOG</span><b class="num">${esc(h)}</b></div>`;
+}
 function tolMid(g){
   const a = timeoutsLeft(g, g.away), h = timeoutsLeft(g, g.home);
   if (!a || !h) return '';
@@ -2156,13 +2168,13 @@ function hero(g){
   const intermission = g.league === 'nhl' && state === 'in' ? nhlIntermissionLabel(g) : '';
   const mid = state === 'pre'
     ? `<div class="st">${esc(fmtTime(date))}</div><div>${esc(fmtDay(date))}</div>`
-    : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>`;
+    : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}${sogMid(g)}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>${sogMid(g)}`;
   const venue = view.s.gameInfo?.venue?.fullName;
   const bc = bcOf(comp);
   const footer = [esc([venue, bc].filter(Boolean).join(' · ')),
     bayPill(view.bay) + regionMatchup(g.league, away?.team?.id, home?.team?.id)].filter(Boolean).join('<br>');
   return `<div class="score-hero">${playoffLabel(g)}<div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>${winBanner(g)}
-    ${linescore(g)}${g.league === 'nhl' ? nhlShotTable(g) : ''}
+    ${linescore(g)}
     ${state === 'in' ? `<div class="livebar" id="livebar" role="status" aria-live="off"></div>` : ''}
     <div class="hero-foot">${footer}
       ${showBayTV && view.bay?.why ? `<div class="baynote">${esc(view.bay.why)}${view.bay.regional ? ` <a href="https://506sports.com/nfl.php" target="_blank" rel="noopener">See this week's coverage maps</a>` : ''}</div>` : ''}</div></div>`;
@@ -2422,12 +2434,13 @@ function orderedTeams(g){
 function cmpRow(label, av, hv, opts={}){
   const a = num(String(av).split('-')[0]), h = num(String(hv).split('-')[0]);
   let bar = '';
-  if (a != null && h != null && a + h > 0 && !opts.noBar) {
+  if (a != null && h != null && a + h > 0 && !opts.noBar && !opts.sub) {
     let pa = a / (a + h);
     if (opts.lowerBetter) pa = 1 - pa;
     bar = `<div class="bar"><span style="width:${(pa*100).toFixed(1)}%;background:var(--ac)"></span><span style="width:${((1-pa)*100).toFixed(1)}%;background:var(--hc)"></span></div>`;
   }
-  return `<div class="v va">${esc(av)}</div><div class="lbl">${esc(label)}</div><div class="v">${esc(hv)}</div>${bar || '<div class="bar nobar"></div>'}`;
+  const sub = opts.sub ? ' sub' : ''; // a breakdown of the row above: smaller, no bar
+  return `<div class="v va${sub}">${esc(av)}</div><div class="lbl${sub}">${esc(label)}</div><div class="v${sub}">${esc(hv)}</div>${bar || '<div class="bar nobar"></div>'}`;
 }
 function cmpHead(g){
   return `<div class="cmp-head"><span style="display:flex;gap:8px;align-items:center">${img(logoOf(g.away?.team),'logo')}${esc(g.away?.team?.abbreviation)}</span><span></span><span style="display:flex;gap:8px;align-items:center">${esc(g.home?.team?.abbreviation)}${img(logoOf(g.home?.team),'logo')}</span></div>`;
@@ -2455,7 +2468,8 @@ function renderTeamStats(g){
     const rows = a.statistics.map(st => {
       const hv = (h.statistics || []).find(x => x.name === st.name)?.displayValue ?? '';
       const pctLike = /pct|percent|%/i.test(st.name + st.label);
-      return cmpRow(st.label || st.name, st.displayValue, hv, { lowerBetter:lowerBetter.test(st.name + st.label), noBar:pctLike && false });
+      return cmpRow(st.label || st.name, st.displayValue, hv, { lowerBetter:lowerBetter.test(st.name + st.label), noBar:pctLike && false })
+        + (g.league === 'nhl' && st.name === 'shotsTotal' ? nhlShotPeriodRows(g, a, h) : '');
     }).join('');
     out += `<div class="box"><h3>Team stats</h3>${cmpHead(g)}<div class="cmp" ${vars}>${rows}</div></div>`;
   }
@@ -3406,7 +3420,8 @@ function nhlLive(g){
   const statOf = (c, k) => (orderedTeams(g).find(t => String(t?.team?.id) === String(c?.team?.id))?.statistics || []).find(s => s.name === k)?.displayValue;
   const logo = isNeutralPlay(last) ? '' : teamLogoById(g, last.team?.id);
   const gk = goalKind(g, last);
-  // Shots on goal always, plus the stat this play changed; the team that made the play has its number marked
+  // The stat this play changed (shots on goal only for a shot or goal; the header keeps the running count); the team that
+  // made the play has its number marked
   const hit = last.type?.penaltyMinutes != null ? ['penaltyMinutes', 'PIM'] : NHL_PLAY_STAT[last.type?.text];
   const line = ([k, label]) => {
     const vals = [g.away, g.home].map(c => [c, statOf(c, k)]);
@@ -3415,7 +3430,7 @@ function nhlLive(g){
     return `${esc(label)} ${vals.map(([c, v]) => { const mine = marked && String(c?.team?.id) === String(last.team?.id);
       return `<b>${esc(c?.team?.abbreviation)} ${mine ? `<span class="stathit">${esc(v)}</span>` : esc(v)}</b>`; }).join(' · ')}`;
   };
-  const stats = [line(['shotsTotal', 'SOG']), hit && hit[0] !== 'shotsTotal' ? line(hit) : ''].filter(Boolean).join('<span class="sep">|</span>');
+  const stats = hit ? line(hit) : '';
   return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(nhlClk(g, last))}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, last) : ''}${nhlGoalTag(g, last)}${esc(last.text)}</div></div>` : esc(last.text)}</div>
     ${stats ? `<div class="small" style="margin-top:8px">${stats}</div>` : ''}</div>`;
 }
@@ -4362,20 +4377,26 @@ function nhlChancesBox(g){
     ${nhlGsaxLine(g, ch)}
     <div class="note">xG adds up each unblocked shot's chance of scoring, from its distance, angle and type. HD: high-danger chances, from the inner slot. GSAx: goals saved above expected, the xG a goalie faced minus the goals he allowed. Empty-net shots aren't counted.</div></div>`;
 }
-// Shots on goal by period, counted from the play-by-play (saved shots plus goals).
-function nhlShotTable(g){
-  if (g.state === 'pre') return '';
+// Shots on goal by period, counted from the play-by-play (saved shots plus goals): every regulation period (blank until
+// played, like the line score), then overtime only if it happened
+function nhlShotsByPeriod(g){
+  if (g.state === 'pre') return null;
   const plays = nhlRegPlays(g).filter(p => /^(Shot|Goal)$/.test(p.type?.text || ''));
-  if (!plays.length) return '';
-  // same periods as the line score: all three regulation periods (blank until played), then OT only if it happened
+  if (!plays.length) return null;
   const played = Math.max(g.away?.linescores?.length || 0, g.home?.linescores?.length || 0, ...plays.map(p => p.period?.number || 0));
-  const cols = Array.from({ length:Math.max(3, played) }, (_, i) => nhlPerLabel(i + 1));
-  const row = c => {
+  const periods = Array.from({ length:Math.max(3, played) }, (_, i) => i + 1);
+  const side = c => {
     const mine = plays.filter(p => String(p.team?.id) === String(c?.team?.id));
-    const by = cols.map((_, i) => i < played ? mine.filter(p => p.period?.number === i + 1).length : '');
-    return `<tr><td>${esc(c?.team?.abbreviation)}</td>${by.map(v => `<td>${v}</td>`).join('')}<td><b>${mine.length}</b></td></tr>`;
+    return { by:periods.map(n => n <= played ? mine.filter(p => p.period?.number === n).length : null), total:mine.length };
   };
-  return `<div class="tablewrap line"><table><thead><tr><th>Shots</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}<th>T</th></tr></thead><tbody>${row(g.away)}${row(g.home)}</tbody></table></div>`;
+  return { periods, away:side(g.away), home:side(g.home) };
+}
+// Team Stats rows: shots on goal in each period played, under the game total
+function nhlShotPeriodRows(g, a, h){
+  const sp = nhlShotsByPeriod(g);
+  if (!sp) return '';
+  const [A, H] = String(a?.team?.id) === String(g.away?.team?.id) ? [sp.away, sp.home] : [sp.home, sp.away];
+  return sp.periods.map((n, i) => A.by[i] == null ? '' : cmpRow(`Shots, ${nhlPerName(n)}${n <= 3 ? ' period' : ''}`, A.by[i], H.by[i], { sub:true })).join('');
 }
 /* Penalties and power plays, worked out from the play-by-play. ESPN marks each penalty play with its length and
    type (Minor, Major, Misconduct...) and credits it to the penalized team. Minors end early on a power-play goal;

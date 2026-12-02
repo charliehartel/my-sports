@@ -298,12 +298,12 @@ test('NHL gamecast: last play marks the stat it changed; penalty box lists only 
       teamHeads: box.querySelectorAll('.teamhead').length, special: box.querySelector('.meta')?.textContent || '',
     };
   });
-  expect(r.foLine).toBe('SOG SJ 3 · COL 1|FO won SJ 4 · COL 5');
+  expect(r.foLine).toBe('FO won SJ 4 · COL 5'); // shots on goal only under a shot or goal; the header counts them
   expect(r.foHit).toBe('SJ 4');
   expect(r.layout).toBe(true);
   expect(r.shotLine).toBe('SOG SJ 3 · COL 1');
   expect(r.shotHit).toBe('COL 1');
-  expect(r.blockLine).toBe('SOG SJ 3 · COL 1|Blocks SJ 2 · COL 0');
+  expect(r.blockLine).toBe('Blocks SJ 2 · COL 0');
   expect(r.blockHit).toEqual(['SJ 2']);
   expect(r.underlineOnly).toBe(true);
   expect(r.boxHead).toContain('SJ PP · 5-on-4');
@@ -1388,20 +1388,35 @@ test('NHL goalies: a relief goalie charged with a goal before his first save; on
   expect(r.zones).toEqual(['nz', 'nz', '17']);
 });
 
-test('hockey shots table shows every regulation period like the line score', async ({ page }) => {
-  const cells = await page.evaluate(() => {
-    const shot = (team, period) => ({ type: { text: 'Shot' }, team: { id: team }, period: { number: period } });
-    const side = (id, abbr) => ({ team: { id, abbreviation: abbr }, linescores: [{ value: 0 }] });
-    view.s = { header: { season: { type: 2 } } };
-    const g = { league: 'nhl', state: 'in', comp: { status: { period: 1 } }, away: side('A', 'SJ'), home: side('H', 'COL'),
-      s: { plays: [shot('A', 1), shot('H', 1), shot('H', 1)] } };
-    const el = document.createElement('div');
-    el.innerHTML = nhlShotTable(g);
+test('hockey shots: SOG counter in the header, period rows in Team Stats, SOG under the last play only for shots', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const play = (id, type, team, period, extra = {}) => ({ id, type:{ text:type }, team:{ id:team }, period:{ number:period }, text:`${type} play`, clock:{ displayValue:'5:00' }, ...extra });
+    const side = (id, abbr) => ({ team:{ id, abbreviation:abbr }, linescores:[{ value:0 }, { value:0 }] });
+    const stats = (shots, pim) => [{ name:'shotsTotal', label:'Shots', displayValue:String(shots) }, { name:'penaltyMinutes', label:'PIM', displayValue:String(pim) }];
+    view.s = { header:{ season:{ type:2 } } };
+    const away = side('A', 'SJ'), home = side('H', 'NJ');
+    const plays = [play('1', 'Shot', 'A', 1), play('2', 'Shot', 'H', 1), play('3', 'Goal', 'H', 1), play('4', 'Shot', 'A', 2)];
+    const g = { league:'nhl', state:'in', comp:{ status:{ period:2 } }, away, home, ac:'#000', hc:'#fff', byId:id => [away, home].find(c => c.team.id === id),
+      s:{ plays, boxscore:{ teams:[{ team:away.team, statistics:stats(2, 4) }, { team:home.team, statistics:stats(2, 0) }], players:[] } } };
+    const html = f => { const el = document.createElement('div'); el.innerHTML = f; return el; };
+    const sog = html(sogMid(g)).textContent;
+    const team = html(renderTeamStats(g));
+    const labels = [...team.querySelectorAll('.lbl')].map(x => x.textContent);
+    const subs = [...team.querySelectorAll('.lbl.sub')].map(x => x.previousElementSibling.textContent + ' ' + x.textContent + ' ' + x.nextElementSibling.textContent);
+    const last = p => { g.s.plays = [...plays, p]; return html(nhlLive(g)).querySelector('.small')?.textContent || ''; };
+    const out = { sog, labels, subs, afterShot:last(play('5', 'Shot', 'A', 2)), afterPenalty:last(play('6', 'Penalty', 'A', 2, { type:{ text:'Penalty', penaltyMinutes:2 } })),
+      afterHit:last(play('7', 'Hit', 'A', 2)), pre:sogMid({ ...g, state:'pre' }) };
     view.s = null;
-    return { head: [...el.querySelectorAll('th')].map(t => t.textContent), away: [...el.querySelectorAll('tbody tr')[0].querySelectorAll('td')].map(t => t.textContent) };
+    return out;
   });
-  expect(cells.head).toEqual(['Shots', '1', '2', '3', 'T']);
-  expect(cells.away).toEqual(['SJ', '1', '', '', '1']);
+  expect(r.sog).toBe('2SOG2');
+  expect(r.labels).toEqual(['Shots', 'Shots, 1st period', 'Shots, 2nd period', 'PIM']); // no row for the 3rd until it's played
+  expect(r.subs).toEqual(['1 Shots, 1st period 2', '1 Shots, 2nd period 0']);
+  expect(r.afterShot).toMatch(/^SOG /);
+  expect(r.afterPenalty).toMatch(/^PIM /);   // a penalty shows PIM, not SOG
+  expect(r.afterPenalty).not.toContain('SOG');
+  expect(r.afterHit).toBe('');               // no team hits stat here: nothing, and no SOG
+  expect(r.pre).toBe('');
 });
 
 test('game page: Pregame tab during and after games', async ({ page }) => {
