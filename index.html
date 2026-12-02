@@ -3490,16 +3490,29 @@ const nhlSides = g => [g.away, g.home].filter(Boolean).map(c => ({ id:String(c.t
   .sort((a, b) => isMine('nhl', b.id) - isMine('nhl', a.id));
 async function loadNhlExtra(g, state){
   const game = view, id = game.id, season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
-  const x = game.nx ||= { players:{}, roster:{}, ranks:{}, logs:{}, career:{}, lines:{ seen:{}, samples:[] }, rosterAt:0, linesAt:0,
+  const x = game.nx ||= { players:{}, roster:{}, rosterChecks:{}, ranks:{}, logs:{}, career:{}, lines:{ seen:{}, samples:[] }, linesAt:0,
     started:false, done:false, playersStarted:false, playersDone:false, careerStarted:false, careerDone:false };
   const alive = () => isCurrentGame(game);
   const redraw = () => { if (alive() && ['preview', 'box', 'gamecast', 'summary'].includes(view.tab)) renderGame(); };
   const sides = nhlSides(g);
-  // Rosters: before the game, look again every 5 minutes for newly announced scratches; after that once is enough.
-  if (!x.rosterAt || (state === 'pre' && Date.now() - x.rosterAt > 5*60e3)) {
-    x.rosterAt = Date.now();
-    await Promise.all(sides.map(async t => {
-      try { x.roster[t.id] = (await getJSON(`${NHL_CORE}/events/${id}/competitions/${id}/competitors/${t.id}/roster`)).entries || []; } catch {}
+  // Recheck at puck drop even after a recent pregame fetch. Once live, retry teams whose scratches are still missing.
+  const pre = state === 'pre', now = Date.now();
+  const due = sides.filter(({ id:tid }) => {
+    const check = x.rosterChecks[tid];
+    if (!check || check.pre !== pre) return true;
+    if (check.pending || now - check.at < 5*60e3) return false;
+    return pre || !check.ok || (state === 'in' && !nhlScratches(tid).length);
+  });
+  if (due.length) {
+    await Promise.all(due.map(async ({ id:tid }) => {
+      const check = x.rosterChecks[tid] = { pre, at:now, pending:true };
+      try {
+        const data = await getJSON(`${NHL_CORE}/events/${id}/competitions/${id}/competitors/${tid}/roster`, { cache:'no-cache' });
+        if (x.rosterChecks[tid] === check && Array.isArray(data?.entries)) {
+          x.roster[tid] = data.entries;
+          check.ok = true;
+        }
+      } catch {} finally { check.pending = false; }
     }));
     if (!alive()) return;
     redraw();
@@ -3657,7 +3670,9 @@ function nhlOutTonight(g){
     // most important first within each group: goalies, then by points
     const weight = r => { const f = nhlPlayer(t.id, r.id); return f ? (f.goalie ? 1000 + (Number(sv(f.p, 'games')) || 0) : Number(sv(f.p, 'points')) || 0) : -1; };
     const all = nhlOutList(t.id);
-    const note = x?.rosterAt && !nhlScratches(t.id).length ? `<div class="meta" style="margin-top:6px">Scratches not announced yet.</div>` : '';
+    const check = x?.rosterChecks?.[t.id];
+    const status = x?.roster[t.id] ? 'No scratches listed by ESPN.' : !check || check.pending ? 'Checking for scratches…' : 'Scratch list unavailable.';
+    const note = nhlScratches(t.id).length ? '' : `<div class="meta" style="margin-top:6px">${status}</div>`;
     if (!all.length) return `<div class="empty">Nobody listed.</div>${note}`;
     const row = r => {
       const back = r.back ? new Date(r.back + 'T12:00:00') : null;
@@ -3847,7 +3862,7 @@ function nhlPreview(g){
     ${bcOf(g.comp) ? `<dt>TV</dt><dd>${esc(bcOf(g.comp))}</dd>` : ''}
     ${odds?.details ? `<dt>Line</dt><dd>${esc(odds.details)}${odds.overUnder ? ` · O/U ${esc(odds.overUnder)}` : ''}</dd>` : ''}
   </dl></div>`, g.state === 'pre' ? nhlGoalies(g) : '', nhlOutTonight(g), nhlLeaders(g), nhlStreaks(g), nhlMilestones(g), nhlSeries(g), // goalie guesses only before the game; after that the starters are in the box score
-  g.state === 'pre' ? `<div class="note">Scratches are checked every 5 minutes before the game. Box score, gamecast and play-by-play appear once the game starts.</div>` : ''].join('');
+  g.state === 'pre' ? `<div class="note">Box score, gamecast and play-by-play appear once the game starts.</div>` : ''].join('');
 }
 // Box score footer: each team's scratches, once ESPN lists them.
 // Box score footer: who's out for each team, by group, with positions
