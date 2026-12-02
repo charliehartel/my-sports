@@ -32,6 +32,50 @@ test.beforeEach(async ({ page }) => {
   await page.route(/raw\.githubusercontent\.com\/.*news\.json/, route => route.fulfill({ json:{ items:[], sources:[] } }));
 });
 
+test('NHL Pregame refreshes scratches at puck drop and retries an incomplete roster', async ({ page }) => {
+  const puckDrop = new Date('2026-12-02T00:30:00Z');
+  const sharks = { id:'18', abbreviation:'SJ', displayName:'San Jose Sharks' };
+  const devils = { id:'11', abbreviation:'NJ', displayName:'New Jersey Devils' };
+  let live = false;
+  await page.clock.setFixedTime(new Date(+puckDrop - 60e3));
+  await page.route(/\/nhl\/summary\?event=/, route => route.fulfill({ json:{
+    header:{ id:EVENT, season:{ year:2027, type:2 }, competitions:[{
+      date:puckDrop.toISOString(), status:{ period:live ? 1 : 0, displayClock:'20:00',
+        type:{ state:live ? 'in' : 'pre', name:live ? 'STATUS_IN_PROGRESS' : 'STATUS_SCHEDULED' } },
+      competitors:[{ team:sharks, homeAway:'away', score:'0' }, { team:devils, homeAway:'home', score:'0' }],
+    }] },
+  } }));
+  const calls = { 18:0, 11:0 };
+  await page.route(/\/competitors\/(18|11)\/roster$/, route => {
+    const id = route.request().url().split('/').at(-2);
+    const attempt = ++calls[id];
+    if (id === '11' && attempt === 1) return route.fulfill({ status:503 });
+    const entry = id === '18' ? { playerId:'1', displayName:'Dickinson', scratched:attempt >= 2 }
+      : { playerId:'2', displayName:'Kolyachonok', scratched:attempt >= 3 };
+    return route.fulfill({ json:{ entries:[entry] } });
+  });
+
+  await page.goto(`/?view=bayarea#/g/nhl/${EVENT}`);
+  const out = page.locator('.panel .box').filter({ has:page.getByRole('heading', { name:/^Out tonight/ }) });
+  await expect(out).toContainText('No scratches listed by ESPN.');
+  await expect(out).toContainText('Scratch list unavailable.');
+  expect(calls).toEqual({ 18:1, 11:1 });
+
+  live = true;
+  await page.clock.setFixedTime(puckDrop);
+  const refresh = page.getByRole('button', { name:'Refresh now' });
+  await refresh.click();
+  await expect(page.getByRole('tab', { name:'Pregame' })).toHaveAttribute('aria-selected', 'true');
+  await expect(out.locator('.scr .nm')).toHaveText(['Dickinson']);
+  await expect(out).toContainText('No scratches listed by ESPN.');
+  expect(calls).toEqual({ 18:2, 11:2 });
+
+  await page.clock.setFixedTime(new Date(+puckDrop + 5*60e3));
+  await refresh.click();
+  await expect(out.locator('.scr .nm')).toHaveText(['Dickinson', 'Kolyachonok']);
+  expect(calls).toEqual({ 18:2, 11:3 });
+});
+
 for (const [league, first, second] of [['nba', 'Q1', 'Q2'], ['wnba', 'Q1', 'Q2'], ['nhl', '1st', '2nd']]) {
   test(`${league} play-by-play only offers filters for valid period numbers`, async ({ page }) => {
     const summary = nbaSummary();

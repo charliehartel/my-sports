@@ -244,7 +244,7 @@ test('NHL out tonight: grouped as injured reserve, out and scratched, with posit
     const away = { team: { id: '18', abbreviation: 'SJ', displayName: 'San Jose Sharks' } }, home = { team: { id: '17', abbreviation: 'COL', displayName: 'Colorado Avalanche' } };
     const inj = (id, name, short, pos, status) => ({ athlete: { id, displayName: name, shortName: short, position: { abbreviation: pos } }, status, details: { type: 'Upper Body' } });
     view.s = { injuries: [{ team: { id: '18' }, injuries: [inj('1', 'Jacob Trouba', 'J. Trouba', 'D', 'Out'), inj('2', 'Kiefer Sherwood', 'K. Sherwood', 'LW', 'Injured Reserve'), inj('3', 'Will Smith', 'W. Smith', 'C', 'Day-To-Day')] }] };
-    view.nx = { players: {}, rosterAt: 1, roster: { 18: [{ playerId: '1', displayName: 'Trouba', scratched: true, position: { $ref: 'x/positions/4' } },
+    view.nx = { players: {}, roster: { 18: [{ playerId: '1', displayName: 'Trouba', scratched: true, position: { $ref: 'x/positions/4' } },
       { playerId: '9', displayName: 'Lund', scratched: true, position: { $ref: 'x/positions/1' } }], 17: [] } };
     const g = { league: 'nhl', away, home };
     const el = document.createElement('div');
