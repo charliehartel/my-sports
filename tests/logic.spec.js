@@ -1458,6 +1458,29 @@ test('football timeouts show the team that called them, not the team with the ba
   expect(r).toEqual({ sea: 'SEA https://a.espncdn.com/sea.png', sf: 'SF https://a.espncdn.com/sf.png', official: ' ' });
 });
 
+test('NHL games milestones: scratched players say so, and one game short says the milestone is next game', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const p = (id, name, games) => ({ id, name, pos:'C', vals:{ games:{ value:20 } } });
+    const saved = view;
+    view = { s:{ injuries:[{ team:{ id:'18' }, injuries:[{ athlete:{ id:'4' } }] }] },
+      nx:{ playersDone:true, players:{ '18':{ team:[p('1', 'Marchment'), p('2', 'Toffoli'), p('3', 'Dickinson'), p('4', 'Hurt Guy')] } },
+        career:{ '1':{ games:399 }, '2':{ games:998 }, '3':{ games:99 }, '4':{ games:199 } },
+        roster:{ '18':[{ playerId:'3', scratched:true }] } } };
+    const box = ids => ({ players:[{ team:{ id:'18' }, statistics:[{ name:'forwards', keys:['goals', 'assists', 'timeOnIce'],
+      athletes:ids.map(id => ({ athlete:{ id }, stats:['0', '0', '5:00'] })) }] }] });
+    const g = { league:'nhl', state:'in', home:{ team:{ id:'18', abbreviation:'SJ' } }, away:{ team:{ id:'1', abbreviation:'NJ' } }, s:{ boxscore:box(['1', '2']) } };
+    const lines = Object.fromEntries(nhlMilestoneList(g).map(m => [m.name, `${m.now ? '[Tonight] ' : ''}${m.text}`]));
+    view = saved;
+    return lines;
+  });
+  expect(r).toEqual({
+    Marchment:'[Tonight] Playing his 400th career game tonight',
+    Toffoli:'Playing his 999th career game tonight · 1000th is his next game',
+    Dickinson:'Scratched tonight · 1 game from 100 career games',
+    'Hurt Guy':'Out tonight · 1 game from 200 career games',
+  });
+});
+
 test('local bias: on by default, saved per region, and it gates every bias', async ({ page }) => {
   const r = await page.evaluate(() => {
     const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];
