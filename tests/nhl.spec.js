@@ -17,7 +17,7 @@ test.describe('San Jose Sharks (NHL)', () => {
     await expect(page).toHaveURL(/#\/g\/nhl\/\d+/);
     await ready(page, '.score-hero');
     // line score: three periods (plus OT/SO columns when needed) and a total
-    const heads = await page.locator('.line').first().locator('thead th').allTextContents(); // the line score (the shots table follows it)
+    const heads = await page.locator('.line').first().locator('thead th').allTextContents(); // the line score
     expect(heads.slice(1, 4)).toEqual(['1', '2', '3']);
     expect(heads[heads.length - 1]).toBe('T');
     for (const h of heads.slice(4, -1)) expect(h).toMatch(/^(OT|SO|\dOT)$/);
@@ -39,14 +39,16 @@ test.describe('San Jose Sharks (NHL)', () => {
       .filter(r => r.length > 3).map(r => ({ pts: Number(r[3]), toi: (([m, s]) => m + s / 60)(r[10].split(':').map(Number)) }));
     for (let i = 1; i < rows.length; i++) expect(rows[i - 1].pts > rows[i].pts || (rows[i - 1].pts === rows[i].pts && rows[i - 1].toi >= rows[i].toi)).toBe(true);
     await expect(skaters.locator('.pos', { hasText: /^D$/ }).first()).toBeVisible();
-    // header: each team's division rank; shots by period under the line score, totals matching the box score
+    // header: each team's division rank; a SOG counter under the clock (the per-period shots are on Team Stats)
     await expect(page.locator('.hteam').first()).toContainText(/\d+(st|nd|rd|th) in \w+/);
-    await expect(page.locator('.line').nth(1).locator('thead th').first()).toHaveText('Shots');
+    await expect(page.locator('.hmid .tol.sog')).toHaveText(/^\d+SOG\d+$/);
+    await expect(page.locator('.score-hero .line')).toHaveCount(1); // just the line score
     // lines worked out from faceoff lineups
     await expect(page.locator('.panel .box h3', { hasText: 'Lines tonight' })).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('.panel .box', { has: page.locator('h3', { hasText: 'Lines tonight' }) }).locator('.tagx', { hasText: 'L1' })).toHaveCount(2);
     await page.locator('[data-tab="team"]').click();
     await expect(page.locator('.cmp').first()).toBeVisible();
+    await expect(page.locator('.cmp .lbl.sub', { hasText:'Shots, 1st period' })).toBeVisible();
     await page.locator('[data-tab="summary"]').click();
     await expect(page.locator('.panel .box h3', { hasText: 'In-game insights' })).toBeVisible(); // after the three stars, when posted
     // penalties are labeled as penalties and listed in the summary when there were any
