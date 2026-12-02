@@ -4817,6 +4817,7 @@ function nhlMilestoneList(g){
   const tonight = nhlTonight(g), pre = g.state === 'pre', post = g.state === 'post';
   for (const t of nhlSides(g)) {
     const P = x.players[t.id] || {}, outIds = nhlOutIds(t.id);
+    const scratchIds = new Set(nhlScratches(t.id).map(e => String(e.playerId))), hurtIds = new Set(nhlInjuries(t.id).map(i => String(i.athlete?.id)));
     for (const [rows, goalie] of [[P.team || [], false], [P.goalkeeping || [], true]]) for (const p of rows) {
       const car = x.career[p.id];
       if (!car) continue;
@@ -4831,9 +4832,11 @@ function nhlMilestoneList(g){
           if (playing && nth % step === 0) { out.push({ team:t, p, mine, now:true, games:0, text:pre ? `Would play his ${ordinal(nth)} career game tonight` : `${post ? 'Played' : 'Playing'} his ${ordinal(nth)} career game tonight` }); continue; }
           const from = playing && !pre ? nth : base, next = (Math.floor(from / step) + 1) * step, need = next - from;
           if (need > MILESTONE_GAMES) continue;
+          // Not playing tonight: say why when the lineup or injury report does, so "1 game from" doesn't read as tonight
+          const id = String(p.id), why = playing ? '' : scratchIds.has(id) ? 'Scratched tonight' : hurtIds.has(id) ? 'Out tonight' : '';
           out.push({ team:t, p, mine, games:need, text:playing && !pre
-            ? `${post ? 'Played' : 'Playing'} his ${ordinal(nth)} career game tonight · ${need} more to ${next}`
-            : `${need} game${need === 1 ? '' : 's'} from ${next} career games` });
+            ? `${post ? 'Played' : 'Playing'} his ${ordinal(nth)} career game tonight · ${need === 1 ? `${ordinal(next)} is his next game` : `${need} more to ${next}`}`
+            : `${why ? `${why} · ` : ''}${need} game${need === 1 ? '' : 's'} from ${next} career games` });
           continue;
         }
         const add = tn?.[k] || 0, now = base + add;
