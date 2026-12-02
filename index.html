@@ -1697,6 +1697,18 @@ function samePlayClock(a, b){
   return a?.period?.number && a.clock?.displayValue &&
     a.period.number === b?.period?.number && a.clock.displayValue === b.clock?.displayValue;
 }
+// Who called a team timeout, for the header ("NJ timeout"): hockey logs "Timeout - Home", football "Timeout #2 by SEA",
+// basketball puts the team on the play. Official, TV and media timeouts have no caller.
+function timeoutCaller(g, play){
+  const type = play?.type?.text || '', text = play?.text || '';
+  if (/official|\btv\b|media/i.test(`${type} ${text}`)) return null;
+  if (g.league === 'nhl') {
+    const side = text.match(/^timeout\s*-\s*(home|away|visitor)$/i)?.[1]?.toLowerCase();
+    return side ? (side === 'home' ? g.home : g.away) : null;
+  }
+  if (fam(g.league) === 'nfl') return fbTimeoutTeam(g, play);
+  return play?.team?.id != null ? [g.away, g.home].find(c => String(c?.team?.id) === String(play.team.id)) || null : null;
+}
 function timeoutLength(g, plays, play, fallback){
   const type = play?.type?.text || '', description = play?.text || '';
   const nhlTeam = g.league === 'nhl' && (/^timeout\s*-\s*(home|away|visitor)$/i.test(description) || /^team timeout$/i.test(type));
@@ -1798,7 +1810,8 @@ function breakInfo(g){
     if (L.twoMin && twoMinuteWarning(g, last)) { [kind, secs] = ['Two-minute warning', L.twoMin]; inferred = !isTwoMinPlay(last); }
     else if (!last.period?.number || !period || last.period.number === period) {
       secs = timeoutLength(g, plays, last, L.timeout);
-      if (secs) kind = 'Timeout';
+      const caller = secs ? timeoutCaller(g, last)?.team?.abbreviation : '';
+      if (secs) kind = caller ? `${caller} timeout` : 'Timeout';
       else if (nhlLikelyTvTimeout(g, plays, last)) [kind, secs] = ['TV timeout', L.timeout];
     }
   }
