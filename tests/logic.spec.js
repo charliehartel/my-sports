@@ -1496,6 +1496,27 @@ test('NHL games milestones: scratched players say so, and one game short says th
   });
 });
 
+test('a team timeout in the header names the team that called it', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const away = { team:{ id:'18', abbreviation:'SJ' } }, home = { team:{ id:'1', abbreviation:'NJ' } };
+    const g = league => ({ league, away, home, byId:id => [away, home].find(c => c.team.id === String(id)) });
+    const caller = (league, play) => timeoutCaller(g(league), play)?.team?.abbreviation || null;
+    const now = Date.now();
+    const nhlGame = { ...g('nhl'), state:'in', st:{ name:'STATUS_IN_PROGRESS' }, comp:{ status:{ period:2, displayClock:'6:04' } },
+      s:{ plays:[{ id:'9', type:{ text:'Stoppage' }, text:'Timeout - Home', period:{ number:2 }, clock:{ displayValue:'13:56' }, wallclock:new Date(now - 5000).toISOString() }] } };
+    return {
+      nhlHome:caller('nhl', { type:{ text:'Stoppage' }, text:'Timeout - Home' }),
+      nhlAway:caller('nhl', { type:{ text:'Stoppage' }, text:'Timeout - Away' }),
+      nhlTv:caller('nhl', { type:{ text:'Stoppage' }, text:'TV Timeout' }),
+      nfl:caller('nfl', { type:{ text:'Timeout' }, text:'Timeout #2 by SJ at 01:10.' }),
+      nba:caller('nba', { type:{ text:'Full Timeout' }, text:'Devils Full timeout', team:{ id:'1' } }),
+      nbaOfficial:caller('nba', { type:{ text:'Official Timeout' }, text:'Official timeout', team:{ id:'1' } }),
+      header:breakInfo(nhlGame)?.kind,
+    };
+  });
+  expect(r).toEqual({ nhlHome:'NJ', nhlAway:'SJ', nhlTv:null, nfl:'SJ', nba:'NJ', nbaOfficial:null, header:'NJ timeout' });
+});
+
 test('local bias: on by default, saved per region, and it gates every bias', async ({ page }) => {
   const r = await page.evaluate(() => {
     const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];
