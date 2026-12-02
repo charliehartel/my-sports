@@ -1,9 +1,18 @@
 name: Publish NHL rookie standings
 on:
   schedule:
-    - cron: '23 14 * * *'
-    - cron: '47 18 * * *' # Catch up if GitHub skips the morning run or NHL Stats posts a correction.
+    - cron: '23 6 * * *'
+      timezone: 'America/Los_Angeles'
+    - cron: '47 10 * * *' # Catch up if GitHub skips the morning run or NHL Stats posts a correction.
+      timezone: 'America/Los_Angeles'
+    - cron: '17 18-23 * * *'
+      timezone: 'America/Los_Angeles'
   workflow_dispatch:
+    inputs:
+      live:
+        description: 'Include today’s in-progress games'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['scripts/nhl-rookies.mjs', '.github/workflows/nhl-rookies.yml']
@@ -21,12 +30,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Generate the current and prior daily rankings
-        run: node scripts/nhl-rookies.mjs "$RUNNER_TEMP/rookies.json"
+      - name: Generate the current and prior rankings
+        env:
+          LIVE_UPDATE: ${{ github.event.schedule == '17 18-23 * * *' || inputs.live == true }}
+        run: |
+          args=("$RUNNER_TEMP/rookies.json")
+          if [ "$LIVE_UPDATE" = true ]; then args+=(--live); fi
+          node scripts/nhl-rookies.mjs "${args[@]}"
       - name: Publish to the nhl-rookie-data branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ ! -f "$RUNNER_TEMP/rookies.json" ]; then exit 0; fi
           output="$RUNNER_TEMP/nhl-rookie-data"
           branch=nhl-rookie-data
           if git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
@@ -39,7 +54,10 @@ jobs:
           fi
           if [ -f "$output/rookies.json" ] && node -e '
             const [published, incoming] = process.argv.slice(1).map(file => require(file));
-            process.exit(published.through > incoming.through ? 0 : 1);
+            const older = published.through > incoming.through;
+            const olderLive = published.through === incoming.through && incoming.updatedAt
+              && (!published.updatedAt || Date.parse(published.updatedAt) > Date.parse(incoming.updatedAt));
+            process.exit(older || olderLive ? 0 : 1);
           ' "$output/rookies.json" "$RUNNER_TEMP/rookies.json"; then
             echo "A newer rookie standings snapshot is already published."
             exit 0

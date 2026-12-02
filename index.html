@@ -346,7 +346,8 @@ svg text{font-family:inherit}
 .rookie-watch th:first-child{position:static}
 .rookie-watch tbody th[scope="row"]{background:inherit;color:var(--text);font-size:inherit;text-align:left;white-space:normal}
 .rookie-watch td strong{font-size:15px}
-.rookie-rank{font-size:12px;color:var(--muted)}
+.rookie-rank,.rookie-player-meta{font-size:12px;color:var(--muted)}
+.rookie-player-meta{margin-inline-start:4px;white-space:nowrap;font-weight:400}
 .rookie-up{color:var(--good)}
 .rookie-down{color:var(--live)}
 .rookie-featured{background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
@@ -5727,14 +5728,20 @@ function renderOverviewStreaks(overview){
 const STENBERG_ID = 8486103;
 const ROOKIE_METRICS = [['goals', 'Goals'], ['assists', 'Assists'], ['points', 'Points']];
 const ROOKIE_SNAPSHOT_KEY = 'nhlRookies:v1', rookieCache = new Map();
+const ROOKIE_EVENING_REFRESH_MS = 5*60e3;
+const rookiePacificHour = new Intl.DateTimeFormat('en-US', { hour:'numeric', hourCycle:'h23', timeZone:'America/Los_Angeles' });
+const rookiePacificTime = new Intl.DateTimeFormat(undefined, { hour:'numeric', minute:'2-digit', timeZone:'America/Los_Angeles' });
+const rookieEvening = () => Number(rookiePacificHour.format(Date.now())) >= 18;
 const rookieThroughDate = new Intl.DateTimeFormat(undefined, { month:'short', day:'numeric', timeZone:'UTC' });
 const rookieDate = date => rookieThroughDate.format(new Date(date + 'T12:00:00Z'));
 function validRookieSnapshot(data){
   const validDay = date => /^\d{4}-\d{2}-\d{2}$/.test(date || '') && Number.isFinite(Date.parse(date));
   return Number.isInteger(data?.season) && validDay(data.through) && validDay(data.previousThrough)
     && Date.parse(data.through) - Date.parse(data.previousThrough) === 24*H
+    && (data.updatedAt === undefined || typeof data.updatedAt === 'string' && Number.isFinite(Date.parse(data.updatedAt)))
     && Array.isArray(data.players) && data.players.every(player => Number.isInteger(player?.id)
       && typeof player.name === 'string' && /^[A-Z]{3}$/.test(player.team || '')
+      && (player.position === undefined || ['', 'C', 'LW', 'RW', 'D'].includes(player.position))
       && ROOKIE_METRICS.every(([key]) => {
         const m = player.stats?.[key];
         return Number.isInteger(m?.total) && m.total >= 0 && Number.isInteger(m.rank) && m.rank >= 1
@@ -5743,10 +5750,13 @@ function validRookieSnapshot(data){
 }
 async function loadRookieWatch(overview, refresh){
   try {
-    overview.rookies = await cachedResponse(rookieCache, ROOKIE_SNAPSHOT_KEY, refresh ? 0 : STANDINGS_MS, async () => {
+    const maxAge = rookieEvening() ? ROOKIE_EVENING_REFRESH_MS : STANDINGS_MS;
+    overview.rookies = await cachedResponse(rookieCache, ROOKIE_SNAPSHOT_KEY, refresh ? 0 : maxAge, async () => {
       const data = await getJSON(ROOKIE_URL, { cache:'no-cache' });
       if (!validRookieSnapshot(data)) throw new Error('Invalid NHL rookie snapshot');
-      if (overview.rookies?.through > data.through) return overview.rookies;
+      const saved = overview.rookies;
+      if (saved?.through > data.through || (saved?.through === data.through && data.updatedAt
+        && (!saved.updatedAt || Date.parse(saved.updatedAt) > Date.parse(data.updatedAt)))) return saved;
       store.set(ROOKIE_SNAPSHOT_KEY, data);
       return data;
     });
@@ -5755,6 +5765,16 @@ async function loadRookieWatch(overview, refresh){
     overview.rookiesDelayed = true;
   }
 }
+// League ranks can change even if the selected team has no game tonight.
+setInterval(async () => {
+  if (document.hidden || !rookieEvening()) return;
+  const route = currentRoute(), overview = tview.overview;
+  if (route.name !== 'team' || route.league !== 'nhl' || route.tab !== 'overview' || overview?.id !== route.id) return;
+  const hash = location.hash, before = overview.rookies, delayed = overview.rookiesDelayed;
+  await loadRookieWatch(overview);
+  if (tview.overview === overview && !document.hidden && location.hash === hash
+    && (before !== overview.rookies || delayed !== overview.rookiesDelayed)) renderTeam();
+}, ROOKIE_EVENING_REFRESH_MS);
 const rookieRank = metric => (metric.tied ? 'T-' : '') + ordinal(metric.rank);
 const isTopRookie = metric => metric.total > 0 && metric.rank <= 10;
 function rookieMovement(change){
@@ -5774,7 +5794,8 @@ function renderRookieWatch(overview){
   if (!players.length && !sharks) return '';
   const pinned = p => sharks && p.id === STENBERG_ID;
   players.sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || a.stats.points.rank - b.stats.points.rank);
-  const lines = players.map(p => `<tr${pinned(p) ? ' class="rookie-featured"' : ''}><th scope="row">${esc(p.name)}</th>
+  const playerName = p => `${esc(p.name)} <span class="rookie-player-meta">${esc([p.position, p.team].filter(Boolean).join(' '))}</span>`;
+  const lines = players.map(p => `<tr${pinned(p) ? ' class="rookie-featured"' : ''}><th scope="row">${playerName(p)}</th>
     ${ROOKIE_METRICS.map(([key]) => {
       const metric = p.stats[key];
       return `<td class="num"><strong>${metric.total}</strong><div class="rookie-rank">${rookieRank(metric)} · ${rookieMovement(metric.movement)}</div></td>`;
@@ -5783,12 +5804,13 @@ function renderRookieWatch(overview){
     const top = data.players.filter(p => isTopRookie(p.stats[key])).sort((a, b) => a.stats[key].rank - b.stats[key].rank || a.name.localeCompare(b.name));
     if (!top.length) return '';
     return `<table><caption>${title}</caption><thead><tr><th scope="col">Rookie</th><th scope="col">Rank</th><th scope="col">Total</th></tr></thead>
-      <tbody>${top.map(p => `<tr${players.includes(p) ? ' class="rookie-featured"' : ''}><th scope="row">${esc(p.name)}</th>
+      <tbody>${top.map(p => `<tr${players.includes(p) ? ' class="rookie-featured"' : ''}><th scope="row">${playerName(p)}</th>
         <td class="num">${rookieRank(p.stats[key])}</td><td class="num">${p.stats[key].total}</td></tr>`).join('')}</tbody></table>`;
   }).join('');
   const delayed = overview.rookiesDelayed || Date.now() - Date.parse(data.through + 'T12:00:00Z') > 2*24*H;
+  const context = data.updatedAt ? `Updated ${rookieDate(data.through)}, ${rookiePacificTime.format(new Date(data.updatedAt))} PT` : `Through ${rookieDate(data.through)}`;
   return `<section class="ov-part rookie-watch"><h3>Rookie watch</h3>
-    <div class="ov-sub">${delayed ? 'Last available · ' : ''}Through ${rookieDate(data.through)} · Rank change vs ${rookieDate(data.previousThrough)}</div>
+    <div class="ov-sub">${delayed ? 'Last available · ' : ''}${context} · Rank change vs ${rookieDate(data.previousThrough)}</div>
     ${sharks && !players.some(pinned) ? pinnedEmpty : ''}
     ${lines ? `<table aria-label="Local NHL rookie rankings"><thead><tr><th scope="col">Rookie</th>
       ${ROOKIE_METRICS.map(([, label]) => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${lines}</tbody></table>` : ''}
