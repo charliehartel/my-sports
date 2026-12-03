@@ -51,7 +51,8 @@ async function ready(page, selector) {
 // No real view follows two teams in one league any more, but the app still supports it (one card for a game between them,
 // one shared scoreboard request). This serves the page with an extra test-only view, ?view=pair: the Giants and the Athletics.
 async function withPairView(page) {
-  await page.route(/^http:\/\/127\.0\.0\.1:4173\/(index\.html)?(\?[^#]*)?$/, async route => {
+  // the regions live in js/config.js
+  await page.route(/^http:\/\/127\.0\.0\.1:4173\/js\/config\.js(\?[^#]*)?$/, async route => {
     const response = await route.fetch();
     const body = (await response.text()).replace('const VIEWS = {', `const VIEWS = {
   pair: { name:'Pair', local:'Bay Area', news:false, teams:[
