@@ -41,12 +41,41 @@ function renderSoccerStats(){
 /* ---------- Soccer ---------- */
 // ESPN's soccer summary has key events (goals, cards, substitutions) instead of plays: they become the play list.
 // Injury-delay markers are left out.
+/* Soccer plays. ESPN's commentary is the full feed (shots, fouls, corners, offsides, cards, subs, goals); keyEvents has
+   only the headline moments but is the authority on goals (scoringPlay, team id) and adds kickoff, halftime and the
+   second-half start, which the commentary leaves out. Commentary plays name their team without an id, may repeat a play
+   (same id: the later one wins), and share their ids with keyEvents. Before commentary arrives, keyEvents alone. */
 function soccerPlays(s){
-  s.plays = (s.keyEvents || []).filter(k => !/delay/i.test(k.type?.text || '')).map(k => ({
-    id:String(k.id), text:k.text || k.type?.text || '', type:k.type, clock:{ displayValue:k.clock?.displayValue || '' },
-    period:k.period, team:k.team, scoringPlay:!!k.scoringPlay, wallclock:k.wallclock,
-  }));
+  const skip = type => /delay/i.test(type || '');
+  const keyEvents = (s.keyEvents || []).filter(k => !skip(k.type?.text));
+  const fromKey = k => ({ id:String(k.id), text:k.text || k.type?.text || '', type:k.type, clock:{ displayValue:k.clock?.displayValue || '', value:k.clock?.value },
+    period:k.period, team:k.team, scoringPlay:!!k.scoringPlay, wallclock:k.wallclock });
+  const commentary = (s.commentary || []).filter(c => c.play && !skip(c.play.type?.text));
+  if (!commentary.length) { s.plays = keyEvents.map(fromKey); return; }
+  const teams = (s.header?.competitions?.[0]?.competitors || []).map(c => c.team).filter(Boolean);
+  const teamOf = t => t?.id != null ? t : teams.find(x => x.displayName === t?.displayName) || t;
+  const keyById = new Map(keyEvents.map(k => [String(k.id), k]));
+  const plays = new Map();
+  for (const c of commentary) {
+    const p = c.play, key = keyById.get(String(p.id));
+    plays.set(String(p.id), { id:String(p.id), text:p.text || c.text || p.type?.text || '', type:p.type,
+      clock:{ displayValue:p.clock?.displayValue || c.time?.displayValue || '', value:p.clock?.value ?? c.time?.value },
+      period:p.period, team:key?.team || teamOf(p.team), scoringPlay:key ? !!key.scoringPlay : /^goal\b|own goal/i.test(p.type?.text || ''),
+      wallclock:p.wallclock || key?.wallclock, seq:c.sequence });
+  }
+  // the moments only keyEvents has: kickoff, halftime, second-half start, full time
+  const inCommentary = new Set(commentary.map(c => c.play.type?.text));
+  for (const k of keyEvents) if (!plays.has(String(k.id)) && !inCommentary.has(k.type?.text)) plays.set(String(k.id), fromKey(k));
+  // In time order: by wall clock when both have one (stoppage time runs past the 45' mark), else period and clock
+  const at = p => Date.parse(p.wallclock || '');
+  s.plays = [...plays.values()].sort((a, b) => {
+    const wa = at(a), wb = at(b);
+    if (!isNaN(wa) && !isNaN(wb) && wa !== wb) return wa - wb;
+    return (a.period?.number || 0) - (b.period?.number || 0) || (a.clock?.value ?? 0) - (b.clock?.value ?? 0) || (a.seq ?? 0) - (b.seq ?? 0);
+  });
 }
+// The moments worth a glance: goals, cards, substitutions, penalties, VAR, woodwork, and the match's start and end points
+const soccerKeyPlay = p => p.scoringPlay || /card|substitution|penalty|\bvar\b|video|woodwork|kickoff|half|full time|end regular/i.test(p.type?.text || '');
 const soccerClk = p => p.clock?.displayValue || '';
 // Lineups with each player's match stats, from the game rosters (soccer has no ESPN box score)
 const SOCCER_COLS = [['G','G','Goals'], ['A','A','Assists'], ['SHOT','SH','Shots'], ['SOG','SOG','Shots on target'], ['FC','FC','Fouls committed'], ['FA','FS','Fouls suffered'], ['YC','YC','Yellow cards'], ['RC','RC','Red cards']];

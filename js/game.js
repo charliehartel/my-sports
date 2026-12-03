@@ -502,7 +502,7 @@ function renderGame(){
 function tabList(g){
   const box = { key:'box', label:isSoccer(g.league) ? 'Lineups' : 'Box Score', render:renderBox };
   const team = { key:'team', label:'Team Stats', render:renderTeamStats };
-  const plays = { key:'plays', label:isSoccer(g.league) ? 'Key Events' : 'Play-by-Play', render:renderPlays };
+  const plays = { key:'plays', label:'Play-by-Play', render:renderPlays };
   const summary = { key:'summary', label:'Summary', render:renderSummary };
   const pregame = { key:'preview', label:'Pregame', render:renderPreview }; // injuries, scratches, leaders and streaks going in
   if (g.state === 'in') return [{ key:'gamecast', label:'Gamecast', render:renderGamecast }, box, team, plays, pregame];
@@ -661,5 +661,6 @@ function wireGame(){
     if (d.open) { game.open.add(id); game.open.delete('closed-' + id); } else { game.open.delete(id); game.open.add('closed-' + id); }
   }));
   $('#app').querySelectorAll('[data-period]').forEach(b => b.onclick = () => { game.fresh.clear(); game.period = b.dataset.period; renderGame(); });
+  $('#app').querySelectorAll('[data-soccer-show]').forEach(b => b.onclick = () => { game.fresh.clear(); game.soccerShow = b.dataset.soccerShow; renderGame(); });
   $('#app').querySelectorAll('[data-shot]').forEach(b => b.onclick = () => { game.fresh.clear(); game.shotTeam = b.dataset.shot; renderGame(); });
 }
