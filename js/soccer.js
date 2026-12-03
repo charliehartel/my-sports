@@ -59,7 +59,8 @@ function soccerPlays(s){
   const plays = new Map();
   for (const c of commentary) {
     const p = c.play, key = keyById.get(String(p.id)), prev = plays.get(String(p.id));
-    let text = p.text || c.text || p.type?.text || '';
+    // the entry's own line: a repeated play carries one shared play.text, the entries each have theirs
+    let text = c.text || p.text || p.type?.text || '';
     if (prev && /^foul$/i.test(p.type?.text || '') && prev.text !== text) text = /^foul by/i.test(text) ? `${text} ${prev.text}` : `${prev.text} ${text}`;
     plays.set(String(p.id), { id:String(p.id), text, type:p.type,
       clock:{ displayValue:p.clock?.displayValue || c.time?.displayValue || '', value:p.clock?.value ?? c.time?.value },

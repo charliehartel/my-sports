@@ -1530,8 +1530,9 @@ test('soccer plays: the full commentary feed, merged with keyEvents for goals an
       commentary:[
         { sequence:0, time:{ value:0, displayValue:'' }, text:'Lineups are announced.' },
         com(1, 'c1', 'Shot On Target', 10, SJ, 'Attempt saved.'),
-        com(2, 'c2', 'Foul', 12, HOU, 'Bouda (San Jose Earthquakes) wins a free kick on the left wing.'),
-        com(2, 'c2', 'Foul', 12, HOU, 'Foul by Herrera (Houston Dynamo FC).'),
+        // ESPN's shape: each entry has its own text, the play's text is the same (the free-kick line) in both
+        { ...com(2, 'c2', 'Foul', 12, HOU, 'Foul by Herrera (Houston Dynamo FC).'), play:com(2, 'c2', 'Foul', 12, HOU, 'Bouda (San Jose Earthquakes) wins a free kick on the left wing.').play },
+        com(3, 'c2', 'Foul', 12, HOU, 'Bouda (San Jose Earthquakes) wins a free kick on the left wing.'),
         com(3, 'g1', 'Goal', 13, HOU, 'Goal! Houston 1, San Jose 0.'),
         com(4, 'g1', 'Goal', 13, HOU, 'Goal! Houston 1, San Jose 0. (corrected)'),
         com(5, 'd2', 'Start Delay', 20, HOU, 'Delay.'),
