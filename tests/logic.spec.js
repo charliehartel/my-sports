@@ -1530,7 +1530,8 @@ test('soccer plays: the full commentary feed, merged with keyEvents for goals an
       commentary:[
         { sequence:0, time:{ value:0, displayValue:'' }, text:'Lineups are announced.' },
         com(1, 'c1', 'Shot On Target', 10, SJ, 'Attempt saved.'),
-        com(2, 'c2', 'Foul', 12, HOU, 'Foul by Herrera.'),
+        com(2, 'c2', 'Foul', 12, HOU, 'Bouda (San Jose Earthquakes) wins a free kick on the left wing.'),
+        com(2, 'c2', 'Foul', 12, HOU, 'Foul by Herrera (Houston Dynamo FC).'),
         com(3, 'g1', 'Goal', 13, HOU, 'Goal! Houston 1, San Jose 0.'),
         com(4, 'g1', 'Goal', 13, HOU, 'Goal! Houston 1, San Jose 0. (corrected)'),
         com(5, 'd2', 'Start Delay', 20, HOU, 'Delay.'),
@@ -1539,6 +1540,7 @@ test('soccer plays: the full commentary feed, merged with keyEvents for goals an
     soccerPlays(s);
     const list = s.plays.map(p => `${p.id}:${p.team?.abbreviation || '-'}${p.scoringPlay ? ':goal' : ''}`);
     const corrected = s.plays.find(p => p.id === 'g1').text;
+    const foul = s.plays.find(p => p.id === 'c2').text;
     const keyOnly = { header:s.header, keyEvents:s.keyEvents };
     soccerPlays(keyOnly);
     // the tab: key events by default, All shows everything
@@ -1546,11 +1548,13 @@ test('soccer plays: the full commentary feed, merged with keyEvents for goals an
     const saved = view; view = { fresh:new Set() };
     const rows = () => { const el = document.createElement('div'); el.innerHTML = renderPlays(g); return { chips:[...el.querySelectorAll('[data-soccer-show]')].map(b => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`), n:el.querySelectorAll('.plays li').length }; };
     const keyView = rows(); view.soccerShow = 'all'; const allView = rows(); view = saved;
-    return { list, corrected, keyOnly:keyOnly.plays.map(p => p.id), keyView, allView };
+    return { list, corrected, foul, keyOnly:keyOnly.plays.map(p => p.id), keyView, allView };
   });
   // in time order; delays and the line-up note left out; the repeated goal once, with keyEvents' team and scoring flag
   expect(r.list).toEqual(['k0:-', 'c1:SJ', 'c2:HOU', 'g1:HOU:goal', 'c3:SJ', 'h1:-']);
   expect(r.corrected).toContain('(corrected)');
+  // a foul's two lines, one row, the foul first
+  expect(r.foul).toBe('Foul by Herrera (Houston Dynamo FC). Bouda (San Jose Earthquakes) wins a free kick on the left wing.');
   expect(r.keyOnly).toEqual(['k0', 'g1', 'h1']); // before commentary, keyEvents alone
   expect(r.keyView).toEqual({ chips:['Key events*', 'All'], n:4 }); // kickoff, goal, card, halftime
   expect(r.allView).toEqual({ chips:['Key events', 'All*'], n:6 });
