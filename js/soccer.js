@@ -67,9 +67,12 @@ function soccerPlays(s){
       period:p.period, team:key?.team || teamOf(p.team), scoringPlay:key ? !!key.scoringPlay : /^goal\b|own goal/i.test(p.type?.text || ''),
       wallclock:p.wallclock || key?.wallclock, seq:c.sequence });
   }
-  // the moments only keyEvents has: kickoff, halftime, second-half start, full time
-  const inCommentary = new Set(commentary.map(c => c.play.type?.text));
-  for (const k of keyEvents) if (!plays.has(String(k.id)) && !inCommentary.has(k.type?.text)) plays.set(String(k.id), fromKey(k));
+  // keyEvents the commentary hasn't got, by id: kickoff, halftime, second-half start, and anything commentary is behind on
+  // (a second goal it hasn't caught up to). Not when commentary has the same kind of play in the same minute: that's
+  // the same moment under another id.
+  const minute = p => `${p.period?.number}|${String(p.clock?.displayValue || '').replace(/'.*/, '')}`;
+  const seen = new Set(commentary.map(c => `${c.play.type?.text}|${minute(c.play)}`));
+  for (const k of keyEvents) if (!plays.has(String(k.id)) && !seen.has(`${k.type?.text}|${minute(k)}`)) plays.set(String(k.id), fromKey(k));
   // In time order: by wall clock when both have one (stoppage time runs past the 45' mark), else period and clock
   const at = p => Date.parse(p.wallclock || '');
   s.plays = [...plays.values()].sort((a, b) => {
