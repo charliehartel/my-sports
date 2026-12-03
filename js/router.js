@@ -1,0 +1,86 @@
+/* ---------- Router ---------- */
+function currentRoute(){
+  let m = location.hash.match(/^#\/g\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)/);
+  if (m) return { name:'game', league:m[1], id:m[2] };
+  m = location.hash.match(/^#\/t\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)(?:\/(schedule|stats|standings|news))?/);
+  if (m) return { name:'team', league:m[1], id:m[2], tab:m[3] || (isLocal(m[1], m[2]) ? 'overview' : 'schedule') };
+  return { name:'home' };
+}
+function route(){
+  clearTimeout(timer);
+  const r = currentRoute();
+  window.scrollTo(0, 0);
+  if (r.name === 'game') showGame(r.league, r.id);
+  else if (r.name === 'team') { view = {}; showTeam(r.league, r.id, r.tab); }
+  else { view = {}; showHome(); }
+}
+window.addEventListener('hashchange', route);
+setLocalBias(localBias);
+// Redraw from the data already loaded, so the change shows at once even when ESPN is slow or unreachable
+function refreshFanBias(){
+  const r = currentRoute();
+  if (r.name === 'game' && view.s) {
+    renderGame();
+    loadGameRooting(view, gameCtx());
+  }
+  else if (r.name === 'team') {
+    if (r.tab === 'overview' && isMine(r.league, r.id) && !tview.overview?.loading) showTeam(r.league, r.id, r.tab);
+    else if (tview.info) renderTeam();
+  }
+  else if (r.name === 'home') renderHome();
+}
+$('#bias').onchange = e => {
+  setLocalBias(e.target.checked);
+  refreshFanBias();
+};
+const settingsMenu = $('#settings'), settingsButton = settingsMenu.querySelector('summary'), fanSelect = $('#fan-region');
+fanSelect.innerHTML = '<option value="">Follow browsing region</option>' +
+  Object.entries(VIEWS).map(([key, region]) => `<option value="${key}">${esc(region.name)}</option>`).join('');
+fanSelect.value = fanRegion;
+fanSelect.onchange = () => {
+  fanRegion = fanSelect.value;
+  store.set(FAN_REGION_KEY, fanRegion);
+  setLocalBias(store.get(localBiasKey(), true) !== false);
+  refreshFanBias();
+};
+const bayTVToggle = $('#bay-tv');
+bayTVToggle.checked = showBayTV;
+bayTVToggle.onchange = () => {
+  showBayTV = bayTVToggle.checked;
+  store.set(BAY_TV_KEY, showBayTV);
+  const r = currentRoute();
+  if (r.name === 'game' && view.s) {
+    if (showBayTV) loadGameBay(view, gameCtx());
+    renderGame();
+  } else if (r.name === 'team' && tview.info) {
+    const team = tview, hash = location.hash;
+    renderTeam();
+    if (showBayTV) refineTeamBay(r.tab === 'overview' ? team.overview : team).then(changed => {
+      if (changed && tview === team && location.hash === hash) renderTeam();
+    });
+  } else if (r.name === 'home') {
+    renderHome();
+    if (showBayTV) refineHomeBay([...homeLeagues.values()].flatMap(l => l.result?.games || []));
+  }
+};
+settingsMenu.onkeydown = e => {
+  if (e.key === 'Escape') { settingsMenu.open = false; settingsButton.focus(); }
+};
+document.addEventListener('click', e => { if (settingsMenu.open && !settingsMenu.contains(e.target)) settingsMenu.open = false; });
+$('#refresh').onclick = () => {
+  const r = currentRoute(); clearTimeout(timer);
+  if (r.name === 'game') showGame(r.league, r.id);
+  else if (r.name === 'team') { tview.sched = null; tview.stats = null; tview.stand = null; newsState.checkedAt = null; showTeam(r.league, r.id, r.tab, true); }
+  else { newsState.checkedAt = null; showHome(true); }
+};
+document.addEventListener('visibilitychange', () => {
+  const r = currentRoute();
+  if (r.name === 'home') {
+    if (document.hidden) clearTimeout(timer);
+    else showHome();
+  } else if (r.name === 'team' && r.tab === 'overview') {
+    if (document.hidden) clearTimeout(timer);
+    else showTeam(r.league, r.id, r.tab);
+  } else if (!document.hidden) $('#refresh').click();
+});
+route();
