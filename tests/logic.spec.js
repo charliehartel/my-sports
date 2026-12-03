@@ -1517,6 +1517,55 @@ test('a team timeout in the header names the team that called it', async ({ page
   expect(r).toEqual({ nhlHome:'NJ', nhlAway:'SJ', nhlTv:null, nfl:'SJ', nba:'NJ', nbaOfficial:null, header:'NJ timeout' });
 });
 
+test('soccer plays: the full commentary feed, merged with keyEvents for goals and kickoff/halftime', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const t0 = Date.parse('2026-12-03T03:15:00Z'), at = min => new Date(t0 + min * 60e3).toISOString();
+    const HOU = { id:'6077', displayName:'Houston Dynamo FC', abbreviation:'HOU' }, SJ = { id:'191', displayName:'San Jose Earthquakes', abbreviation:'SJ' };
+    const key = (id, type, min, extra = {}) => ({ id, type:{ text:type }, clock:{ value:min * 60, displayValue:`${min}'` }, period:{ number:min > 45 ? 2 : 1 }, wallclock:at(min), ...extra });
+    const com = (seq, id, type, min, team, text, wall = at(min)) => ({ sequence:seq, time:{ value:min * 60, displayValue:`${min}'` }, text,
+      play:{ id, type:{ text:type }, text, clock:{ value:min * 60, displayValue:`${min}'` }, period:{ number:min > 45 ? 2 : 1 }, team:{ displayName:team.displayName }, wallclock:wall } });
+    const s = { header:{ competitions:[{ competitors:[{ team:HOU }, { team:SJ }] }] },
+      keyEvents:[key('k0', 'Kickoff', 0), key('g1', 'Goal', 13, { team:HOU, scoringPlay:true, text:'Goal! Houston 1, San Jose 0.' }),
+        key('d1', 'Start Delay', 20), key('h1', 'Halftime', 45, { wallclock:at(49) })],
+      commentary:[
+        { sequence:0, time:{ value:0, displayValue:'' }, text:'Lineups are announced.' },
+        com(1, 'c1', 'Shot On Target', 10, SJ, 'Attempt saved.'),
+        // ESPN's shape: each entry has its own text, the play's text is the same (the free-kick line) in both
+        { ...com(2, 'c2', 'Foul', 12, HOU, 'Foul by Herrera (Houston Dynamo FC).'), play:com(2, 'c2', 'Foul', 12, HOU, 'Bouda (San Jose Earthquakes) wins a free kick on the left wing.').play },
+        com(3, 'c2', 'Foul', 12, HOU, 'Bouda (San Jose Earthquakes) wins a free kick on the left wing.'),
+        com(3, 'g1', 'Goal', 13, HOU, 'Goal! Houston 1, San Jose 0.'),
+        com(4, 'g1', 'Goal', 13, HOU, 'Goal! Houston 1, San Jose 0. (corrected)'),
+        com(5, 'd2', 'Start Delay', 20, HOU, 'Delay.'),
+        com(6, 'c3', 'Yellow Card', 45, SJ, 'Booked.', at(47)),  // stoppage time: after 45' on the clock, before halftime
+      ] };
+    soccerPlays(s);
+    const list = s.plays.map(p => `${p.id}:${p.team?.abbreviation || '-'}${p.scoringPlay ? ':goal' : ''}`);
+    const corrected = s.plays.find(p => p.id === 'g1').text;
+    const foul = s.plays.find(p => p.id === 'c2').text;
+    // commentary behind: a second goal only in keyEvents still shows; the same card under another id doesn't double up
+    const behind = { ...s, keyEvents:[...s.keyEvents, key('g2', 'Goal', 52, { team:SJ, scoringPlay:true }), key('y9', 'Yellow Card', 45, { team:SJ, wallclock:at(47) })] };
+    soccerPlays(behind);
+    const behindList = behind.plays.map(p => `${p.id}${p.scoringPlay ? ':goal' : ''}`);
+    const keyOnly = { header:s.header, keyEvents:s.keyEvents };
+    soccerPlays(keyOnly);
+    // the tab: key events by default, All shows everything
+    const g = { league:'usa.1', state:'post', away:{ team:HOU }, home:{ team:SJ }, byId:id => [{ team:HOU }, { team:SJ }].find(c => c.team.id === String(id)), s:{ plays:s.plays } };
+    const saved = view; view = { fresh:new Set() };
+    const rows = () => { const el = document.createElement('div'); el.innerHTML = renderPlays(g); return { chips:[...el.querySelectorAll('[data-soccer-show]')].map(b => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`), n:el.querySelectorAll('.plays li').length }; };
+    const keyView = rows(); view.soccerShow = 'all'; const allView = rows(); view = saved;
+    return { list, corrected, foul, behindList, keyOnly:keyOnly.plays.map(p => p.id), keyView, allView };
+  });
+  // in time order; delays and the line-up note left out; the repeated goal once, with keyEvents' team and scoring flag
+  expect(r.list).toEqual(['k0:-', 'c1:SJ', 'c2:HOU', 'g1:HOU:goal', 'c3:SJ', 'h1:-']);
+  expect(r.corrected).toContain('(corrected)');
+  // a foul's two lines, one row, the foul first
+  expect(r.foul).toBe('Foul by Herrera (Houston Dynamo FC). Bouda (San Jose Earthquakes) wins a free kick on the left wing.');
+  expect(r.keyOnly).toEqual(['k0', 'g1', 'h1']); // before commentary, keyEvents alone
+  expect(r.behindList).toEqual(['k0', 'c1', 'c2', 'g1:goal', 'c3', 'h1', 'g2:goal']);
+  expect(r.keyView).toEqual({ chips:['Key events*', 'All'], n:4 }); // kickoff, goal, card, halftime
+  expect(r.allView).toEqual({ chips:['Key events', 'All*'], n:6 });
+});
+
 test('local bias: on by default, saved per region, and it gates every bias', async ({ page }) => {
   const r = await page.evaluate(() => {
     const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];

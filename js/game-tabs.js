@@ -414,9 +414,14 @@ function renderPlays(g){
   }
   if (isSoccer(g.league)) {
     const all = g.s.plays || [];
-    if (!all.length) return `<div class="empty">No key events yet.</div>`;
-    const list = live ? [...all].reverse() : all;
-    return `<div class="box"><ul class="plays">${list.map(p => playRow(g, p, soccerClk(p))).join('')}</ul></div>`;
+    if (!all.length) return `<div class="empty">No plays yet.</div>`;
+    // Key events by default; All adds every shot, foul, corner and offside from ESPN's commentary
+    const show = view.soccerShow || 'key', shown = show === 'all' ? all : all.filter(soccerKeyPlay);
+    const chips = all.some(p => !soccerKeyPlay(p)) ? `<div class="pchips">${[['key', 'Key events'], ['all', 'All']].map(([k, label]) =>
+      `<button class="chip" data-soccer-show="${k}" aria-pressed="${show === k}">${label}</button>`).join('')}</div>` : '';
+    const list = live ? [...shown].reverse() : shown;
+    return `<div class="box">${chips}${list.length ? `<ul class="plays">${list.map(p => playRow(g, p, soccerClk(p))).join('')}</ul>`
+      : '<div class="empty">No key events yet.</div>'}</div>`;
   }
   if (g.league === 'nhl') {
     const all = (g.s.plays || []).filter(p => !NHL_SKIP.test(p.type?.text || ''));
