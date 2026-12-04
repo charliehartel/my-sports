@@ -166,6 +166,12 @@ function wireTeam(){
   const rookies = $('.rookie-leaders');
   if (rookies) rookies.ontoggle = () => { if (rookies.isConnected) tview.rookieLeadersOpen = rookies.open; };
   const app = $('#app');
+  // Season results chart: hovering or focusing a bar names the game under the chart
+  app.querySelectorAll('.results-chart').forEach(chart => {
+    const tip = chart.querySelector('.rc-tip');
+    chart.querySelectorAll('.rc-bar').forEach(bar => { bar.onmouseenter = bar.onfocus = () => { tip.textContent = bar.dataset.tip; }; });
+    chart.querySelector('svg').onmouseleave = () => { tip.innerHTML = '&nbsp;'; };
+  });
   app.querySelectorAll('[data-showall]').forEach(b => b.onclick = () => { tview.showAll = { ...(tview.showAll || {}), [b.dataset.showall]:!tview.showAll?.[b.dataset.showall] }; renderTeam(); });
   app.querySelectorAll('[data-sview]').forEach(b => b.onclick = () => { tview.sview = b.dataset.sview; store.set('standView', tview.sview); renderTeam(); });
   app.querySelectorAll('[data-season]').forEach(s => s.onchange = () => {

@@ -845,6 +845,56 @@ function raceGameCard(item){
     ${upsetReason ? `<div class="small">${esc(upsetReason)}</div>` : ''}
   </article>`;
 }
+/* Season results chart: one bar per finished game, grouped by month. Up for a win, down for a loss, height the margin;
+   solid for home, an outline for away; a draw is a short grey tick. Hover for the game, click for its page. */
+function resultsChart(games, league, teamId){
+  // Season type 1 is preseason, except in soccer, where ESPN uses it for the regular season (as regularRaceGame does)
+  const preseason = g => !isSoccer(league) && Number(g.seasonType) === 1;
+  const scored = v => v != null && v !== '' && Number.isFinite(Number(v)); // a missing score isn't 0
+  const rows = games.filter(g => g.state === 'post' && !preseason(g)).flatMap(g => {
+    const home = String(g.home?.id) === String(teamId), me = home ? g.home : g.away, opp = home ? g.away : g.home;
+    if (!scored(me?.score) || !scored(opp?.score)) return [];
+    const a = Number(me.score), b = Number(opp.score);
+    return Number.isFinite(a) && Number.isFinite(b) ? [{ g, home, opp, a, b, margin:a - b }] : [];
+  });
+  if (rows.length < 2) return '';
+  // Bars sized to fill about 880px (the card on a laptop); the SVG scales down on narrower screens
+  const n = rows.length, gap = n <= 90 ? 3 : 2, monthCount = new Set(rows.map(r => `${r.g.date.getFullYear()}-${r.g.date.getMonth()}`)).size;
+  const barW = Math.max(3, Math.min(18, Math.floor((880 - monthCount * 8) / n) - gap)), monthGap = barW + 8;
+  const half = 48, top = 4, maxM = Math.max(...rows.map(r => Math.abs(r.margin)), 1);
+  const h = m => Math.max(3, Math.round(Math.abs(m) / maxM * half));
+  const monthOf = r => `${r.g.date.getFullYear()}-${r.g.date.getMonth()}`;
+  let x = 0, prev = null;
+  const months = [], bars = [];
+  for (const r of rows) {
+    if (prev !== null && monthOf(r) !== prev) x += monthGap - gap;
+    if (monthOf(r) !== prev) months.push({ x, end:x, label:r.g.date.toLocaleString('en-US', { month:'short' }) });
+    months.at(-1).end = x + barW;
+    prev = monthOf(r);
+    const y0 = top + half, color = r.margin > 0 ? 'var(--good)' : r.margin < 0 ? 'var(--live)' : 'var(--muted)';
+    const bh = r.margin ? h(r.margin) : 2, y = r.margin > 0 ? y0 - bh : r.margin < 0 ? y0 : y0 - 1;
+    const res = r.margin > 0 ? 'W' : r.margin < 0 ? 'L' : 'D';
+    const extra = /OT|SO|\/\d/.test(r.g.detail || '') ? ` (${String(r.g.detail).replace(/^Final\/?/, '') || 'OT'})` : '';
+    const tip = `${fmtDay(r.g.date)} · ${r.home ? 'vs' : '@'} ${r.opp?.name || r.opp?.abbr || ''} · ${res} ${r.a}–${r.b}${extra}`;
+    const inset = r.home ? 0 : 0.75; // an outline sits inside the bar's box
+    bars.push(`<a href="#/g/${esc(league)}/${esc(r.g.id)}" class="rc-bar" data-tip="${esc(tip)}" aria-label="${esc(tip)}"><title>${esc(tip)}</title>
+      <rect class="rc-hit" x="${x - gap / 2}" y="${top}" width="${barW + gap}" height="${half * 2}" fill="transparent"/>
+      <rect x="${x + inset}" y="${y + inset}" width="${barW - inset * 2}" height="${Math.max(1, bh - inset * 2)}" fill="${r.home ? color : 'none'}"
+        stroke="${r.home ? 'none' : color}" stroke-width="${r.home ? 0 : 1.5}"/></a>`);
+    x += barW + gap;
+  }
+  const width = x - gap, base = top + half, labelY = top + half * 2 + 14;
+  const axis = months.map(m => `<line x1="${m.x}" x2="${m.end}" y1="${base}" y2="${base}" class="rc-base"/>
+    <line x1="${m.x}" x2="${m.end}" y1="${top + half * 2 + 3}" y2="${top + half * 2 + 3}" class="rc-month"/>
+    <text x="${m.x}" y="${labelY}" class="rc-label">${esc(m.label)}</text>`).join('');
+  const wins = rows.filter(r => r.margin > 0).length, losses = rows.filter(r => r.margin < 0).length, draws = n - wins - losses;
+  const homeRec = rows.filter(r => r.home), awayRec = rows.filter(r => !r.home);
+  const rec = list => `${list.filter(r => r.margin > 0).length}–${list.filter(r => r.margin < 0).length}${draws ? `–${list.filter(r => !r.margin).length}` : ''}`;
+  return `<section class="ov-part ov-wide results-chart"><h3>Season results</h3>
+    <div class="ov-sub">Bar height is the margin · <span class="rc-key home"></span> home ${rec(homeRec)} · <span class="rc-key away"></span> away ${rec(awayRec)} · tap a bar for the game</div>
+    <div class="rc-wrap"><svg viewBox="-2 0 ${width + 4} ${labelY + 4}" width="${width + 4}" role="img" aria-label="Season results: ${wins} wins, ${losses} losses${draws ? `, ${draws} draws` : ''}">${axis}${bars.join('')}</svg></div>
+    <div class="rc-tip small" aria-live="polite">&nbsp;</div></section>`;
+}
 function renderTeamOverview(){
   const o = tview.overview || {}, race = o.race, league = tview.league;
   const games = o.sched || [], finals = games.filter(g => g.state === 'post').slice(-3).reverse();
@@ -887,6 +937,7 @@ function renderTeamOverview(){
       <section class="ov-part"><h3>${next[0]?.state === 'in' ? 'Live & upcoming' : 'Next games'}</h3>
         ${scheduleList(next, 'No upcoming games on the schedule.')}</section>
       <section class="ov-part"><h3>Recent results</h3>${scheduleList(finals, 'No recent results this season.')}</section>
+      ${resultsChart(games, league, tview.id)}
     </div></section>
     <section class="ov-sec" aria-labelledby="ov-standings"><h2 class="sec" id="ov-standings">Standings${yearTag(o.raceYear)}</h2>
     <div class="box ov-card${watch ? ' ov-split' : ''}">
