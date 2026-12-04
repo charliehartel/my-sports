@@ -76,6 +76,11 @@ ROSTER_SPORTS.mlb = {
 };
 // WNBA: the NBA's layout. ESPN lists no WNBA contracts, and its WNBA draft records aren't verified, so no "Undrafted".
 ROSTER_SPORTS.wnba = { ...ROSTER_SPORTS.nba, contracts:false, undraftedWhenMissing:false };
+// College football: the NFL's position groups and stat lines. Players are amateurs: class year instead of age, no
+// college line (it's the team), and no draft or contract.
+// ESPN's college rosters stop at 100 players (Stanford's starting quarterback was missing), so players with season stats
+// who aren't on the roster are added from the stats data.
+ROSTER_SPORTS['college-football'] = { stats:ROSTER_SPORTS.nfl.stats, groups:ROSTER_SPORTS.nfl.groups, contracts:false, amateur:true, addFromStats:true };
 // ESPN's roster groups that are a status, not a position: these players get their own sections at the end.
 const ROSTER_STATUS = { injuredReserveOrOut:'Injured reserve / out', suspended:'Suspended', practiceSquad:'Practice squad' };
 const hasRoster = league => !!ROSTER_SPORTS[league];
@@ -109,6 +114,7 @@ function normalizeRoster(league, data){
       college:a.college?.shortName || a.college?.name || '',
       height:a.displayHeight || '', weight:a.displayWeight || '',
       experience:Number.isFinite(a.experience?.years) ? a.experience.years : null,
+      classYear:a.experience?.displayValue || '',
       injury:(a.injuries || [])[0]?.status || '',
       listStatus:ROSTER_STATUS[a.rosterGroup] || '',
       contract:ROSTER_SPORTS[league]?.contracts && c?.salary > 0 && c.active !== false
@@ -117,6 +123,17 @@ function normalizeRoster(league, data){
   });
 }
 
+// Players in the stats reply who aren't on the roster, in the roster's player shape (name, position, photo only).
+function statOnlyPlayers(data, known){
+  const out = new Map();
+  for (const cat of data?.results || []) for (const l of cat.leaders || []) {
+    const a = l.athlete, id = String(a?.id || '');
+    if (!id || known.has(id) || out.has(id)) continue;
+    out.set(id, { id, statOnly:true, name:a.displayName || a.fullName || '', jersey:a.jersey || '', pos:a.position?.abbreviation || '', posName:a.position?.displayName || '',
+      photo:safeUrl(a.headshot?.href || ''), age:null, birthplace:'', college:'', height:'', weight:'', experience:null, classYear:'', injury:'', listStatus:'', contract:null });
+  }
+  return [...out.values()];
+}
 // Player id → { stat name: { value, display } } from the team's athletes/statistics reply.
 function rosterStatIndex(data){
   const out = {};
@@ -168,11 +185,31 @@ async function loadRoster(team, active){
     if (!noStats(prev)) { stats = prev; statsNote = `Stats are from the ${seasonLabel(league, year - 1)} regular season; the ${seasonLabel(league, year)} season hasn't started.`; }
   }
   if (!active()) return;
-  team.roster = { players:normalizeRoster(league, data), stats:rosterStatIndex(stats), statsNote, drafts:team.roster?.drafts || {} };
+  const players = normalizeRoster(league, data);
+  if (ROSTER_SPORTS[league]?.addFromStats) players.push(...statOnlyPlayers(stats, new Set(players.map(p => p.id))));
+  team.roster = { players, stats:rosterStatIndex(stats), statsNote, drafts:team.roster?.drafts || {} };
   if (!team.roster.players.length) throw new Error('roster unavailable');
-  loadRosterDrafts(team, active); // after the first draw; redraws as records arrive
+  if (ROSTER_SPORTS[league]?.amateur) {
+    team.roster.players.forEach(p => { team.roster.drafts[p.id] = null; });
+    fillStatOnlyPlayers(team, active);
+  } else loadRosterDrafts(team, active); // after the first draw; redraws as records arrive
 }
 
+// Hometown, class year and number for players added from the stats data (a handful), from their athlete records.
+async function fillStatOnlyPlayers(team, active){
+  const r = team.roster, league = team.league;
+  const list = r.players.filter(p => p.statOnly && !p.filled);
+  if (!list.length) return;
+  await Promise.all(list.map(async p => {
+    try {
+      const a = await cachedResponse(athleteCache, coreAthleteUrl(league, p.id), ROSTER_MS, () => getJSON(coreAthleteUrl(league, p.id)));
+      const bp = a?.birthPlace || {};
+      Object.assign(p, { filled:true, jersey:p.jersey || a?.jersey || '', classYear:a?.experience?.displayValue || '',
+        birthplace:[bp.city, bp.state || (bp.country && bp.country !== 'USA' ? bp.country : '')].filter(Boolean).join(', ') });
+    } catch { p.filled = true; }
+  }));
+  if (active() && tview.tab === 'roster') renderTeam();
+}
 // Draft details from each player's athlete record, a few at a time. The drafting team comes from its core record (cached).
 async function loadRosterDrafts(team, active){
   const r = team.roster, league = team.league;
@@ -204,13 +241,13 @@ async function loadRosterDrafts(team, active){
   }));
 }
 
-function rosterCard(p, statDefs, stats, draft, loadingDraft){
+function rosterCard(p, statDefs, stats, draft, loadingDraft, amateur){
   const s = stats || {};
   const line = statDefs.filter(([k]) => s[k]?.display != null).map(([k, label]) => `<span><b>${esc(s[k].display)}</b> ${esc(label)}</span>`).join('');
   const facts = [
-    p.age != null ? `Age ${p.age}` : '',
+    p.age != null ? `Age ${p.age}` : amateur && p.classYear ? p.classYear : '',
     p.birthplace ? `From ${p.birthplace}` : '',
-    p.college ? p.college : '',
+    !amateur && p.college ? p.college : '',
   ].filter(Boolean);
   const drafted = loadingDraft ? '' : fmtDraft(draft);
   const contract = fmtContract(p.contract);
@@ -242,10 +279,10 @@ function renderRoster(){
     const list = r.players.filter(p => p.listStatus === label).sort((a, b) => a.name.localeCompare(b.name));
     if (list.length) sections.push({ label, list, status:true });
   }
-  const card = (p, g) => rosterCard(p, defsOf(g, p), r.stats[p.id], r.drafts[p.id], !(p.id in r.drafts));
+  const card = (p, g) => rosterCard(p, defsOf(g, p), r.stats[p.id], r.drafts[p.id], !(p.id in r.drafts), cfg.amateur);
   const withContracts = cfg.contracts && r.players.some(p => p.contract);
   return sections.filter(x => x.list.length).map(x => `<section><h2 class="sec">${esc(x.label)} <span class="count">${x.list.length}</span></h2>
       <div class="rgrid">${x.list.map(p => card(p, x.status ? groupOf(p) : x.g)).join('')}</div></section>`).join('')
     + `<div class="note">${esc(r.statsNote || 'Stats are this season\'s.')} Each group is ordered by its first stat.${withContracts ? ' Contracts show this season\'s salary and the years left, as ESPN lists them.'
-      : !cfg.contracts ? ' ESPN doesn\'t list contracts for this league.' : ''}</div>`;
+      : !cfg.contracts && !cfg.amateur ? ' ESPN doesn\'t list contracts for this league.' : ''}</div>`;
 }

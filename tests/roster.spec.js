@@ -96,6 +96,23 @@ test('WNBA roster: Valkyries with the NBA layout and no contracts', async ({ pag
   await expect(page.locator('.rdraft', { hasText: 'Undrafted' })).toHaveCount(0);
 });
 
+test('college football roster: Stanford with class years and no draft, contract or college line', async ({ page }) => {
+  await page.goto('/?view=bayarea#/t/college-football/24/roster');
+  await ready(page, '.rcard');
+  const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
+  for (const g of ['Quarterbacks', 'Wide receivers', 'Defensive backs']) expect(groups).toContain(g);
+  expect(await page.locator('.rfacts', { hasText: /^(Freshman|Sophomore|Junior|Senior|Graduate)/ }).count()).toBeGreaterThanOrEqual(20);
+  // the quarterback with the most passing yards is listed even when ESPN's 100-player roster leaves him out
+  const qbs = page.locator('section', { has: page.locator('h2', { hasText: 'Quarterbacks' }) });
+  const yards = (await qbs.locator('.rstats').first().textContent()).match(/([\d,]+) YDS/)?.[1].replace(/,/g, '');
+  expect(Number(yards)).toBeGreaterThan(500);
+  expect(await page.locator('.rfacts', { hasText: 'Stanford' }).count()).toBe(0);
+  await expect(page.locator('.rdraft')).toHaveCount(0);
+  await expect(page.locator('.rload')).toHaveCount(0);
+  await expect(page.locator('.rcontract')).toHaveCount(0);
+  await expect(page.locator('.note')).not.toContainText('contracts');
+});
+
 test('roster stat keys can name the stat group, and status groups are kept', async ({ page }) => {
   await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"events":[]}' }));
   await page.goto('/#/');
