@@ -854,8 +854,10 @@ function resultsChart(games, league, teamId){
     return Number.isFinite(a) && Number.isFinite(b) ? [{ g, home, opp, a, b, margin:a - b }] : [];
   });
   if (rows.length < 2) return '';
-  const n = rows.length, barW = n <= 30 ? 10 : n <= 90 ? 6 : 4, gap = n <= 90 ? 3 : 2, monthGap = barW + 6;
-  const half = 44, top = 4, maxM = Math.max(...rows.map(r => Math.abs(r.margin)), 1);
+  // Bars sized to fill about 880px (the card on a laptop); the SVG scales down on narrower screens
+  const n = rows.length, gap = n <= 90 ? 3 : 2, monthCount = new Set(rows.map(r => `${r.g.date.getFullYear()}-${r.g.date.getMonth()}`)).size;
+  const barW = Math.max(3, Math.min(18, Math.floor((880 - monthCount * 8) / n) - gap)), monthGap = barW + 8;
+  const half = 48, top = 4, maxM = Math.max(...rows.map(r => Math.abs(r.margin)), 1);
   const h = m => Math.max(3, Math.round(Math.abs(m) / maxM * half));
   const monthOf = r => `${r.g.date.getFullYear()}-${r.g.date.getMonth()}`;
   let x = 0, prev = null;

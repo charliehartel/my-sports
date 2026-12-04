@@ -557,9 +557,10 @@ test('season results chart: bars by margin, solid home and outlined away, groupe
       game('3', '2026-11-02T02:00:00Z', true, 1, 6), game('4', '2026-11-05T02:00:00Z', false, 5, 4),
       game('5', '2026-11-08T02:00:00Z', true, 0, 0, 'Final', 'pre'), { ...game('6', '2026-09-28T02:00:00Z', true, 9, 0), seasonType:1 }];
     const el = document.createElement('div'); el.innerHTML = resultsChart(games, 'nhl', '18');
+    const base = +el.querySelector('.rc-base').getAttribute('y1');
     const bars = [...el.querySelectorAll('.rc-bar')].map(a => {
       const r = a.querySelector('rect:not(.rc-hit)');
-      return { href:a.getAttribute('href'), filled:r.getAttribute('fill') !== 'none', up:+r.getAttribute('y') + +r.getAttribute('height') <= 48,
+      return { href:a.getAttribute('href'), filled:r.getAttribute('fill') !== 'none', up:+r.getAttribute('y') + +r.getAttribute('height') <= base,
         h:+r.getAttribute('height'), tip:a.dataset.tip };
     });
     return { bars, months:[...el.querySelectorAll('.rc-label')].map(t => t.textContent), sub:el.querySelector('.ov-sub').textContent,
