@@ -74,6 +74,8 @@ ROSTER_SPORTS.mlb = {
   ],
   contracts: false,
 };
+// WNBA: the NBA's layout. ESPN lists no WNBA contracts, and its WNBA draft records aren't verified, so no "Undrafted".
+ROSTER_SPORTS.wnba = { ...ROSTER_SPORTS.nba, contracts:false, undraftedWhenMissing:false };
 // ESPN's roster groups that are a status, not a position: these players get their own sections at the end.
 const ROSTER_STATUS = { injuredReserveOrOut:'Injured reserve / out', suspended:'Suspended', practiceSquad:'Practice squad' };
 const hasRoster = league => !!ROSTER_SPORTS[league];
