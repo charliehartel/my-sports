@@ -17,12 +17,14 @@ const CORE = 'https://sports.core.api.espn.com/v2/sports';
 //   ("passing.interceptions" vs "defensiveInterceptions.interceptions") when the same name means different things.
 // groups: how players are grouped on the page, by ESPN position abbreviation; a group's own stats replace the sport's.
 // contracts: ESPN lists current contracts for this league (NBA and NFL only).
+// undraftedWhenMissing: ESPN's draft records are complete enough that a missing one means undrafted (spot-checked for
+//   the NBA and NFL). Elsewhere a missing draft shows nothing rather than a wrong claim.
 const ROSTER_SPORTS = {
   nba: {
     stats: [['avgMinutes', 'MIN', 1], ['avgPoints', 'PTS', 1], ['avgRebounds', 'REB', 1], ['avgAssists', 'AST', 1],
             ['fieldGoalPct', 'FG%', 1], ['threePointFieldGoalPct', '3P%', 1]],
     groups: [{ label:'Guards', pos:/^(PG|SG|G)$/ }, { label:'Forwards', pos:/^(SF|PF|F|G-F|F-G)$/ }, { label:'Centers', pos:/^(C|F-C|C-F)$/ }],
-    contracts: true,
+    contracts: true, undraftedWhenMissing: true,
   },
   nfl: {
     stats: [['general.gamesPlayed', 'GP']],
@@ -40,7 +42,7 @@ const ROSTER_SPORTS = {
         K:[['kicking.fieldGoalsMade', 'FGM'], ['kicking.fieldGoalAttempts', 'FGA'], ['kicking.fieldGoalPct', 'FG%'], ['kicking.longFieldGoalMade', 'LNG'], ['kicking.extraPointsMade', 'XPM']],
         P:[['punting.punts', 'PUNTS'], ['punting.grossAvgPuntYards', 'AVG'], ['punting.netAvgPuntYards', 'NET'], ['punting.puntsInside20', 'IN20']] } },
     ],
-    contracts: true,
+    contracts: true, undraftedWhenMissing: true,
   },
 };
 ROSTER_SPORTS.nhl = {
@@ -161,7 +163,7 @@ async function loadRosterDrafts(team, active){
         const ref = httpsRef(d.team?.$ref);
         const t = ref ? await cachedResponse(coreTeamCache, ref, 24*H, () => getJSON(ref)).catch(() => null) : null;
         draft = { year:d.year, round:d.round, pick:d.selection, team:t?.abbreviation || '' };
-      } else if (a) draft = { undrafted:true };
+      } else if (a && ROSTER_SPORTS[league]?.undraftedWhenMissing) draft = { undrafted:true };
       r.drafts[p.id] = draft;
     } catch {
       r.drafts[p.id] = null; // shown without a draft line
