@@ -74,6 +74,15 @@ test('goalie streaks mark starts with credited wins and skip relief appearances'
   await expect(page.locator('.player-game-log .streak-track')).toHaveCount(3);
 });
 
+test('an outing with runs allowed and no outs recorded breaks pitching streaks', async ({ page }) => {
+  await openPlayer(page, 'mlb', log(['innings', 'runs', 'strikeouts'], ['IP', 'R', 'K'], [
+    game(451, 1, ['0.0', '3', '0']), game(452, 2, ['6', '0', '7']),
+    game(453, 3, ['6', '0', '7']), game(454, 4, ['6', '0', '7']),
+  ]));
+  await expect(page.getByRole('region', { name:'Active streaks' })).toContainText('No active streaks');
+  await expect(page.locator('.player-game-log .streak-track')).toHaveCount(0);
+});
+
 for (const [league, names, stats, runs] of [
   ['college-football', ['passingAttempts', 'passingYards', 'passingTouchdowns', 'interceptions'],
     ['25', '305', '2', '0'], ['300+ passing yards in 3 straight games', '2+ TD passes in 3 straight games']],

@@ -137,7 +137,8 @@ function playerLogStreaks(league, log){
     add(games, soccerAppearanceStreaks(matches));
   } else if (league === 'mlb') {
     if (has('innings')) {
-      const outings = games.filter(g => PX_N(g, 'innings') > 0 || PX_N(g, 'battersFaced') > 0 || PX_N(g, 'pitches') > 0);
+      // A recorded 0.0 innings can still be an outing, even when pitch and batter counts are absent.
+      const outings = games.filter(g => num(g.st.innings) != null || PX_N(g, 'battersFaced') > 0 || PX_N(g, 'pitches') > 0);
       add(outings, pitchingStreaks(outings));
     }
     if (has('atBats')) addRole('bat');
