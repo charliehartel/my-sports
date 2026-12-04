@@ -969,7 +969,7 @@ function renderTeam(){
   const color = hexColor(t.color) || 'var(--accent)';
   document.title = `${t.displayName} · ${APP_NAME}`;
   const body = tview.tab === 'overview' ? renderTeamOverview() : tview.tab === 'schedule' ? renderTeamSchedule() : tview.tab === 'standings' ? renderStandings()
-    : tview.tab === 'news' ? newsBlock({ team:myTeamKey(), limit:200 }) : renderTeamStatsPage();
+    : tview.tab === 'news' ? newsBlock({ team:myTeamKey(), limit:200 }) : tview.tab === 'roster' ? renderRoster() : renderTeamStatsPage();
   $('#app').innerHTML = `<a class="back" href="#/">← All games</a>
     <div class="team-hero" style="--tc:${color}">
       ${img(logoOf(t), 'tlogo', t.abbreviation)}
@@ -979,6 +979,7 @@ function renderTeam(){
     <div class="tabs" role="tablist">
       ${local ? `<a class="tab" role="tab" href="${href}" aria-selected="${tview.tab === 'overview'}">Overview</a>` : ''}
       <a class="tab" role="tab" href="${href}${local ? '/schedule' : ''}" aria-selected="${tview.tab === 'schedule'}">Schedule</a>
+      ${hasRoster(league) ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/roster" aria-selected="${tview.tab === 'roster'}">Roster</a>` : ''}
       <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/stats" aria-selected="${tview.tab === 'stats'}">Team Stats</a>
       <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/standings" aria-selected="${tview.tab === 'standings'}">Standings</a>
       ${myTeamKey() ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/news" aria-selected="${tview.tab === 'news'}">News</a>` : ''}

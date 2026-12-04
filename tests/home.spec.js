@@ -28,7 +28,8 @@ test('team filter shows only that team', async ({ page }) => {
   await ready(page, '.chips');
   await expect(page.locator('#app .loading')).toHaveCount(0);
   await page.locator('[data-filter="cavs"]').click();
-  for (const lg of await page.locator('.card .lg').allTextContents()) expect(lg).toBe('NBA');
+  // the league name only (a WIN badge can follow it)
+  for (const lg of await page.locator('.card .lg').evaluateAll(els => els.map(e => e.firstChild?.textContent || ''))) expect(lg).toBe('NBA');
   await page.locator('[data-filter="all"]').click();
 });
 
