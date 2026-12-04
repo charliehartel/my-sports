@@ -30,6 +30,44 @@ test.describe('NBA roster', () => {
   });
 });
 
+test.describe('NFL roster', () => {
+  test('Browns: position groups with position stat lines, status sections, draft and contracts', async ({ page }) => {
+    await page.goto('/#/t/nfl/5/roster');
+    await ready(page, '.rcard');
+    const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
+    for (const g of ['Quarterbacks', 'Running backs', 'Wide receivers', 'Offensive line', 'Defensive backs']) expect(groups).toContain(g);
+    // status groups (IR, suspended, practice squad) come after every position group
+    const firstStatus = groups.findIndex(g => ['Injured reserve / out', 'Suspended', 'Practice squad'].includes(g));
+    if (firstStatus >= 0) expect(groups.slice(firstStatus).every(g => ['Injured reserve / out', 'Suspended', 'Practice squad'].includes(g))).toBe(true);
+    // position-specific stats: quarterbacks show passing, defensive backs show tackles
+    const qbSection = page.locator('section', { has: page.locator('h2', { hasText: 'Quarterbacks' }) });
+    const dbSection = page.locator('section', { has: page.locator('h2', { hasText: 'Defensive backs' }) });
+    expect(await qbSection.locator('.rstats', { hasText: 'RTG' }).count()).toBeGreaterThanOrEqual(1);
+    expect(await dbSection.locator('.rstats', { hasText: 'TKL' }).count()).toBeGreaterThanOrEqual(3);
+    expect(await page.locator('.rcard').count()).toBeGreaterThanOrEqual(45);
+    await expect(page.locator('.rload')).toHaveCount(0, { timeout: 90_000 });
+    expect(await page.locator('.rdraft').count()).toBeGreaterThanOrEqual(40);
+    expect(await page.locator('.rcontract').count()).toBeGreaterThanOrEqual(20);
+  });
+});
+
+test('roster stat keys can name the stat group, and status groups are kept', async ({ page }) => {
+  await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"events":[]}' }));
+  await page.goto('/#/');
+  await page.waitForFunction(() => typeof rosterStatIndex === 'function');
+  const r = await page.evaluate(() => ({
+    idx: rosterStatIndex({ results: [{ leaders: [{ athlete: { id: 9 }, statistics: [
+      { name: 'passing', stats: [{ name: 'interceptions', value: 4, displayValue: '4' }] },
+      { name: 'defensiveInterceptions', stats: [{ name: 'interceptions', value: 1, displayValue: '1' }] }] }] }] })['9'],
+    statuses: normalizeRoster('nfl', { athletes: [{ position: 'offense', items: [{ id: 1, displayName: 'A' }] },
+      { position: 'injuredReserveOrOut', items: [{ id: 2, displayName: 'B' }] }, { position: 'practiceSquad', items: [{ id: 3, displayName: 'C' }] }] })
+      .map(p => p.listStatus),
+  }));
+  expect(r.idx['passing.interceptions'].value).toBe(4);
+  expect(r.idx['defensiveInterceptions.interceptions'].value).toBe(1);
+  expect(r.statuses).toEqual(['', 'Injured reserve / out', 'Practice squad']);
+});
+
 test('roster formatting and data shaping', async ({ page }) => {
   await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"events":[]}' }));
   await page.goto('/#/');

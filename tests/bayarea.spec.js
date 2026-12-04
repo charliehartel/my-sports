@@ -152,7 +152,7 @@ test('NYC Cool and NYC Lame groups', async ({ page }) => {
   await page.locator('.qteam', { hasText: 'Giants' }).click();
   await ready(page, '.team-hero');
   await expect(page.locator('.team-hero')).toContainText('New York Giants');
-  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Team Stats', 'Standings', 'News']);
+  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Roster', 'Team Stats', 'Standings', 'News']);
   await page.selectOption('#view', 'nyclame');
   await expect(page).toHaveURL(/\?view=nyclame#\/$/);
   await ready(page, '.qteam');
