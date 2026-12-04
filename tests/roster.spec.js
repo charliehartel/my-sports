@@ -113,6 +113,20 @@ test('college football roster: Stanford with class years and no draft, contract 
   await expect(page.locator('.note')).not.toContainText('contracts');
 });
 
+test('soccer roster: Earthquakes by position with per-player stats and nationality', async ({ page }) => {
+  await page.goto('/?view=bayarea#/t/usa.1/191/roster');
+  await ready(page, '.rcard');
+  const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
+  expect(groups).toEqual(expect.arrayContaining(['Goalkeepers', 'Defenders', 'Midfielders', 'Forwards']));
+  await expect(page.locator('.rload')).toHaveCount(0, { timeout: 60_000 });
+  expect(await page.locator('.rstats', { hasText: 'APP' }).count()).toBeGreaterThanOrEqual(15);
+  const gk = page.locator('section', { has: page.locator('h2', { hasText: 'Goalkeepers' }) });
+  expect(await gk.locator('.rstats', { hasText: 'SV' }).count()).toBeGreaterThanOrEqual(1);
+  expect(await page.locator('.rfacts', { hasText: /Age \d+ · \w/ }).count()).toBeGreaterThanOrEqual(15);
+  await expect(page.locator('.rdraft')).toHaveCount(0);
+  await expect(page.locator('.note')).toContainText(/Stats are from the \d{4} regular season/);
+});
+
 test('roster stat keys can name the stat group, and status groups are kept', async ({ page }) => {
   await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"events":[]}' }));
   await page.goto('/#/');
