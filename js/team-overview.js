@@ -532,16 +532,19 @@ async function soccerOverviewStreaks(league, id, finals, refresh, active){
     appearances.get(player.id).push(player);
   }
   const rows = [...appearances.values()].flatMap(matches => {
-    const streaks = [['goals', 'goals'], ['assists', 'assists']].flatMap(([key, label]) => {
-      const n = consecutiveGames(matches, p => p[key] > 0);
-      if (n < 3) return [];
-      const atLeast = n === matches.length && checked.length < finals.length;
-      return [{ hot:true, n, text:`${label} in ${atLeast ? 'at least ' : ''}${n} straight appearances` }];
-    });
+    const streaks = soccerAppearanceStreaks(matches, checked.length < finals.length);
     const [{ id, name, pos }] = matches;
     return streaks.length ? [{ id, name, pos, streaks }] : [];
   });
   return { rows, through:recent[0].date, incomplete:checked.length < recent.length };
+}
+function soccerAppearanceStreaks(matches, partial = false){
+  return ['goals', 'assists'].flatMap(stat => {
+    const n = consecutiveGames(matches, match => match[stat] > 0);
+    if (n < 3) return [];
+    const atLeast = partial && n === matches.length ? 'at least ' : '';
+    return [{ hot:true, n, text:`${stat} in ${atLeast}${n} straight appearances` }];
+  });
 }
 const overviewStreakFinals = (games, league, id, season) => games.filter(g =>
   (!season || !g.season || Number(g.season) === season)
