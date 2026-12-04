@@ -12,7 +12,7 @@ for (const t of TEAMS) {
       await page.goto(`/#/t/${t.league}/5/schedule`);
       await ready(page, '.team-hero');
       await expect(page.locator('.team-hero')).toContainText(t.name);
-      await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', ...(t.league === 'nba' ? ['Roster'] : []), 'Team Stats', 'Standings', 'News']);
+      await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', ...(['nba', 'nfl'].includes(t.league) ? ['Roster'] : []), 'Team Stats', 'Standings', 'News']);
       // Offseason: the current season may have no results yet, so fall back to last season.
       if (!(await page.locator('.srow .wl').count())) {
         await page.selectOption('[data-season]', { index: 1 });

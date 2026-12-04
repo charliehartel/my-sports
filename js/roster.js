@@ -14,11 +14,12 @@ const ROSTER_STATS_MS = 30 * 60e3;     // season stats: refreshed on a later vis
 const ROSTER_DETAIL_CONCURRENCY = 6;   // athlete records requested at once (runPool)
 const CORE = 'https://sports.core.api.espn.com/v2/sports';
 
-// stats: [stat name, label, format]; the first is how the roster is ordered (most first).
-// groups: how players are grouped on the page; by ESPN position abbreviation.
-// contracts: ESPN lists current contracts for this league.
+// stats: [stat, label]; the first is how a group is ordered (most first). A stat can name ESPN's stat group
+//   ("passing.interceptions" vs "defensiveInterceptions.interceptions") when the same name means different things.
+// groups: how players are grouped on the page, by ESPN position abbreviation; a group's own stats replace the sport's.
+// contracts: ESPN lists current contracts for this league (NBA and NFL only).
 // undraftedWhenMissing: ESPN's draft records are complete enough that a missing one means undrafted (spot-checked for
-//   the NBA: every player without one was undrafted). Elsewhere a missing draft shows nothing rather than a wrong claim.
+//   the NBA and NFL). Elsewhere a missing draft shows nothing rather than a wrong claim.
 const ROSTER_SPORTS = {
   nba: {
     stats: [['avgMinutes', 'MIN', 1], ['avgPoints', 'PTS', 1], ['avgRebounds', 'REB', 1], ['avgAssists', 'AST', 1],
@@ -26,7 +27,27 @@ const ROSTER_SPORTS = {
     groups: [{ label:'Guards', pos:/^(PG|SG|G)$/ }, { label:'Forwards', pos:/^(SF|PF|F|G-F|F-G)$/ }, { label:'Centers', pos:/^(C|F-C|C-F)$/ }],
     contracts: true, undraftedWhenMissing: true,
   },
+  nfl: {
+    stats: [['general.gamesPlayed', 'GP']],
+    groups: [
+      { label:'Quarterbacks', pos:/^QB$/, stats:[['passing.passingYards', 'YDS'], ['passing.passingTouchdowns', 'TD'], ['passing.interceptions', 'INT'], ['passing.completionPct', 'CMP%'], ['passing.QBRating', 'RTG'], ['rushing.rushingYards', 'RUSH']] },
+      { label:'Running backs', pos:/^(RB|FB)$/, stats:[['rushing.rushingYards', 'YDS'], ['rushing.rushingAttempts', 'CAR'], ['rushing.yardsPerRushAttempt', 'AVG'], ['rushing.rushingTouchdowns', 'TD'], ['receiving.receptions', 'REC'], ['receiving.receivingYards', 'REC YDS']] },
+      { label:'Wide receivers', pos:/^WR$/, stats:[['receiving.receivingYards', 'YDS'], ['receiving.receptions', 'REC'], ['receiving.receivingTargets', 'TGT'], ['receiving.receivingTouchdowns', 'TD'], ['receiving.yardsPerReception', 'AVG']] },
+      { label:'Tight ends', pos:/^TE$/, stats:[['receiving.receivingYards', 'YDS'], ['receiving.receptions', 'REC'], ['receiving.receivingTargets', 'TGT'], ['receiving.receivingTouchdowns', 'TD'], ['receiving.yardsPerReception', 'AVG']] },
+      { label:'Offensive line', pos:/^(OT|T|G|OG|C|OL)$/ },
+      { label:'Defensive line', pos:/^(DE|DT|NT|DL|EDGE)$/, stats:[['defensive.totalTackles', 'TKL'], ['defensive.sacks', 'SACK'], ['defensive.tacklesForLoss', 'TFL'], ['defensive.passesDefended', 'PD'], ['general.fumblesForced', 'FF']] },
+      { label:'Linebackers', pos:/^(LB|ILB|OLB|MLB)$/, stats:[['defensive.totalTackles', 'TKL'], ['defensive.sacks', 'SACK'], ['defensive.tacklesForLoss', 'TFL'], ['defensive.passesDefended', 'PD'], ['general.fumblesForced', 'FF']] },
+      { label:'Defensive backs', pos:/^(CB|S|FS|SS|DB)$/, stats:[['defensive.totalTackles', 'TKL'], ['defensiveInterceptions.interceptions', 'INT'], ['defensive.passesDefended', 'PD'], ['defensive.tacklesForLoss', 'TFL']] },
+      { label:'Specialists', pos:/^(PK|K|P|LS)$/, statsByPos:{
+        PK:[['kicking.fieldGoalsMade', 'FGM'], ['kicking.fieldGoalAttempts', 'FGA'], ['kicking.fieldGoalPct', 'FG%'], ['kicking.longFieldGoalMade', 'LNG'], ['kicking.extraPointsMade', 'XPM']],
+        K:[['kicking.fieldGoalsMade', 'FGM'], ['kicking.fieldGoalAttempts', 'FGA'], ['kicking.fieldGoalPct', 'FG%'], ['kicking.longFieldGoalMade', 'LNG'], ['kicking.extraPointsMade', 'XPM']],
+        P:[['punting.punts', 'PUNTS'], ['punting.grossAvgPuntYards', 'AVG'], ['punting.netAvgPuntYards', 'NET'], ['punting.puntsInside20', 'IN20']] } },
+    ],
+    contracts: true, undraftedWhenMissing: true,
+  },
 };
+// ESPN's roster groups that are a status, not a position: these players get their own sections at the end.
+const ROSTER_STATUS = { injuredReserveOrOut:'Injured reserve / out', suspended:'Suspended', practiceSquad:'Practice squad' };
 const hasRoster = league => !!ROSTER_SPORTS[league];
 
 const rosterCache = new Map(), rosterStatsCache = new Map(), athleteCache = new Map(), coreTeamCache = new Map();
@@ -36,7 +57,8 @@ const coreAthleteUrl = (league, id) => `${CORE}/${SPORT[league]}/leagues/${leagu
 const httpsRef = ref => typeof ref === 'string' ? ref.replace(/^http:/, 'https:') : '';
 
 // ESPN lists players either flat or in position groups ({ position, items }).
-const rosterAthletes = data => (data?.athletes || []).flatMap(a => Array.isArray(a?.items) ? a.items : [a]).filter(a => a?.id);
+const rosterAthletes = data => (data?.athletes || []).flatMap(a => Array.isArray(a?.items)
+  ? a.items.map(x => ({ ...x, rosterGroup:a.position })) : [a]).filter(a => a?.id);
 
 // The roster's athletes in the app's player shape. Pure: data in, players out.
 function normalizeRoster(league, data){
@@ -56,6 +78,7 @@ function normalizeRoster(league, data){
       height:a.displayHeight || '', weight:a.displayWeight || '',
       experience:Number.isFinite(a.experience?.years) ? a.experience.years : null,
       injury:(a.injuries || [])[0]?.status || '',
+      listStatus:ROSTER_STATUS[a.rosterGroup] || '',
       contract:ROSTER_SPORTS[league]?.contracts && c?.salary > 0 && c.active !== false
         ? { salary:c.salary, years:Number.isFinite(c.yearsRemaining) ? c.yearsRemaining : null, season:c.season?.year || null } : null,
     };
@@ -69,7 +92,11 @@ function rosterStatIndex(data){
     const id = String(l.athlete?.id || '');
     if (!id) continue;
     const s = out[id] ||= {};
-    for (const g of l.statistics || []) for (const x of g.stats || []) if (!(x.name in s)) s[x.name] = { value:x.value, display:x.displayValue };
+    for (const g of l.statistics || []) for (const x of g.stats || []) {
+      const v = { value:x.value, display:x.displayValue };
+      if (!(x.name in s)) s[x.name] = v;
+      if (g.name) s[`${g.name}.${x.name}`] = v;
+    }
   }
   return out;
 }
@@ -137,9 +164,9 @@ async function loadRosterDrafts(team, active){
   });
 }
 
-function rosterCard(p, cfg, stats, draft, loadingDraft){
+function rosterCard(p, statDefs, stats, draft, loadingDraft){
   const s = stats || {};
-  const line = cfg.stats.filter(([k]) => s[k]?.display != null).map(([k, label]) => `<span><b>${esc(s[k].display)}</b> ${esc(label)}</span>`).join('');
+  const line = statDefs.filter(([k]) => s[k]?.display != null).map(([k, label]) => `<span><b>${esc(s[k].display)}</b> ${esc(label)}</span>`).join('');
   const facts = [
     p.age != null ? `Age ${p.age}` : '',
     p.birthplace ? `From ${p.birthplace}` : '',
@@ -150,7 +177,7 @@ function rosterCard(p, cfg, stats, draft, loadingDraft){
   return `<div class="rcard">
     ${p.photo ? `<img class="rphoto" src="${esc(p.photo)}" alt="" loading="lazy">` : `<span class="rphoto ph">${esc((p.name.match(/\b\w/g) || []).slice(0, 2).join(''))}</span>`}
     <div class="rbody">
-      <div class="rname">${esc(p.name)}<span class="rmeta">${esc([p.jersey ? '#' + p.jersey : '', p.pos].filter(Boolean).join(' · '))}</span>${p.injury ? `<span class="tagx out">${esc(p.injury)}</span>` : ''}</div>
+      <div class="rname">${esc(p.name)}<span class="rmeta">${esc([p.jersey ? '#' + p.jersey : '', p.pos].filter(Boolean).join(' · '))}</span>${p.injury && !p.listStatus ? `<span class="tagx out">${esc(p.injury)}</span>` : ''}</div>
       ${line ? `<div class="rstats">${line}</div>` : ''}
       ${facts.length ? `<div class="rfacts">${esc(facts.join(' · '))}</div>` : ''}
       ${drafted || loadingDraft ? `<div class="rdraft${loadingDraft ? ' rload' : ''}">${loadingDraft ? 'Draft…' : esc(drafted)}</div>` : ''}
@@ -158,18 +185,26 @@ function rosterCard(p, cfg, stats, draft, loadingDraft){
     </div></div>`;
 }
 
+// The stat line for a player in a group: by position, else the group's, else the sport's.
+const rosterStatDefs = (cfg, g, p) => g?.statsByPos?.[p.pos] || g?.stats || cfg.stats;
 function renderRoster(team){
   const r = team.roster, cfg = ROSTER_SPORTS[team.league];
   if (!r || !cfg) return `<div class="empty">No roster available.</div>`;
-  const [sortKey] = cfg.stats[0];
-  const val = p => r.stats[p.id]?.[sortKey]?.value ?? -1;
-  const players = [...r.players].sort((a, b) => val(b) - val(a) || a.name.localeCompare(b.name));
-  const groups = cfg.groups.map(g => ({ label:g.label, list:players.filter(p => g.pos.test(p.pos)) }));
-  const rest = players.filter(p => !cfg.groups.some(g => g.pos.test(p.pos)));
-  if (rest.length) groups.push({ label:'Other', list:rest });
-  const card = p => rosterCard(p, cfg, r.stats[p.id], r.drafts[p.id], !(p.id in r.drafts));
+  const defsOf = (g, p) => rosterStatDefs(cfg, g, p);
+  const val = (g, p) => r.stats[p.id]?.[defsOf(g, p)[0][0]]?.value ?? -1;
+  const order = g => (a, b) => val(g, b) - val(g, a) || a.name.localeCompare(b.name);
+  const active = r.players.filter(p => !p.listStatus);
+  const groupOf = p => cfg.groups.find(g => g.pos.test(p.pos));
+  const sections = cfg.groups.map(g => ({ label:g.label, g, list:active.filter(p => groupOf(p) === g).sort(order(g)) }));
+  const rest = active.filter(p => !groupOf(p));
+  if (rest.length) sections.push({ label:'Other', g:null, list:rest.sort(order(null)) });
+  for (const label of Object.values(ROSTER_STATUS)) {
+    const list = r.players.filter(p => p.listStatus === label).sort((a, b) => a.name.localeCompare(b.name));
+    if (list.length) sections.push({ label, list, status:true });
+  }
+  const card = (p, g) => rosterCard(p, defsOf(g, p), r.stats[p.id], r.drafts[p.id], !(p.id in r.drafts));
   const withContracts = cfg.contracts && r.players.some(p => p.contract);
-  return groups.filter(g => g.list.length).map(g => `<section><h2 class="sec">${esc(g.label)} <span class="count">${g.list.length}</span></h2>
-      <div class="rgrid">${g.list.map(card).join('')}</div></section>`).join('')
-    + `<div class="note">Ordered by ${esc(cfg.stats[0][1])} per game. Stats are this season's.${withContracts ? ' Contracts show this season\'s salary and the years left, as ESPN lists them.' : ''}</div>`;
+  return sections.filter(x => x.list.length).map(x => `<section><h2 class="sec">${esc(x.label)} <span class="count">${x.list.length}</span></h2>
+      <div class="rgrid">${x.list.map(p => card(p, x.status ? groupOf(p) : x.g)).join('')}</div></section>`).join('')
+    + `<div class="note">Stats are this season's; each group is ordered by its first stat.${withContracts ? ' Contracts show this season\'s salary and the years left, as ESPN lists them.' : ''}</div>`;
 }
