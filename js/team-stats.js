@@ -154,7 +154,7 @@ function renderPlayerStats(){
   const aria = k => k === key ? (dir === 'asc' ? 'ascending' : 'descending') : 'none';
   const head = `<tr><th aria-sort="${aria('_name')}"><button class="sortbtn" data-sort="_name">Player${arrow('_name')}</button></th>${cols.map(c =>
     `<th aria-sort="${aria(c.key)}" title="${esc(c.tip)}"><button class="sortbtn${c.key === key ? ' on' : ''}" data-sort="${esc(c.key)}">${esc(c.label)}${arrow(c.key)}</button></th>`).join('')}</tr>`;
-  const body = sorted.map(r => `<tr><td class="pl">${esc(r.short)}<span class="pos">${esc(r.pos)}</span></td>${cols.map(c => `<td class="${c.key === key ? 'sorted' : ''}">${esc(cellValue(r, c).d)}</td>`).join('')}</tr>`).join('');
+  const body = sorted.map(r => `<tr><td class="pl">${playerLink(tview.league, r.id, esc(r.short))}<span class="pos">${esc(r.pos)}</span></td>${cols.map(c => `<td class="${c.key === key ? 'sorted' : ''}">${esc(cellValue(r, c).d)}</td>`).join('')}</tr>`).join('');
   const chips = cats.length > 1 ? `<div class="pchips">${cats.map(c => `<button class="chip" data-cat="${esc(c.name)}" aria-pressed="${c.name === cat.name}">${esc(CAT_LABEL[c.name] || c.displayName)}</button>`).join('')}</div>` : '';
   const derivedUsed = cols.filter(c => c.derived);
   return `<div class="box"><h3>Individual <span class="sub">tap a column to sort</span></h3>${chips}

@@ -19,7 +19,7 @@ test('Bay Area view shows its seven teams and its own title', async ({ page }) =
   await page.locator('.qteam', { hasText: 'Sharks' }).click();
   await expect(page).toHaveURL(/\?view=bayarea#\/t\/nhl\/18$/);
   await ready(page, '.team-hero');
-  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Roster', 'Team Stats', 'Standings', 'News']);
+  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Team Stats', 'Standings', 'News', 'Roster']);
   await expect(page).toHaveTitle('San Jose Sharks · My Sports');
 });
 
@@ -152,7 +152,7 @@ test('NYC Cool and NYC Lame groups', async ({ page }) => {
   await page.locator('.qteam', { hasText: 'Giants' }).click();
   await ready(page, '.team-hero');
   await expect(page.locator('.team-hero')).toContainText('New York Giants');
-  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Roster', 'Team Stats', 'Standings', 'News']);
+  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Team Stats', 'Standings', 'News', 'Roster']);
   await page.selectOption('#view', 'nyclame');
   await expect(page).toHaveURL(/\?view=nyclame#\/$/);
   await ready(page, '.qteam');

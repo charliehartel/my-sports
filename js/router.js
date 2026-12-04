@@ -4,6 +4,8 @@ function currentRoute(){
   if (m) return { name:'game', league:m[1], id:m[2] };
   m = location.hash.match(/^#\/t\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)(?:\/(schedule|roster|stats|standings|news))?/);
   if (m) return { name:'team', league:m[1], id:m[2], tab:m[3] || (isLocal(m[1], m[2]) ? 'overview' : 'schedule') };
+  m = location.hash.match(/^#\/p\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)/);
+  if (m) return { name:'player', league:m[1], id:m[2] };
   return { name:'home' };
 }
 function route(){
@@ -12,6 +14,7 @@ function route(){
   window.scrollTo(0, 0);
   if (r.name === 'game') showGame(r.league, r.id);
   else if (r.name === 'team') { view = {}; showTeam(r.league, r.id, r.tab); }
+  else if (r.name === 'player') { view = {}; showPlayer(r.league, r.id); }
   else { view = {}; showHome(); }
 }
 window.addEventListener('hashchange', route);
@@ -70,6 +73,7 @@ document.addEventListener('click', e => { if (settingsMenu.open && !settingsMenu
 $('#refresh').onclick = () => {
   const r = currentRoute(); clearTimeout(timer);
   if (r.name === 'game') showGame(r.league, r.id);
+  else if (r.name === 'player') showPlayer(r.league, r.id);
   else if (r.name === 'team') { tview.sched = null; tview.stats = null; tview.stand = null; newsState.checkedAt = null; showTeam(r.league, r.id, r.tab, true); }
   else { newsState.checkedAt = null; showHome(true); }
 };
