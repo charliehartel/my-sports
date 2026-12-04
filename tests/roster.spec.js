@@ -99,6 +99,21 @@ test('roster stat keys can name the stat group, and status groups are kept', asy
   expect(r.statuses).toEqual(['', 'Injured reserve / out', 'Practice squad']);
 });
 
+test('a failed roster refresh keeps the last good roster and says ESPN is delayed', async ({ page }) => {
+  await page.goto('/#/t/nba/5/roster');
+  await ready(page, '.rcard');
+  const before = await page.locator('.rcard').count();
+  // age the saved roster past its refresh time, then have ESPN fail
+  await page.evaluate(() => { for (const c of [rosterCache, rosterStatsCache]) for (const e of c.values()) e.at -= 7 * H; });
+  await page.route(/\/teams\/5\/(roster|athletes\/statistics)/, r => r.fulfill({ status: 503, body: '' }));
+  await page.locator('.tab', { hasText: 'Schedule' }).click();
+  await ready(page, '.srow');
+  await page.locator('.tab', { hasText: 'Roster' }).click();
+  await ready(page, '.rcard');
+  await expect(page.locator('.rcard')).toHaveCount(before);
+  await expect(page.locator('#updated')).toHaveText('ESPN updates delayed');
+});
+
 test('roster formatting and data shaping', async ({ page }) => {
   await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"events":[]}' }));
   await page.goto('/#/');
