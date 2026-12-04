@@ -590,10 +590,14 @@ const PX_N = (e, k) => { const v = e.st[k]; if (v == null) return 0; const n = p
 function pxStreaksFor(g, c){
   return pxStreakRows(view.px?.logs[String(c.p.id)] || [], c);
 }
+function pxStreakAppearances(evs, role){
+  if (role === 'ball') return evs.filter(e => PX_N(e, 'minutes') > 0);
+  if (role === 'bat') return evs.filter(e => PX_N(e, 'atBats') + PX_N(e, 'walks') + PX_N(e, 'hitByPitch') > 0);
+  return evs;
+}
 function pxStreakRows(evs, c){
   const N = PX_N;
-  if (c.role === 'ball') evs = evs.filter(e => N(e, 'minutes') > 0); // skip games he didn't play
-  if (c.role === 'bat') evs = evs.filter(e => N(e, 'atBats') + N(e, 'walks') + N(e, 'hitByPitch') > 0);
+  evs = pxStreakAppearances(evs, c.role);
   if (!evs.length) return [];
   const run = f => consecutiveGames(evs, f);
   const avg = (n, f) => evs.slice(0, n).reduce((s2, e) => s2 + f(e), 0) / Math.min(n, evs.length);

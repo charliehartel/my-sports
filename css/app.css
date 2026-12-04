@@ -510,3 +510,15 @@ table.roster td:not(:first-child),table.roster th:not(:first-child){text-align:l
 .player-hero .tagx{margin-top:6px;display:inline-block}
 .pmore{margin-top:10px}
 .pfacts{margin:14px 0 4px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+:is(.player-streaks,.player-game-log){--streak-purple:#8c61bf}
+.player-streaks{margin-top:16px}
+.player-streaks h2{margin:0 0 8px;font-size:15px}
+.player-streaks ul{display:grid;gap:5px;margin:0;padding:0;list-style:none}
+.player-streaks li{display:flex;align-items:baseline;gap:8px;font-size:13px}
+.streak-key{width:12px;height:3px;flex:none;align-self:center;border-radius:2px;background:var(--streak-color)}
+.player-game-log :is(th,td):first-child{padding-inline-start:calc(8px + var(--streak-count)*5px)}
+.streak-tracks{position:absolute;inset-block:0 -1px;inset-inline-start:5px;display:flex;gap:2px}
+.streak-tracks>span{width:3px}
+.streak-track{background:var(--streak-color)}
+.streak-track.newest{margin-top:3px;border-radius:2px 2px 0 0}
+.streak-track.oldest{margin-bottom:3px;border-radius:0 0 2px 2px}
