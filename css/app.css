@@ -518,6 +518,10 @@ table.roster td:not(:first-child),table.roster th:not(:first-child){text-align:l
 .player-hero .pphoto{width:76px;height:76px;border-radius:50%;object-fit:cover;object-position:top;background:var(--surface-2);flex:none}
 .player-hero .pphoto.ph{display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--muted)}
 .player-hero .tagx{margin-top:6px;display:inline-block}
+.player-stat-ranks{display:grid;grid-template-columns:1fr 1fr;gap:6px;border-top:1px solid var(--border);margin-top:8px;padding-top:5px;font-size:11px;color:var(--muted)}
+.player-stat-ranks>div{display:grid;gap:1px;text-align:center}
+.tile .player-stat-ranks strong{position:static;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .player-stat-ranks .rk{color:var(--text)}
 .pmore{margin-top:10px}
 .pfacts{margin:14px 0 4px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
 :is(.player-streaks,.player-game-log){--streak-purple:#8c61bf}

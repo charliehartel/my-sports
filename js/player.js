@@ -1,6 +1,6 @@
 /* ---------- Player page ----------
    #/p/{league}/{id}: photo, bio (age, birthplace, college, experience, draft, contract), this season's key stats with
-   league ranks, active streaks, recent games, and career stats by season. Any player name with a link opens it (playerLink).
+   league and team ranks, active streaks, recent games, and career stats by season. Any player name with a link opens it (playerLink).
    Data, each through readSnapshot + cachedResponse (shared requests, and a failed refresh keeps the last good answer):
    - the athlete overview (site web API): bio, draft, team and the season summary with ranks
    - the athlete's stats (site web API): every stat table by season, with career totals
@@ -17,6 +17,15 @@ const CORE_API = 'https://sports.core.api.espn.com/v2/sports';
 // means undrafted. Elsewhere a missing draft shows nothing rather than a wrong claim.
 const PLAYER_CONTRACTS = new Set(['nba', 'nfl']);
 const PLAYER_UNDRAFTED = new Set(['nba', 'nfl']);
+const PLAYER_WIN_STATS = new Set(['wins-losses', 'wins-losses-overtimeLosses']);
+const PLAYER_LOWER_STATS = new Set(['avgGoalsAgainst', 'ERA', 'WHIP']);
+const MLB_RATE_STATS = new Set(['avg', 'onBasePct', 'slugAvg', 'OPS', 'ERA', 'WHIP']);
+const SOCCER_RANK_STATS = { totalGoals:'goals', goalAssists:'assists', totalShots:'totalShots', shotsOnTarget:'shotsOnTarget', saves:'saves' };
+const WNBA_RANK_STATS = { avgPoints:'pointsPerGame', avgRebounds:'reboundsPerGame', avgAssists:'assistsPerGame', avgSteals:'stealsPerGame',
+  avgBlocks:'blocksPerGame', fieldGoalPct:'fieldGoalPercentage', freeThrowPct:'FreeThrowPct', avgMinutes:'minutesPerGame' };
+const CFB_RANK_STATS = new Set(['passingYards', 'rushingYards', 'receivingYards', 'passingTouchdowns', 'rushingTouchdowns',
+  'receivingTouchdowns', 'receptions', 'totalTackles']);
+const PLAYER_LEADER_LIMIT = 250, playerLeaderCache = new Map();
 
 const playerCaches = { overview:new Map(), stats:new Map(), log:new Map(), contract:new Map() };
 let pview = {};
@@ -66,11 +75,110 @@ function playerBio(league, data){
     injury:(a.injuries || [])[0]?.status || '',
     seasonTitle:a.statsSummary?.displayName || '',
     summary:(a.statsSummary?.statistics || []).filter(s => s.displayValue != null).map(s => ({
-      label:s.abbreviation || s.shortDisplayName || s.name, tip:s.displayName || s.description || '', value:s.displayValue,
+      name:s.name, label:s.abbreviation || s.shortDisplayName || s.name, tip:s.displayName || s.description || '', value:s.displayValue,
+      raw:playerRankValue(s),
       rank:/^(tied-)?\d+(st|nd|rd|th)$/i.test(s.rankDisplayValue || '') ? s.rankDisplayValue.replace(/^tied-/i, 'T-') : '',
     })),
     seasonYear:data.season?.year || null,
   };
+}
+
+function playerRankValue(stat){
+  if (Number.isFinite(stat?.value)) return stat.value;
+  const value = String(stat?.value ?? stat?.displayValue ?? '').trim().replace(/,/g, '').replace(/%$/, '');
+  return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(value) ? Number(value) : null;
+}
+const playerRankMatch = (a, b) => a != null && b != null && Math.abs(a - b) <= Math.max(1, Math.abs(a), Math.abs(b)) * 1e-6;
+function playerRankAmong(values, value, lower = false){
+  const tied = values.filter(v => playerRankMatch(v, value)).length > 1;
+  const better = values.filter(v => !playerRankMatch(v, value) && (lower ? v < value : v > value)).length;
+  return `${tied ? 'T-' : ''}${ordinal(better + 1)}`;
+}
+
+function ranksFromTeamStats(bio, data, league, seasonType){
+  const season = data?.requestedSeason;
+  if (!Array.isArray(data?.results) || (data.team?.id && String(data.team.id) !== String(bio.team.id))
+    || (season?.year && Number(season.year) !== Number(bio.seasonYear)) || (season?.type && Number(season.type) !== seasonType)) return [];
+  const keys = bio.summary.map(s => PLAYER_WIN_STATS.has(s.name) ? 'wins' : s.name);
+  const groups = data.results.map(category => {
+    const players = new Map(playerRows(category).filter(p => p.id != null).map(p => [String(p.id), p.vals]));
+    const own = players.get(bio.id);
+    const matches = keys.map((key, i) => playerRankMatch(playerRankValue(own?.[key]), bio.summary[i].raw));
+    return { category:category.name, players, own, matches, count:matches.filter(Boolean).length };
+  }).filter(g => g.count).sort((a, b) => b.count - a.count);
+  return keys.map((key, i) => {
+    const group = groups.find(g => g.matches[i]);
+    if (!group) return '';
+    const value = playerRankValue(group.own[key]);
+    const qualified = league === 'mlb' && MLB_RATE_STATS.has(key) && group.own.isQualified != null;
+    if (qualified && playerRankValue(group.own.isQualified) !== 1) return '';
+    const values = [...group.players.values()]
+      .filter(p => !qualified || playerRankValue(p.isQualified) === 1)
+      .map(p => playerRankValue(p[key])).filter(v => v != null);
+    const lower = PLAYER_LOWER_STATS.has(key) || (group.category === 'passing' && key === 'interceptions');
+    return playerRankAmong(values, value, lower);
+  });
+}
+
+function playerRankSource(league, name){
+  if (isSoccer(league)) return SOCCER_RANK_STATS[name];
+  if (league === 'wnba') return WNBA_RANK_STATS[name];
+  if (league === 'college-football' && CFB_RANK_STATS.has(name)) return name;
+}
+async function playerLeaderRanks(league, bio, seasonType){
+  const soccer = isSoccer(league);
+  const keys = bio.summary.map(s => soccer || !s.rank ? playerRankSource(league, s.name) : null);
+  if (!keys.some(Boolean)) return [];
+  const url = `${CORE_API}/${SPORT[league]}/leagues/${league}/seasons/${bio.seasonYear}/types/${soccer ? 1 : seasonType}/leaders?limit=${PLAYER_LEADER_LIMIT}`;
+  const groups = await cachedResponse(playerLeaderCache, url, PLAYER_MS, async () => {
+    const data = await getJSON(url);
+    if (!Array.isArray(data?.categories)) throw new Error('Player leaderboards unavailable');
+    return new Map(data.categories.map(c => [c.name, (c.leaders || []).flatMap(row => {
+      const id = row.athlete?.id || row.athlete?.$ref?.match(/\/athletes\/(\d+)/)?.[1];
+      const team = row.team?.id || row.team?.$ref?.match(/\/teams\/(\d+)/)?.[1];
+      const value = playerRankValue(row);
+      return id && value != null ? [{ id:String(id), team:String(team || ''), value }] : [];
+    })]));
+  });
+  return keys.map((key, i) => {
+    const rows = groups.get(key) || [], player = rows.find(r => r.id === bio.id);
+    if (!player || !playerRankMatch(player.value, bio.summary[i].raw)) return {};
+    const values = new Map(rows.map(r => [r.id, r.value]));
+    const team = String(bio.team?.id || '');
+    const teammates = new Map(rows.filter(r => r.team === team).map(r => [r.id, r.value]));
+    const rank = peers => {
+      // A truncated board can omit players tied at the cutoff. Show a rank if the tie is already visible.
+      const stats = [...peers.values()];
+      if (rows.length >= PLAYER_LEADER_LIMIT && playerRankMatch(rows.at(-1).value, player.value)
+        && stats.filter(v => playerRankMatch(v, player.value)).length < 2) return '';
+      return playerRankAmong(stats, player.value);
+    };
+    return { league:rank(values), team:soccer && team && player.team === team ? rank(teammates) : '' };
+  });
+}
+
+async function loadPlayerRanks(p, active){
+  const { league, bio } = p;
+  if (!bio.summary.length || !/^\d{4}$/.test(bio.seasonYear)) return;
+  const type = /post.?season|playoffs/i.test(bio.seasonTitle) ? 3 : /pre.?season|spring training/i.test(bio.seasonTitle) ? 1 : 2;
+  const show = (results, apply) => results.then(ranks => {
+    if (!active()) return;
+    bio.summary.forEach((stat, i) => apply(stat, ranks[i]));
+    $('#app').querySelectorAll('.player-stat-ranks').forEach((el, i) => { el.innerHTML = playerRankLabels(league, bio, bio.summary[i]); });
+  }).catch(() => {});
+  const leaderJob = show(playerLeaderRanks(league, bio, type), (stat, ranks) => {
+    if (ranks?.league) stat.rank ||= ranks.league;
+    if (ranks?.team) stat.teamRank ||= ranks.team;
+  });
+  if (isSoccer(league) || !bio.team?.id) return leaderJob;
+  const base = `${API}/${SPORT[league]}/${league}/teams/${encodeURIComponent(bio.team.id)}`;
+  const query = `?seasontype=${type}&season=${bio.seasonYear}`;
+  const current = teamPlayerStats.get(`${base}/athletes/statistics?seasontype=${type}`);
+  const warm = Number(current?.value?.requestedSeason?.year) === Number(bio.seasonYear)
+    && Number(current?.value?.requestedSeason?.type) === type && Date.now() - current.at < PLAYER_MS;
+  const teamJob = (warm ? Promise.resolve(current.value) : readSnapshot(teamPlayerStats, `${base}/athletes/statistics${query}`,
+    () => getTeamPlayers(base, query, PLAYER_MS)).then(snap => snap.value)).then(data => ranksFromTeamStats(bio, data, league, type));
+  return Promise.all([leaderJob, show(teamJob, (stat, rank) => { stat.teamRank = rank; })]);
 }
 // Every stat table: one row per season (newest first), plus the career totals.
 function playerCareer(data){
@@ -173,6 +281,7 @@ async function showPlayer(league, id){
     Object.assign(p, { bio, career:playerCareer(stats?.value), log:playerGames(log?.value, Infinity),
       contract:deal?.value?.active !== false ? fmtContract(deal?.value) : '' });
     renderPlayer();
+    loadPlayerRanks(p, active);
     // the bio is required; stats and games show what loaded, and a stale or missing part says ESPN is delayed
     if (ov.stale || !stats || stats.stale || !log || log.stale) $('#updated').textContent = 'ESPN updates delayed';
     else setUpdated();
@@ -228,9 +337,9 @@ function renderPlayer(){
     ['Draft', b.draft],
     ['Contract', contract],
   ].filter(([, v]) => v);
-  const summary = b.summary.length ? `<section><h2 class="sec">${esc(b.seasonTitle || 'This season')}</h2><div class="tiles">${b.summary.map(s => `<div class="tile${s.rank ? ' ranked' : ''}" title="${esc(s.tip)}">
-      <div class="tv num">${esc(s.value)}</div><div class="tl">${esc(s.label)}</div>${s.rank ? `<span class="rk">${esc(s.rank)}</span>` : ''}</div>`).join('')}</div>
-      ${b.summary.some(s => s.rank) ? '<div class="note">Bottom right: rank in the league.</div>' : ''}</section>` : '';
+  const summary = b.summary.length ? `<section><h2 class="sec">${esc(b.seasonTitle || 'This season')}</h2><div class="tiles">${b.summary.map(s => `<div class="tile" title="${esc(s.tip)}">
+      <div class="tv num">${esc(s.value)}</div><div class="tl">${esc(s.label)}</div>
+      <div class="player-stat-ranks">${playerRankLabels(league, b, s)}</div></div>`).join('')}</div></section>` : '';
   const games = renderPlayerLog(league, log);
   // the first career table is open; the rest (totals, advanced, postseason) are one tap away
   const careerHtml = career.map((c, i) => `${i ? `<details class="drive acc pmore"><summary><div class="res">${esc(c.title)}</div><span class="small">${c.rows.length} season${c.rows.length === 1 ? '' : 's'}</span></summary>` : `<section><h2 class="sec">${esc(c.title)}</h2>`}${statTable(c.labels, c.tips, [
@@ -247,4 +356,12 @@ function renderPlayer(){
     ${facts.length ? `<dl class="kv pfacts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${summary}${games}${careerHtml}
     ${!summary && !games && !careerHtml ? '<div class="empty">No stats for this player yet.</div>' : ''}`;
+}
+
+function playerRankLabels(league, bio, stat){
+  const win = PLAYER_WIN_STATS.has(stat.name) ? ' by wins' : '';
+  const label = (scope, name, rank) => `<div title="${esc(`${name} rank${win}${rank ? '' : ' unavailable'}`)}">
+    <span>${esc(scope)}</span><strong${rank ? ' class="rk"' : ''}>${esc(rank || '—')}</strong></div>`;
+  return label(leagueLabel(league), leagueLabel(league), stat.rank)
+    + label(bio.team?.abbreviation || 'Team', bio.team?.displayName || 'Team', stat.teamRank);
 }
