@@ -15,12 +15,15 @@ const CORE = 'https://sports.core.api.espn.com/v2/sports';
 
 // stats: [stat name, label, format]; the first is how the roster is ordered (most first).
 // groups: how players are grouped on the page; by ESPN position abbreviation.
+// contracts: ESPN lists current contracts for this league.
+// undraftedWhenMissing: ESPN's draft records are complete enough that a missing one means undrafted (spot-checked for
+//   the NBA: every player without one was undrafted). Elsewhere a missing draft shows nothing rather than a wrong claim.
 const ROSTER_SPORTS = {
   nba: {
     stats: [['avgMinutes', 'MIN', 1], ['avgPoints', 'PTS', 1], ['avgRebounds', 'REB', 1], ['avgAssists', 'AST', 1],
             ['fieldGoalPct', 'FG%', 1], ['threePointFieldGoalPct', '3P%', 1]],
     groups: [{ label:'Guards', pos:/^(PG|SG|G)$/ }, { label:'Forwards', pos:/^(SF|PF|F|G-F|F-G)$/ }, { label:'Centers', pos:/^(C|F-C|C-F)$/ }],
-    contracts: true,
+    contracts: true, undraftedWhenMissing: true,
   },
 };
 const hasRoster = league => !!ROSTER_SPORTS[league];
@@ -119,7 +122,7 @@ async function loadRosterDrafts(team, active){
         const ref = httpsRef(d.team?.$ref);
         const t = ref ? await cachedResponse(coreTeamCache, ref, 24*H, () => getJSON(ref)).catch(() => null) : null;
         draft = { year:d.year, round:d.round, pick:d.selection, team:t?.abbreviation || '' };
-      } else if (a) draft = { undrafted:true };
+      } else if (a && ROSTER_SPORTS[league]?.undraftedWhenMissing) draft = { undrafted:true };
       r.drafts[p.id] = draft;
     } catch {
       r.drafts[p.id] = null; // shown without a draft line
