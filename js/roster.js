@@ -6,11 +6,12 @@
    - the team's player season stats (site API): the stat line on each card
    - each player's athlete record (core API): draft year, round and pick, and the drafting team; loaded a few at a
      time after the page is drawn, then the page redraws
-   Per-sport differences live in ROSTER_SPORTS. A league without an entry has no Roster tab. */
+   Requests are shared and reused through cachedResponse, run a few at a time through runPool, and the roster and
+   stats fall back to the last good answer through readSnapshot. Per-sport differences live in ROSTER_SPORTS. A league without an entry has no Roster tab. */
 
 const ROSTER_MS = 6 * H;               // rosters, bios and contracts change slowly
 const ROSTER_STATS_MS = 30 * 60e3;     // season stats: refreshed on a later visit
-const ROSTER_DETAIL_CONCURRENCY = 6;   // athlete records requested at once
+const ROSTER_DETAIL_CONCURRENCY = 6;   // athlete records requested at once (runPool)
 const CORE = 'https://sports.core.api.espn.com/v2/sports';
 
 // stats: [stat, label]; the first is how a group is ordered (most first). A stat can name ESPN's stat group
@@ -184,103 +185,107 @@ function fmtDraft(d){
   return `Drafted ${d.year} · Rd ${d.round}, Pick ${d.pick}${d.team ? ` by ${d.team}` : ''}`;
 }
 
+// Roster and stats follow the app's data policy: shared requests through cachedResponse, and readSnapshot falls back to the
+// last good answer (up to a day old) when ESPN fails, with "ESPN updates delayed" in the header.
 async function loadRoster(team, active){
-  const { league, id } = team;
-  const seasonStats = season => cachedResponse(rosterStatsCache, rosterStatsUrl(league, id, season), ROSTER_STATS_MS,
-    () => getJSON(rosterStatsUrl(league, id, season))).catch(() => null);
+  const { league, id } = team, cfg = ROSTER_SPORTS[league];
+  const seasonStats = season => {
+    const url = rosterStatsUrl(league, id, season);
+    return readSnapshot(rosterStatsCache, url, () => cachedResponse(rosterStatsCache, url, ROSTER_STATS_MS, () => getJSON(url))).catch(() => null);
+  };
+  const rUrl = rosterUrl(league, id);
   let [data, stats] = await Promise.all([
-    cachedResponse(rosterCache, rosterUrl(league, id), ROSTER_MS, () => getJSON(rosterUrl(league, id))),
-    ROSTER_SPORTS[league]?.statsFrom === 'core' ? null : seasonStats(),
+    readSnapshot(rosterCache, rUrl, () => cachedResponse(rosterCache, rUrl, ROSTER_MS, () => getJSON(rUrl))),
+    cfg?.statsFrom === 'core' ? null : seasonStats(),
   ]);
   // Offseason: this season has no games yet, so show last season's stats and say so.
-  const year = stats?.requestedSeason?.year || stats?.season?.year;
+  const year = stats?.value?.requestedSeason?.year || stats?.value?.season?.year;
   let statsNote = year ? `Stats are from the ${seasonLabel(league, year)} regular season.` : '';
-  if (noStats(stats) && year) {
+  if (noStats(stats?.value) && year) {
     const prev = await seasonStats(year - 1);
-    if (!noStats(prev)) { stats = prev; statsNote = `Stats are from the ${seasonLabel(league, year - 1)} regular season; the ${seasonLabel(league, year)} season hasn't started.`; }
+    if (!noStats(prev?.value)) { stats = prev; statsNote = `Stats are from the ${seasonLabel(league, year - 1)} regular season; the ${seasonLabel(league, year)} season hasn't started.`; }
   }
   if (!active()) return;
-  const players = normalizeRoster(league, data);
-  if (ROSTER_SPORTS[league]?.addFromStats) players.push(...statOnlyPlayers(stats, new Set(players.map(p => p.id))));
-  team.roster = { players, stats:rosterStatIndex(stats), statsNote, drafts:team.roster?.drafts || {} };
-  if (!team.roster.players.length) throw new Error('roster unavailable');
-  const cfg = ROSTER_SPORTS[league];
-  if (cfg?.amateur || cfg?.draft === false) team.roster.players.forEach(p => { team.roster.drafts[p.id] = null; });
+  const players = normalizeRoster(league, data.value);
+  if (cfg?.addFromStats) players.push(...statOnlyPlayers(stats?.value, new Set(players.map(p => p.id))));
+  if (!players.length) throw new Error('roster unavailable');
+  team.roster = { players, stats:rosterStatIndex(stats?.value), statsNote, drafts:{} };
+  team.rosterDelayed = !!(data.stale || (cfg?.statsFrom !== 'core' && (!stats || stats.stale)));
+  if (cfg?.amateur || cfg?.draft === false) players.forEach(p => { team.roster.drafts[p.id] = null; });
   if (cfg?.amateur) fillStatOnlyPlayers(team, active);
   else if (cfg?.draft !== false) loadRosterDrafts(team, active); // after the first draw; redraws as records arrive
   if (cfg?.statsFrom === 'core') loadCorePlayerStats(team, active);
 }
 
+// Background loads redraw the Roster tab once per burst, and only while this roster is still the one on screen.
+function rosterRedrawer(r, active){
+  let timer = null;
+  return () => {
+    if (timer || !active()) return;
+    timer = setTimeout(() => { timer = null; if (active() && tview.tab === 'roster' && tview.roster === r) renderTeam(); }, 150);
+  };
+}
+
 // Soccer: each player's season stats from the core API (regular season of the team's current season), into the same
-// { "group.name": { value, display } } index the site stats use. Redraws as they arrive.
+// { "group.name": { value, display } } index the site stats use, a few players at a time. Redraws as they arrive.
 const coreStatsCache = new Map(), soccerSeasonCache = new Map();
 async function loadCorePlayerStats(team, active){
-  const r = team.roster, league = team.league;
+  const r = team.roster, league = team.league, changed = rosterRedrawer(r, active);
   const seasonUrl = `${API}/soccer/${league}/teams/${team.id}/statistics`;
-  const year = (await cachedResponse(soccerSeasonCache, seasonUrl, ROSTER_MS, () => getJSON(seasonUrl)).catch(() => null))?.season?.year;
-  if (!year || !active()) return;
+  const season = await readSnapshot(soccerSeasonCache, seasonUrl,
+    () => cachedResponse(soccerSeasonCache, seasonUrl, ROSTER_MS, () => getJSON(seasonUrl))).catch(() => null);
+  const year = season?.value?.season?.year;
+  if (!active()) return;
+  if (!year) { r.players.forEach(p => { r.stats[p.id] ||= {}; }); changed(); return; } // no season: cards without stats
   r.statsNote = `Stats are from the ${year} regular season.`;
-  let redraw = null;
-  const changed = () => { if (!redraw) redraw = setTimeout(() => { redraw = null; if (active() && tview.tab === 'roster') renderTeam(); }, 150); };
   await runPool(r.players.filter(p => !r.stats[p.id]), ROSTER_DETAIL_CONCURRENCY, async p => {
+    if (!active()) return;
     const url = `${CORE}/soccer/leagues/${league}/seasons/${year}/types/1/athletes/${p.id}/statistics`;
-    try {
-      const d = await cachedResponse(coreStatsCache, url, ROSTER_STATS_MS, () => getJSON(url));
-      const s = {};
-      for (const c of d?.splits?.categories || []) for (const x of c.stats || []) {
-        const v = { value:x.value, display:x.displayValue };
-        if (!(x.name in s)) s[x.name] = v;
-        s[`${c.name}.${x.name}`] = v;
-      }
-      r.stats[p.id] = s;
-    } catch { r.stats[p.id] = {}; } // no stats this season (a new signing): the card shows none
-    if (active()) changed();
+    const d = await readSnapshot(coreStatsCache, url, () => cachedResponse(coreStatsCache, url, ROSTER_STATS_MS, () => getJSON(url))).catch(() => null);
+    const s = {};
+    for (const c of d?.value?.splits?.categories || []) for (const x of c.stats || []) {
+      const v = { value:x.value, display:x.displayValue };
+      if (!(x.name in s)) s[x.name] = v;
+      s[`${c.name}.${x.name}`] = v;
+    }
+    r.stats[p.id] = s; // empty when the player has no stats this season (a new signing): the card shows none
+    changed();
   });
 }
 // Hometown, class year and number for players added from the stats data (a handful), from their athlete records.
 async function fillStatOnlyPlayers(team, active){
-  const r = team.roster, league = team.league;
-  const list = r.players.filter(p => p.statOnly && !p.filled);
-  if (!list.length) return;
-  await Promise.all(list.map(async p => {
-    try {
-      const a = await cachedResponse(athleteCache, coreAthleteUrl(league, p.id), ROSTER_MS, () => getJSON(coreAthleteUrl(league, p.id)));
-      const bp = a?.birthPlace || {};
-      Object.assign(p, { filled:true, jersey:p.jersey || a?.jersey || '', classYear:a?.experience?.displayValue || '',
-        birthplace:[bp.city, bp.state || (bp.country && bp.country !== 'USA' ? bp.country : '')].filter(Boolean).join(', ') });
-    } catch { p.filled = true; }
-  }));
-  if (active() && tview.tab === 'roster') renderTeam();
+  const r = team.roster, league = team.league, changed = rosterRedrawer(r, active);
+  await runPool(r.players.filter(p => p.statOnly), ROSTER_DETAIL_CONCURRENCY, async p => {
+    const url = coreAthleteUrl(league, p.id);
+    const a = await cachedResponse(athleteCache, url, ROSTER_MS, () => getJSON(url)).catch(() => null);
+    if (!a) return; // the card keeps what the stats data gave
+    const bp = a.birthPlace || {};
+    Object.assign(p, { jersey:p.jersey || a.jersey || '', classYear:a.experience?.displayValue || '',
+      birthplace:[bp.city, bp.state || (bp.country && bp.country !== 'USA' ? bp.country : '')].filter(Boolean).join(', ') });
+    changed();
+  });
 }
-// Draft details from each player's athlete record, a few at a time. The drafting team comes from its core record (cached).
+
+// The draft line for one player, from the athlete record and the drafting team's core record (both cached and shared).
+async function rosterDraft(league, pid){
+  const url = coreAthleteUrl(league, pid);
+  const a = await cachedResponse(athleteCache, url, ROSTER_MS, () => getJSON(url));
+  const d = a?.draft;
+  if (!(d?.year && d.round && d.selection)) return ROSTER_SPORTS[league]?.undraftedWhenMissing ? { undrafted:true } : null;
+  const ref = httpsRef(d.team?.$ref);
+  const t = ref ? await cachedResponse(coreTeamCache, ref, 24*H, () => getJSON(ref)).catch(() => null) : null;
+  return { year:d.year, round:d.round, pick:d.selection, team:t?.abbreviation || '' };
+}
+
+// Draft details, a few players at a time, with one redraw per burst. Drafts start empty on every load: records already
+// fetched come straight from the cache, and one that failed is asked for again on the next visit.
 async function loadRosterDrafts(team, active){
-  const r = team.roster, league = team.league;
-  const todo = r.players.filter(p => !(p.id in r.drafts));
-  let redraw = null;
-  const changed = () => {
-    if (redraw) return;
-    redraw = setTimeout(() => { redraw = null; if (active() && tview.tab === 'roster') renderTeam(); }, 150);
-  };
-  const work = async p => {
-    try {
-      const a = await cachedResponse(athleteCache, coreAthleteUrl(league, p.id), ROSTER_MS, () => getJSON(coreAthleteUrl(league, p.id)));
-      const d = a?.draft;
-      let draft = null;
-      if (d?.year && d.round && d.selection) {
-        const ref = httpsRef(d.team?.$ref);
-        const t = ref ? await cachedResponse(coreTeamCache, ref, 24*H, () => getJSON(ref)).catch(() => null) : null;
-        draft = { year:d.year, round:d.round, pick:d.selection, team:t?.abbreviation || '' };
-      } else if (a && ROSTER_SPORTS[league]?.undraftedWhenMissing) draft = { undrafted:true };
-      r.drafts[p.id] = draft;
-    } catch {
-      r.drafts[p.id] = null; // shown without a draft line
-    }
-    if (active()) changed();
-  };
-  const queue = [...todo];
-  await Promise.all(Array.from({ length:Math.min(ROSTER_DETAIL_CONCURRENCY, queue.length) }, async () => {
-    while (queue.length) { if (!active()) return; await work(queue.shift()); }
-  }));
+  const r = team.roster, league = team.league, changed = rosterRedrawer(r, active);
+  await runPool(r.players, ROSTER_DETAIL_CONCURRENCY, async p => {
+    if (!active()) return;
+    r.drafts[p.id] = await rosterDraft(league, p.id).catch(() => null); // a failure shows no draft line
+    changed();
+  });
 }
 
 function rosterCard(p, statDefs, stats, draft, loadingDraft, amateur, loadingStats){
@@ -306,8 +311,8 @@ function rosterCard(p, statDefs, stats, draft, loadingDraft, amateur, loadingSta
 
 // The stat line for a player in a group: by position, else the group's, else the sport's.
 const rosterStatDefs = (cfg, g, p) => g?.statsByPos?.[p.pos] || g?.stats || cfg.stats;
-function renderRoster(){
-  const r = tview.roster, cfg = ROSTER_SPORTS[tview.league];
+function renderRoster(team){
+  const r = team.roster, cfg = ROSTER_SPORTS[team.league];
   if (!r || !cfg) return `<div class="empty">No roster available.</div>`;
   const defsOf = (g, p) => rosterStatDefs(cfg, g, p);
   const val = (g, p) => r.stats[p.id]?.[defsOf(g, p)[0][0]]?.value ?? -1;
