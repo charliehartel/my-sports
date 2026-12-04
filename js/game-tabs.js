@@ -79,7 +79,7 @@ function renderBox(g){
       const rowFor = a => {
         const pos = a.athlete?.position?.abbreviation || a.position?.abbreviation || '';
         const star = g.league === 'nhl' && g.state === 'post' ? nhlStarMap(g)[String(a.athlete?.id)] : null;
-        const name = `${esc(a.athlete?.shortName || a.athlete?.displayName)}${pos ? `<span class="pos">${esc(pos)}</span>` : ''}${star ? `<span class="star" title="${esc(star.label)} star">${'★'.repeat(star.n)}</span>` : ''}`;
+        const name = `${playerLink(g.league, a.athlete?.id, esc(a.athlete?.shortName || a.athlete?.displayName))}${pos ? `<span class="pos">${esc(pos)}</span>` : ''}${star ? `<span class="star" title="${esc(star.label)} star">${'★'.repeat(star.n)}</span>` : ''}`;
         if (!a.stats?.length) return `<tr><td class="pl">${name}</td><td colspan="${labels.length}" style="text-align:left"><span class="dnp">${esc(a.reason || 'Did not play')}</span></td></tr>`;
         const extra = der ? der.calc(a.stats) : [];
         const vals = nhl ? nhl.pick(a.stats) : [...a.stats, ...extra];
@@ -247,7 +247,7 @@ function leaders(g){
     const rows = t.leaders.slice(0, 4).map(cat => {
       const top = cat.leaders?.[0];
       if (!top) return '';
-      return `<div class="leader">${img(top.athlete?.headshot?.href, 'hs', '')}<div><div class="cat">${esc(cat.displayName || cat.name)}</div><div class="who">${esc(top.athlete?.displayName)}</div></div><div class="small num">${esc(top.displayValue)}</div></div>`;
+      return `<div class="leader">${img(top.athlete?.headshot?.href, 'hs', '')}<div><div class="cat">${esc(cat.displayName || cat.name)}</div><div class="who">${playerLink(g.league, top.athlete?.id, esc(top.athlete?.displayName))}</div></div><div class="small num">${esc(top.displayValue)}</div></div>`;
     }).join('');
     return `<div><div class="teamhead" style="font-size:14px">${teamLink(g.league, c?.team, img(logoOf(c?.team), 'logo') + esc(c?.team?.shortDisplayName || c?.team?.displayName || c?.team?.name || c?.team?.abbreviation || ''))}</div><div class="leaders">${rows}</div></div>`;
   });

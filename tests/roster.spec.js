@@ -1,191 +1,149 @@
-// Roster tab: photos, the sport's key stats, and a bio line (age, birthplace, college, draft, contract).
+// Roster tab (a simple list: name, position, experience) and player pages (photo, bio, draft, contract, stats).
 const { test, expect, ready } = require('./helpers');
 
-test.describe('NBA roster', () => {
-  test('Cavaliers: grouped cards with stats, bios, draft and contracts', async ({ page }) => {
-    await page.goto('/#/t/nba/5/roster');
-    await ready(page, '.rcard');
-    await expect(page.locator('.tab[aria-selected="true"]')).toHaveText('Roster');
-    const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
-    for (const g of groups) expect(['Guards', 'Forwards', 'Centers', 'Other']).toContain(g);
-    const cards = page.locator('.rcard');
-    expect(await cards.count()).toBeGreaterThanOrEqual(12);
-    // every card has a photo or initials
-    expect(await page.locator('.rcard .rphoto').count()).toBe(await cards.count());
-    // most players: age and birthplace; the key stats line with points
-    expect(await page.locator('.rfacts', { hasText: /Age \d+/ }).count()).toBeGreaterThanOrEqual(10);
-    expect(await page.locator('.rfacts', { hasText: /From / }).count()).toBeGreaterThanOrEqual(10);
-    expect(await page.locator('.rstats', { hasText: 'PTS' }).count()).toBeGreaterThanOrEqual(8);
-    // draft details load after the first draw
-    await expect(page.locator('.rload')).toHaveCount(0, { timeout: 60_000 });
-    expect(await page.locator('.rdraft', { hasText: /Drafted \d{4} · Rd \d+, Pick \d+|Undrafted/ }).count()).toBeGreaterThanOrEqual(10);
-    // NBA contracts: this season's salary and years left, for the players ESPN lists one for
-    await expect(page.locator('.rcontract').first()).toHaveText(/^\$[\d.]+[MK] this season( · (final year|\d+ years left))?$/);
-  });
-
-  test('another NBA team has a Roster tab too', async ({ page }) => {
-    await page.goto('/#/t/nba/18');
-    await ready(page, '.team-hero');
-    await expect(page.locator('.tab', { hasText: 'Roster' })).toHaveCount(1);
-  });
-});
-
-test.describe('NFL roster', () => {
-  test('Browns: position groups with position stat lines, status sections, draft and contracts', async ({ page }) => {
-    await page.goto('/#/t/nfl/5/roster');
-    await ready(page, '.rcard');
-    const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
-    for (const g of ['Quarterbacks', 'Running backs', 'Wide receivers', 'Offensive line', 'Defensive backs']) expect(groups).toContain(g);
-    // status groups (IR, suspended, practice squad) come after every position group
-    const firstStatus = groups.findIndex(g => ['Injured reserve / out', 'Suspended', 'Practice squad'].includes(g));
-    if (firstStatus >= 0) expect(groups.slice(firstStatus).every(g => ['Injured reserve / out', 'Suspended', 'Practice squad'].includes(g))).toBe(true);
-    // position-specific stats: quarterbacks show passing, defensive backs show tackles
-    const qbSection = page.locator('section', { has: page.locator('h2', { hasText: 'Quarterbacks' }) });
-    const dbSection = page.locator('section', { has: page.locator('h2', { hasText: 'Defensive backs' }) });
-    expect(await qbSection.locator('.rstats', { hasText: 'RTG' }).count()).toBeGreaterThanOrEqual(1);
-    expect(await dbSection.locator('.rstats', { hasText: 'TKL' }).count()).toBeGreaterThanOrEqual(3);
-    expect(await page.locator('.rcard').count()).toBeGreaterThanOrEqual(45);
-    await expect(page.locator('.rload')).toHaveCount(0, { timeout: 90_000 });
-    expect(await page.locator('.rdraft').count()).toBeGreaterThanOrEqual(40);
-    expect(await page.locator('.rcontract').count()).toBeGreaterThanOrEqual(20);
-  });
-});
-
-test('NHL roster: Sharks centers, wingers, defense and goalies, no contracts', async ({ page }) => {
-  await page.goto('/?view=bayarea#/t/nhl/18/roster');
-  await ready(page, '.rcard');
-  const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
-  for (const g of ['Centers', 'Defense', 'Goalies']) expect(groups).toContain(g);
-  const goalies = page.locator('section', { has: page.locator('h2', { hasText: 'Goalies' }) });
-  expect(await goalies.locator('.rstats', { hasText: 'SV%' }).count()).toBeGreaterThanOrEqual(1);
-  const centers = page.locator('section', { has: page.locator('h2', { hasText: 'Centers' }) });
-  expect(await centers.locator('.rstats', { hasText: 'FO%' }).count()).toBeGreaterThanOrEqual(3);
-  await expect(page.locator('.rload')).toHaveCount(0, { timeout: 60_000 });
-  expect(await page.locator('.rdraft').count()).toBeGreaterThanOrEqual(15);
-  await expect(page.locator('.rcontract')).toHaveCount(0);
-  await expect(page.locator('.note')).toContainText("ESPN doesn't list contracts for this league.");
-});
-
-test('MLB roster: Guardians pitchers and position players, season named, no false Undrafted', async ({ page }) => {
-  await page.goto('/#/t/mlb/5/roster');
-  await ready(page, '.rcard');
-  const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
-  for (const g of ['Starting pitchers', 'Relief pitchers', 'Catchers', 'Infielders', 'Outfielders']) expect(groups).toContain(g);
-  const sp = page.locator('section', { has: page.locator('h2', { hasText: 'Starting pitchers' }) });
-  expect(await sp.locator('.rstats', { hasText: 'ERA' }).count()).toBeGreaterThanOrEqual(3);
-  const of = page.locator('section', { has: page.locator('h2', { hasText: 'Outfielders' }) });
-  expect(await of.locator('.rstats', { hasText: 'OPS' }).count()).toBeGreaterThanOrEqual(2);
-  await expect(page.locator('.note')).toContainText(/Stats are from the \d{4} regular season/);
-  await expect(page.locator('.rload')).toHaveCount(0, { timeout: 60_000 });
-  // ESPN's MLB draft records miss real picks, so a missing one is never shown as "Undrafted"
-  await expect(page.locator('.rdraft', { hasText: 'Undrafted' })).toHaveCount(0);
-  expect(await page.locator('.rdraft', { hasText: 'Drafted' }).count()).toBeGreaterThanOrEqual(8);
-});
-
-test('WNBA roster: Valkyries with the NBA layout and no contracts', async ({ page }) => {
-  await page.goto('/?view=bayarea#/t/wnba/129689/roster');
-  await ready(page, '.rcard');
+test('Cavaliers roster: a simple list, last tab, each name opens a player page', async ({ page }) => {
+  await page.goto('/#/t/nba/5/roster');
+  await ready(page, 'table.roster');
+  await expect(page.locator('.tab').last()).toHaveText('Roster');
   await expect(page.locator('.tab[aria-selected="true"]')).toHaveText('Roster');
-  const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
-  for (const g of groups) expect(['Guards', 'Forwards', 'Centers', 'Other']).toContain(g);
-  expect(await page.locator('.rcard').count()).toBeGreaterThanOrEqual(8);
-  expect(await page.locator('.rstats', { hasText: 'PTS' }).count()).toBeGreaterThanOrEqual(5);
-  await expect(page.locator('.note')).toContainText(/Stats are from the \d{4} regular season/);
-  await expect(page.locator('.rcontract')).toHaveCount(0);
-  await expect(page.locator('.rload')).toHaveCount(0, { timeout: 60_000 });
-  await expect(page.locator('.rdraft', { hasText: 'Undrafted' })).toHaveCount(0);
+  await expect(page.locator('table.roster thead th')).toHaveText(['Player', 'Pos', 'Experience']);
+  const rows = page.locator('table.roster tbody tr:not(.divider)');
+  expect(await rows.count()).toBeGreaterThanOrEqual(12);
+  expect(await page.locator('table.roster tr.divider').allTextContents()).toEqual(expect.arrayContaining([expect.stringMatching(/^Guards · \d+$/)]));
+  for (const exp of await rows.locator('td:nth-child(3)').allTextContents()) expect(exp).toMatch(/^(Rookie|\d+ years?|)$/);
+  // no stats, bios or contracts on the list itself
+  await expect(page.locator('table.roster')).not.toContainText('$');
+  await page.locator('table.roster', { hasText: 'Jarrett Allen' }).locator('a.plink', { hasText: 'Jarrett Allen' }).click();
+  await expect(page).toHaveURL(/#\/p\/nba\/4066328$/);
+  await ready(page, '.player-hero');
+  await expect(page.locator('.player-hero .tname')).toHaveText('Jarrett Allen');
+  await expect(page.locator('.player-hero')).toContainText('Cleveland Cavaliers');
+  // the photo (images are blocked in tests, so its src is removed after the failed load)
+  await expect(page.locator('.player-hero img.pphoto')).toHaveCount(1);
+  const facts = page.locator('.pfacts');
+  await expect(facts.locator('dt')).toContainText(['Age', 'Height / weight', 'College', 'Experience', 'Draft', 'Contract']);
+  await expect(facts).toContainText(/2017: Rd 1, Pk 22/);
+  await expect(facts).toContainText(/\$[\d.]+M this season( · (final year|\d+ years left))?/);
+  // this season's key stats with league ranks, recent games and career tables
+  expect(await page.locator('.tile').count()).toBeGreaterThanOrEqual(3);
+  await expect(page.locator('.tile .rk').first()).toHaveText(/^(T-)?\d+(st|nd|rd|th)$/);
+  await expect(page.locator('h2.sec', { hasText: /^Last \d+ games$/ })).toHaveCount(1);
+  await expect(page.locator('tr.total td').first()).toHaveText('Career');
+  // a recent game opens the game page; the back link returns to the roster
+  await page.locator('section', { has: page.locator('h2', { hasText: /^Last/ }) }).locator('a.plink').first().click();
+  await expect(page).toHaveURL(/#\/g\/nba\/\d+/);
+  await page.goBack();
+  await ready(page, '.player-hero');
+  await page.locator('a.back').click();
+  await expect(page).toHaveURL(/#\/t\/nba\/5\/roster$/);
 });
 
-test('college football roster: Stanford with class years and no draft, contract or college line', async ({ page }) => {
-  await page.goto('/?view=bayarea#/t/college-football/24/roster');
-  await ready(page, '.rcard');
-  const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
-  for (const g of ['Quarterbacks', 'Wide receivers', 'Defensive backs']) expect(groups).toContain(g);
-  expect(await page.locator('.rfacts', { hasText: /^(Freshman|Sophomore|Junior|Senior|Graduate)/ }).count()).toBeGreaterThanOrEqual(20);
-  // the quarterback with the most passing yards is listed even when ESPN's 100-player roster leaves him out
-  const qbs = page.locator('section', { has: page.locator('h2', { hasText: 'Quarterbacks' }) });
-  const yards = (await qbs.locator('.rstats').first().textContent()).match(/([\d,]+) YDS/)?.[1].replace(/,/g, '');
-  expect(Number(yards)).toBeGreaterThan(500);
-  expect(await page.locator('.rfacts', { hasText: 'Stanford' }).count()).toBe(0);
-  await expect(page.locator('.rdraft')).toHaveCount(0);
-  await expect(page.locator('.rload')).toHaveCount(0);
-  await expect(page.locator('.rcontract')).toHaveCount(0);
-  await expect(page.locator('.note')).not.toContainText('contracts');
+// Every sport with a Roster tab: the list opens a player page with a bio and stats.
+const SPORTS = [
+  { name: 'NFL Browns', url: '/#/t/nfl/5/roster', group: 'Quarterbacks', exp: 'Experience' },
+  { name: 'NHL Sharks', url: '/?view=bayarea#/t/nhl/18/roster', group: 'Centers', exp: 'Experience' },
+  { name: 'MLB Guardians', url: '/#/t/mlb/5/roster', group: 'Infielders', exp: 'Experience' },
+  { name: 'WNBA Valkyries', url: '/?view=bayarea#/t/wnba/129689/roster', group: 'Guards', exp: 'Experience' },
+  { name: 'College football Stanford', url: '/?view=bayarea#/t/college-football/24/roster', group: 'Quarterbacks', exp: 'Class' },
+  { name: 'MLS Earthquakes', url: '/?view=bayarea#/t/usa.1/191/roster', group: 'Forwards', exp: 'Age' },
+];
+for (const s of SPORTS) {
+  test(`${s.name}: roster list and a player page`, async ({ page }) => {
+    await page.goto(s.url);
+    await ready(page, 'table.roster');
+    await expect(page.locator('table.roster thead th').last()).toHaveText(s.exp);
+    expect(await page.locator('table.roster a.plink').count()).toBeGreaterThanOrEqual(12);
+    // the first player listed under the group
+    const names = await page.locator('table.roster tbody tr').evaluateAll((trs, group) => {
+      const out = []; let inGroup = false;
+      for (const tr of trs) {
+        if (tr.classList.contains('divider')) { inGroup = tr.textContent.startsWith(group + ' ·'); continue; }
+        if (inGroup) out.push(tr.querySelector('a.plink').getAttribute('href'));
+      }
+      return out;
+    }, s.group);
+    expect(names.length).toBeGreaterThan(0);
+    await page.goto(s.url.replace(/#.*/, names[0]));
+    await ready(page, '.player-hero');
+    await expect(page.locator('.pfacts dt').first()).toBeVisible();
+    await expect(page.locator('.err')).toHaveCount(0);
+    expect(await page.locator('table.pstats').count() + await page.locator('.tile').count()).toBeGreaterThan(0);
+  });
+}
+
+test('box score names open player pages', async ({ page }) => {
+  await page.goto('/#/t/nba/5/schedule');
+  await ready(page, '.srow');
+  if (!(await page.locator('.srow .wl').count())) await page.selectOption('[data-season]', { index: 1 });
+  await page.locator('.srow', { has: page.locator('.wl') }).first().click();
+  await ready(page, '.panel .box');
+  const link = page.locator('.panel .box td.pl a.plink').first();
+  const name = await link.textContent();
+  await link.click();
+  await expect(page).toHaveURL(/#\/p\/nba\/\d+$/);
+  await ready(page, '.player-hero');
+  // the box score shows the short name ("D. Mitchell"); the page shows the full one
+  const last = name.trim().split(' ').pop();
+  await expect(page.locator('.player-hero .tname')).toContainText(last);
 });
 
-test('soccer roster: Earthquakes by position with per-player stats and nationality', async ({ page }) => {
-  await page.goto('/?view=bayarea#/t/usa.1/191/roster');
-  await ready(page, '.rcard');
-  const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
-  expect(groups).toEqual(expect.arrayContaining(['Goalkeepers', 'Defenders', 'Midfielders', 'Forwards']));
-  await expect(page.locator('.rload')).toHaveCount(0, { timeout: 60_000 });
-  expect(await page.locator('.rstats', { hasText: 'APP' }).count()).toBeGreaterThanOrEqual(15);
-  const gk = page.locator('section', { has: page.locator('h2', { hasText: 'Goalkeepers' }) });
-  expect(await gk.locator('.rstats', { hasText: 'SV' }).count()).toBeGreaterThanOrEqual(1);
-  expect(await page.locator('.rfacts', { hasText: /Age \d+ · \w/ }).count()).toBeGreaterThanOrEqual(15);
-  await expect(page.locator('.rdraft')).toHaveCount(0);
-  await expect(page.locator('.note')).toContainText(/Stats are from the \d{4} regular season/);
+test('team stats names open player pages', async ({ page }) => {
+  await page.goto('/#/t/nba/5/stats');
+  await ready(page, '.ptable');
+  await page.locator('.ptable td.pl a.plink').first().click();
+  await expect(page).toHaveURL(/#\/p\/nba\/\d+$/);
+  await ready(page, '.player-hero');
 });
 
-test('roster stat keys can name the stat group, and status groups are kept', async ({ page }) => {
-  await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"events":[]}' }));
-  await page.goto('/#/');
-  await page.waitForFunction(() => typeof rosterStatIndex === 'function');
-  const r = await page.evaluate(() => ({
-    idx: rosterStatIndex({ results: [{ leaders: [{ athlete: { id: 9 }, statistics: [
-      { name: 'passing', stats: [{ name: 'interceptions', value: 4, displayValue: '4' }] },
-      { name: 'defensiveInterceptions', stats: [{ name: 'interceptions', value: 1, displayValue: '1' }] }] }] }] })['9'],
-    statuses: normalizeRoster('nfl', { athletes: [{ position: 'offense', items: [{ id: 1, displayName: 'A' }] },
-      { position: 'injuredReserveOrOut', items: [{ id: 2, displayName: 'B' }] }, { position: 'practiceSquad', items: [{ id: 3, displayName: 'C' }] }] })
-      .map(p => p.listStatus),
-  }));
-  expect(r.idx['passing.interceptions'].value).toBe(4);
-  expect(r.idx['defensiveInterceptions.interceptions'].value).toBe(1);
-  expect(r.statuses).toEqual(['', 'Injured reserve / out', 'Practice squad']);
+test('a failed refresh keeps the last good player page and says ESPN is delayed', async ({ page }) => {
+  await page.goto('/#/p/nba/4066328');
+  await ready(page, '.player-hero');
+  const tables = await page.locator('table.pstats').count();
+  await page.evaluate(() => { for (const c of Object.values(playerCaches)) for (const e of c.values()) e.at -= 2 * H; });
+  await page.route(/athletes\/4066328/, r => r.fulfill({ status: 503, body: '' }));
+  await page.locator('#refresh').click();
+  await expect(page.locator('#updated')).toHaveText('ESPN updates delayed');
+  await expect(page.locator('.player-hero .tname')).toHaveText('Jarrett Allen');
+  await expect(page.locator('table.pstats')).toHaveCount(tables);
 });
 
 test('a failed roster refresh keeps the last good roster and says ESPN is delayed', async ({ page }) => {
   await page.goto('/#/t/nba/5/roster');
-  await ready(page, '.rcard');
-  const before = await page.locator('.rcard').count();
-  // age the saved roster past its refresh time, then have ESPN fail
-  await page.evaluate(() => { for (const c of [rosterCache, rosterStatsCache]) for (const e of c.values()) e.at -= 7 * H; });
-  await page.route(/\/teams\/5\/(roster|athletes\/statistics)/, r => r.fulfill({ status: 503, body: '' }));
+  await ready(page, 'table.roster');
+  const before = await page.locator('table.roster a.plink').count();
+  await page.evaluate(() => { for (const e of rosterCache.values()) e.at -= 7 * H; });
+  await page.route(/\/teams\/5\/roster/, r => r.fulfill({ status: 503, body: '' }));
   await page.locator('.tab', { hasText: 'Schedule' }).click();
   await ready(page, '.srow');
   await page.locator('.tab', { hasText: 'Roster' }).click();
-  await ready(page, '.rcard');
-  await expect(page.locator('.rcard')).toHaveCount(before);
+  await ready(page, 'table.roster');
+  await expect(page.locator('table.roster a.plink')).toHaveCount(before);
   await expect(page.locator('#updated')).toHaveText('ESPN updates delayed');
 });
 
-test('roster formatting and data shaping', async ({ page }) => {
+test('roster and player data shaping', async ({ page }) => {
   await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"events":[]}' }));
   await page.goto('/#/');
-  await page.waitForFunction(() => typeof normalizeRoster === 'function');
-  const r = await page.evaluate(() => {
-    const data = { athletes: [
-      { id: 1, displayName: 'Jarrett Allen', jersey: '31', position: { abbreviation: 'C' }, age: 28, headshot: { href: 'https://a.espncdn.com/x.png' },
-        birthPlace: { city: 'Round Rock', state: 'TX', country: 'USA' }, college: { shortName: 'Texas' },
-        contract: { salary: 28000000, yearsRemaining: 3, active: true, season: { year: 2027 } } },
-      { id: 2, displayName: 'Mario Hezonja', position: { abbreviation: 'F' }, age: 31, birthPlace: { city: 'Dubrovnik', country: 'Croatia' } },
-    ] };
-    const [a, b] = normalizeRoster('nba', data);
-    return {
-      a, b,
-      grouped: normalizeRoster('nba', { athletes: [{ position: 'offense', items: [{ id: 7, displayName: 'QB One' }] }] }).map(p => p.id),
-      money: [fmtMoney(28000000), fmtMoney(3660000), fmtMoney(950000), fmtMoney(0)],
-      contracts: [fmtContract({ salary: 42300000, years: 1 }), fmtContract({ salary: 50100000, years: 2 }), fmtContract(null)],
-      drafts: [fmtDraft({ year: 2017, round: 1, pick: 13, team: 'DEN' }), fmtDraft({ undrafted: true }), fmtDraft(null)],
-      stats: rosterStatIndex({ results: [{ leaders: [{ athlete: { id: 1 }, statistics: [{ stats: [{ name: 'avgPoints', value: 12.6, displayValue: '12.6' }] }] }] }] }),
-    };
-  });
-  expect(r.a).toMatchObject({ id: '1', name: 'Jarrett Allen', jersey: '31', pos: 'C', age: 28, birthplace: 'Round Rock, TX', college: 'Texas',
-    contract: { salary: 28000000, years: 3 } });
-  expect(r.b).toMatchObject({ birthplace: 'Dubrovnik, Croatia', college: '', contract: null, photo: '' });
-  expect(r.grouped).toEqual(['7']);
-  expect(r.money).toEqual(['$28M', '$3.66M', '$950K', '']);
-  expect(r.contracts).toEqual(['$42.3M this season · final year', '$50.1M this season · 2 years left', '']);
-  expect(r.drafts).toEqual(['Drafted 2017 · Rd 1, Pick 13 by DEN', 'Undrafted', '']);
-  expect(r.stats).toEqual({ '1': { avgPoints: { value: 12.6, display: '12.6' } } });
+  await page.waitForFunction(() => typeof playerGames === 'function');
+  const r = await page.evaluate(() => ({
+    exp: [fmtExperience({ years: 0 }, 'years'), fmtExperience({ years: 1 }, 'years'), fmtExperience({ years: 7 }, 'years'),
+      fmtExperience({ classYear: 'Junior' }, 'class'), fmtExperience({ age: 24 }, 'age'), fmtExperience({ years: null }, 'years')],
+    contract: [fmtContract({ salary: 28e6, yearsRemaining: 3 }), fmtContract({ salary: 950e3, yearsRemaining: 1 }), fmtContract({ salary: 0 })],
+    dob: playerDOB('21/4/1998').toISOString().slice(0, 10),
+    statuses: normalizeRoster({ athletes: [{ position: 'offense', items: [{ id: 1, displayName: 'A' }] },
+      { position: 'injuredReserveOrOut', items: [{ id: 2, displayName: 'B' }] }] }).map(p => p.listStatus),
+    games: playerGames({ labels: ['PTS'], events: {
+      a: { gameDate: '2026-11-01T00:00Z', atVs: 'vs', opponent: { abbreviation: 'CHI' }, gameResult: 'W', score: '1-0' },
+      b: { gameDate: '2026-11-03T00:00Z', atVs: '@', opponent: { abbreviation: 'NYK' }, gameResult: 'L', score: '0-1' },
+      p: { gameDate: '2026-10-01T00:00Z', atVs: '@', opponent: { abbreviation: 'BOS' } } },
+      seasonTypes: [{ displayName: '2026-27 Regular Season', categories: [{ type: 'event', events: [{ eventId: 'a', stats: ['10'] }, { eventId: 'b', stats: ['20'] }] }] },
+        { displayName: '2026-27 Preseason', categories: [{ type: 'event', events: [{ eventId: 'p', stats: ['5'] }] }] }] }).games.map(g => [g.id, g.opp, g.stats[0]]),
+    undrafted: [playerBio('nba', { athlete: { id: 1, displayName: 'X' } }).draft, playerBio('mlb', { athlete: { id: 1, displayName: 'X' } }).draft],
+  }));
+  expect(r.exp).toEqual(['Rookie', '1 year', '7 years', 'Junior', 'Age 24', '']);
+  expect(r.contract).toEqual(['$28M this season · 3 years left', '$950K this season · final year', '']);
+  expect(r.dob).toMatch(/^1998-04-2[01]$/);
+  expect(r.statuses).toEqual(['', 'Injured reserve / out']);
+  expect(r.games).toEqual([['b', 'NYK', '20'], ['a', 'CHI', '10']]);
+  expect(r.undrafted).toEqual(['Undrafted', '']);
 });

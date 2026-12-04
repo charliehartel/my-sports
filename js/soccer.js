@@ -93,7 +93,7 @@ function soccerBox(g){
   if (!rs.length) return `<div class="empty">Lineups aren't available yet.</div>`;
   const statOf = (p, ab) => (p.stats || []).find(x => x.abbreviation === ab)?.displayValue ?? '';
   const played = p => p.starter || p.subbedIn;
-  const name = p => esc(p.athlete?.shortName || p.athlete?.displayName);
+  const name = p => playerLink(g.league, p.athlete?.id, esc(p.athlete?.shortName || p.athlete?.displayName));
   const table = (title, list, cols) => !list.length ? '' : `<div class="grp-title">${esc(title)}</div><div class="tablewrap"><table><thead><tr><th>Player</th>${cols.map(([, l, d]) => `<th title="${esc(d)}">${esc(l)}</th>`).join('')}</tr></thead>
     <tbody>${list.map(p => `<tr><td class="pl">${name(p)}<span class="pos">${esc(p.position?.abbreviation || '')}</span>${p.subbedIn ? '<span class="pos" title="Came on as a substitute">sub</span>' : ''}${p.subbedOut ? '<span class="pos" title="Substituted off">off</span>' : ''}</td>${cols.map(([ab]) => `<td>${esc(statOf(p, ab))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   return rs.map(r => {

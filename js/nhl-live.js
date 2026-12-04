@@ -266,7 +266,7 @@ function nhlThreeStars(g){
   const goalie = n => fa.find(f => f.name === n)?.athlete;
   const w = goalie('winningGoalie'), l = goalie('losingGoalie');
   return `<div class="box"><h3>Three stars</h3><ul class="pvl">${stars.map(({ label, f }) => `<li><div class="top"><span class="star star3">${'★'.repeat(label === '1st' ? 1 : label === '2nd' ? 2 : 3)}</span>
-      <span class="small" style="display:inline-block;flex:none;width:4.2em">${esc(label)} star</span>${img(teamLogoById(g, f.team?.id || f.athlete?.team?.id), 'logo', '')}<span class="nm">${esc(f.athlete.displayName)}</span></div>
+      <span class="small" style="display:inline-block;flex:none;width:4.2em">${esc(label)} star</span>${img(teamLogoById(g, f.team?.id || f.athlete?.team?.id), 'logo', '')}<span class="nm">${playerLink('nhl', f.athlete.id, esc(f.athlete.displayName))}</span></div>
       <div class="meta">${esc(nhlBoxLine(g, f.athlete.id))}</div></li>`).join('')}</ul>
     ${w || l ? `<div class="note">${w ? `Win: ${esc(w.displayName)}` : ''}${w && l ? ' · ' : ''}${l ? `Loss: ${esc(l.displayName)}` : ''}</div>` : ''}</div>`;
 }

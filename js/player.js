@@ -1,0 +1,176 @@
+/* ---------- Player page ----------
+   #/p/{league}/{id}: photo, bio (age, birthplace, college, experience, draft, contract), this season's key stats with
+   league ranks, the last ten games, and career stats by season. Any player name with a link opens it (playerLink).
+   Data, each through readSnapshot + cachedResponse (shared requests, and a failed refresh keeps the last good answer):
+   - the athlete overview (site web API): bio, draft, team and the season summary with ranks
+   - the athlete's stats (site web API): every stat table by season, with career totals
+   - the athlete's game log (site web API): this season's games
+   - for the NBA and NFL, this season's contract (core API) */
+
+const PLAYER_MS = 30 * 60e3;   // stats and games: refreshed on a later visit
+const PLAYER_BIO_MS = 6 * H;   // contracts change rarely
+const PLAYER_GAMES = 10;
+const WEB_API = 'https://site.web.api.espn.com/apis/common/v3/sports';
+const CORE_API = 'https://sports.core.api.espn.com/v2/sports';
+// ESPN lists contracts only for these leagues, and its draft records there are complete enough that a missing draft
+// means undrafted. Elsewhere a missing draft shows nothing rather than a wrong claim.
+const PLAYER_CONTRACTS = new Set(['nba', 'nfl']);
+const PLAYER_UNDRAFTED = new Set(['nba', 'nfl']);
+
+const playerCaches = { overview:new Map(), stats:new Map(), log:new Map(), contract:new Map() };
+let pview = {};
+
+function playerLink(league, id, inner){
+  if (!id || !SPORT[league]) return inner;
+  return `<a class="plink" href="#/p/${esc(league)}/${esc(id)}">${inner}</a>`;
+}
+// The last good answer for a URL: shared with any request already under way, reused while fresh.
+function snapshotJSON(cache, url, maxAge){
+  return readSnapshot(cache, url, () => cachedResponse(cache, url, maxAge, () => getJSON(url)));
+}
+const playerUrl = (league, id, part = '') => `${WEB_API}/${SPORT[league]}/${league}/athletes/${id}${part}`;
+
+// "$28M", "$950K"
+function fmtMoney(n){
+  if (!(n > 0)) return '';
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(n >= 1e7 ? 1 : 2).replace(/\.?0+$/, '')}M`;
+  return `$${Math.round(n / 1e3)}K`;
+}
+// "$28M this season · 3 years left"
+function fmtContract(c){
+  if (!(c?.salary > 0)) return '';
+  const yrs = !Number.isFinite(c.yearsRemaining) ? '' : c.yearsRemaining <= 1 ? 'final year' : `${c.yearsRemaining} years left`;
+  return [`${fmtMoney(c.salary)} this season`, yrs].filter(Boolean).join(' · ');
+}
+// ESPN's "21/4/1998" (day/month/year) as a date
+function playerDOB(s){
+  const m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
+}
+
+// Pure shaping: ESPN replies in, the page's shape out.
+function playerBio(league, data){
+  const a = data?.athlete;
+  if (!a?.id) return null;
+  const dob = playerDOB(a.displayDOB);
+  return {
+    id:String(a.id), name:a.displayName || a.fullName || '', jersey:a.jersey || '',
+    pos:a.position?.abbreviation || '', posName:a.position?.displayName || '',
+    photo:safeUrl(a.headshot?.href || ''), team:a.team?.id ? a.team : null,
+    age:Number.isFinite(a.age) ? a.age : null, dob,
+    birthplace:a.displayBirthPlace || '', college:a.college?.name || a.college?.shortName || '',
+    height:a.displayHeight || '', weight:a.displayWeight || '', experience:a.displayExperience || '',
+    draft:a.displayDraft || (PLAYER_UNDRAFTED.has(league) && a.active !== false ? 'Undrafted' : ''),
+    status:a.status?.type && a.status.type !== 'active' ? a.status.name || '' : '',
+    injury:(a.injuries || [])[0]?.status || '',
+    seasonTitle:a.statsSummary?.displayName || '',
+    summary:(a.statsSummary?.statistics || []).filter(s => s.displayValue != null).map(s => ({
+      label:s.abbreviation || s.shortDisplayName || s.name, tip:s.displayName || s.description || '', value:s.displayValue,
+      rank:/^(tied-)?\d+(st|nd|rd|th)$/i.test(s.rankDisplayValue || '') ? s.rankDisplayValue.replace(/^tied-/i, 'T-') : '',
+    })),
+    seasonYear:data.season?.year || null,
+  };
+}
+// Every stat table: one row per season (newest first), plus the career totals.
+function playerCareer(data){
+  const teams = data?.teams || {};
+  const abbr = slug => teams[slug]?.abbreviation || '';
+  return (data?.categories || []).filter(c => (c.statistics || []).length).map(c => {
+    const rows = [...c.statistics].sort((a, b) => (b.season?.year || 0) - (a.season?.year || 0))
+      .map(s => ({ season:s.season?.displayName || String(s.season?.year || ''), team:abbr(s.teamSlug), stats:s.stats || [] }));
+    // a season split across teams (a trade) also has a combined row without a team
+    for (const r of rows) if (!r.team && rows.some(x => x !== r && x.season === r.season)) r.team = 'Total';
+    return { title:(c.displayName || c.name || '').trim(), labels:c.labels || [], tips:c.displayNames || [], rows, totals:c.totals || null };
+  });
+}
+// The most recent games, newest first. Preseason games only when there is nothing else.
+function playerGames(data, n = PLAYER_GAMES){
+  const types = data?.seasonTypes || [];
+  const regular = types.filter(t => !/preseason|spring/i.test(t.displayName || ''));
+  const seen = new Map();
+  for (const t of regular.length ? regular : types) for (const c of t.categories || []) {
+    if (c.type && c.type !== 'event') continue;
+    for (const e of c.events || []) if (!seen.has(e.eventId)) seen.set(e.eventId, { stats:e.stats || [], season:t.displayName || '' });
+  }
+  const games = [...seen].map(([id, x]) => {
+    const e = data.events?.[id];
+    if (!e) return null;
+    return { id, date:new Date(e.gameDate), at:e.atVs || '', opp:e.opponent?.abbreviation || e.opponent?.displayName || '',
+      oppId:e.opponent?.id || '', result:e.gameResult || '', score:e.score || '', stats:x.stats };
+  }).filter(g => g && !isNaN(g.date));
+  return { labels:data?.labels || [], tips:data?.displayNames || [], games:games.sort((a, b) => b.date - a.date).slice(0, n) };
+}
+
+async function showPlayer(league, id){
+  const active = beginPageLoad();
+  const fresh = pview.league !== league || pview.id !== id;
+  const p = pview = fresh ? { league, id } : pview;
+  if (!p.bio) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading player…</div>`;
+  try {
+    const optional = r => r.catch(() => null);
+    const overview = snapshotJSON(playerCaches.overview, playerUrl(league, id), PLAYER_MS);
+    const contract = PLAYER_CONTRACTS.has(league) ? optional(overview.then(o => {
+      const year = o.value?.season?.year;
+      if (!year) return null;
+      return snapshotJSON(playerCaches.contract, `${CORE_API}/${SPORT[league]}/leagues/${league}/athletes/${id}/contracts/${year}`, PLAYER_BIO_MS);
+    })) : null;
+    const [ov, stats, log, deal] = await Promise.all([overview, optional(snapshotJSON(playerCaches.stats, playerUrl(league, id, '/stats'), PLAYER_MS)),
+      optional(snapshotJSON(playerCaches.log, playerUrl(league, id, '/gamelog'), PLAYER_MS)), contract]);
+    if (!active()) return;
+    const bio = playerBio(league, ov.value);
+    if (!bio) throw new Error('player unavailable');
+    Object.assign(p, { bio, career:playerCareer(stats?.value), log:playerGames(log?.value),
+      contract:deal?.value?.active !== false ? fmtContract(deal?.value) : '' });
+    renderPlayer();
+    // the bio is required; stats and games show what loaded, and a stale or missing part says ESPN is delayed
+    if (ov.stale || !stats || stats.stale || !log || log.stale) $('#updated').textContent = 'ESPN updates delayed';
+    else setUpdated();
+  } catch (e) {
+    if (!active()) return;
+    $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="err">Couldn't load this player (${esc(e.message)}). Pull to refresh or tap ↻.</div>`;
+  }
+}
+
+function statTable(labels, tips, rows, first){
+  const head = `<tr><th>${esc(first)}</th>${labels.map((l, i) => `<th title="${esc(tips[i] || '')}">${esc(l)}</th>`).join('')}</tr>`;
+  return `<div class="tablewrap"><table class="pstats"><thead>${head}</thead><tbody>${rows.join('')}</tbody></table></div>`;
+}
+
+function renderPlayer(){
+  const { league, bio:b, career, log, contract } = pview;
+  const t = b.team, color = hexColor(t?.color) || 'var(--accent)';
+  document.title = `${b.name} · ${APP_NAME}`;
+  const back = t ? `<a class="back" href="#/t/${esc(league)}/${esc(t.id)}/roster">← ${esc(t.displayName || 'Team')} roster</a>` : `<a class="back" href="#/">← All games</a>`;
+  const meta = [b.jersey ? `#${b.jersey}` : '', b.posName || b.pos].filter(Boolean).join(' · ');
+  const facts = [
+    ['Age', b.age != null ? `${b.age}${b.dob ? ` (born ${b.dob.toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' })})` : ''}` : ''],
+    ['Height / weight', [b.height, b.weight].filter(Boolean).join(', ')],
+    ['Birthplace', b.birthplace],
+    ['College', b.college],
+    ['Experience', b.experience],
+    ['Draft', b.draft],
+    ['Contract', contract],
+  ].filter(([, v]) => v);
+  const summary = b.summary.length ? `<section><h2 class="sec">${esc(b.seasonTitle || 'This season')}</h2><div class="tiles">${b.summary.map(s => `<div class="tile${s.rank ? ' ranked' : ''}" title="${esc(s.tip)}">
+      <div class="tv num">${esc(s.value)}</div><div class="tl">${esc(s.label)}</div>${s.rank ? `<span class="rk">${esc(s.rank)}</span>` : ''}</div>`).join('')}</div>
+      ${b.summary.some(s => s.rank) ? '<div class="note">Bottom right: rank in the league.</div>' : ''}</section>` : '';
+  const games = log.games.length ? `<section><h2 class="sec">Last ${log.games.length} games</h2>${statTable(log.labels, log.tips, log.games.map(g => `<tr>
+      <td class="pl"><a class="plink" href="#/g/${esc(league)}/${esc(g.id)}">${esc(shortDate(g.date))} ${esc(g.at)} ${esc(g.opp)}</a>
+      <span class="wl ${esc(g.result)}">${esc(g.result)}</span> <span class="pos">${esc(g.score)}</span></td>
+      ${log.labels.map((_, i) => `<td>${esc(g.stats[i] ?? '')}</td>`).join('')}</tr>`), 'Game')}</section>` : '';
+  // the first career table is open; the rest (totals, advanced, postseason) are one tap away
+  const careerHtml = career.map((c, i) => `${i ? `<details class="drive acc pmore"><summary><div class="res">${esc(c.title)}</div><span class="small">${c.rows.length} season${c.rows.length === 1 ? '' : 's'}</span></summary>` : `<section><h2 class="sec">${esc(c.title)}</h2>`}${statTable(c.labels, c.tips, [
+      ...c.rows.map(r => `<tr><td class="pl">${esc(r.season)}${r.team ? `<span class="pos">${esc(r.team)}</span>` : ''}</td>${c.labels.map((_, i) => `<td>${esc(r.stats[i] ?? '')}</td>`).join('')}</tr>`),
+      c.totals ? `<tr class="total"><td>Career</td>${c.labels.map((_, i) => `<td>${esc(c.totals[i] ?? '')}</td>`).join('')}</tr>` : '',
+    ], 'Season')}${i ? '</details>' : '</section>'}`).join('');
+  $('#app').innerHTML = `${back}
+    <div class="team-hero player-hero" style="--tc:${color}">
+      ${b.photo ? `<img class="pphoto" src="${esc(b.photo)}" alt="" onerror="this.removeAttribute('src')">` : `<span class="pphoto ph">${esc((b.name.match(/\b\w/g) || []).slice(0, 2).join(''))}</span>`}
+      <div><div class="tname">${esc(b.name)}</div>
+      <div class="small">${esc(meta)}${t ? ` · ${teamLink(league, t, esc(t.displayName || t.abbreviation))}` : ''}</div>
+      ${b.injury || b.status ? `<span class="tagx out">${esc(b.injury || b.status)}</span>` : ''}</div>
+    </div>
+    ${facts.length ? `<dl class="kv pfacts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+    ${summary}${games}${careerHtml}
+    ${!summary && !games && !careerHtml ? '<div class="empty">No stats for this player yet.</div>' : ''}`;
+}

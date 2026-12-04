@@ -14,7 +14,7 @@ function renderPreview(g){
   const ld = leaders(g); if (ld) out.push(ld.replace('Top performers', 'Season leaders'));
   const inj = (s.injuries || []).filter(t => (t.injuries || []).length);
   if (inj.length) out.push(`<div class="box"><h3>Injury report</h3><div class="two">${inj.map(t => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.team?.displayName)}</div>
-    <ul class="plays">${t.injuries.slice(0, 12).map(i => `<li style="grid-template-columns:1fr auto"><span>${esc(i.athlete?.displayName)} <span class="small">${esc(i.athlete?.position?.abbreviation || '')}</span></span><span class="small">${esc(i.status || i.type?.description || '')}</span></li>`).join('')}</ul></div>`).join('')}</div></div>`);
+    <ul class="plays">${t.injuries.slice(0, 12).map(i => `<li style="grid-template-columns:1fr auto"><span>${playerLink(g.league, i.athlete?.id, esc(i.athlete?.displayName))} <span class="small">${esc(i.athlete?.position?.abbreviation || '')}</span></span><span class="small">${esc(i.status || i.type?.description || '')}</span></li>`).join('')}</ul></div>`).join('')}</div></div>`);
   const ser = s.seasonseries?.find(series => series.type === 'head-to-head' || series.type === 'season');
   if (ser?.summary) out.push(`<div class="box"><h3>${ser.type === 'head-to-head' ? 'Head-to-head' : 'Regular season series'}</h3><div>${esc(ser.summary)}</div></div>`);
   if (g.state === 'pre') out.push(`<div class="note">Box score, gamecast and play-by-play appear here once the game starts. This page checks for the start every minute in the last hour before the game.</div>`);
@@ -223,7 +223,7 @@ function nhlOutTonight(g){
       const meta = [r.why, back && !isNaN(back) ? `expected back ${shortDate(back)}` : ''].filter(Boolean).join(' · ');
       // the group says it; only an unusual status (day-to-day, questionable) gets its own tag
       const odd = r.grp === 'out' && !/^out$/i.test(r.tag);
-      return `<li><div class="top"><span class="nm">${esc(r.name)}</span><span class="small">${esc(r.pos || '')}</span>${odd ? `<span class="tagx">${esc(r.tag)}</span>` : ''}</div>
+      return `<li><div class="top"><span class="nm">${r.grp === 'scr' ? esc(r.name) : playerLink('nhl', r.id, esc(r.name))}</span><span class="small">${esc(r.pos || '')}</span>${odd ? `<span class="tagx">${esc(r.tag)}</span>` : ''}</div>
         ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}<div class="meta">${esc(nhlStatLine(t.id, r.id) || 'Loading stats…')}</div></li>`;
     };
     return NHL_OUT_GROUPS.map(([k, label]) => {
@@ -562,7 +562,7 @@ function pxOut(g){
     return `<ul class="pvl">${list.map(({ i, f }) => {
       const back = i.details?.returnDate ? new Date(i.details.returnDate + 'T12:00:00') : null;
       const meta = [[i.details?.type, i.details?.detail].filter(Boolean).join(', '), back && !isNaN(back) ? `expected back ${shortDate(back)}` : ''].filter(Boolean).join(' · ');
-      return `<li><div class="top"><span class="nm">${esc(i.athlete?.displayName)}</span><span class="small">${esc(i.athlete?.position?.abbreviation || '')}</span><span class="tagx ${/questionable|day-to-day|probable/i.test(i.status || '') ? '' : 'out'}">${esc(i.status || 'Injured')}</span></div>
+      return `<li><div class="top"><span class="nm">${playerLink(g.league, i.athlete?.id, esc(i.athlete?.displayName))}</span><span class="small">${esc(i.athlete?.position?.abbreviation || '')}</span><span class="tagx ${/questionable|day-to-day|probable/i.test(i.status || '') ? '' : 'out'}">${esc(i.status || 'Injured')}</span></div>
         ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}<div class="meta">${esc(f ? f.line : statsStatus)}</div></li>`;
     }).join('')}</ul>`;
   };

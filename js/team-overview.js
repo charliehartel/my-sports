@@ -495,7 +495,7 @@ function renderInjuryReport(o){
         const back = r.back ? new Date(r.back + 'T12:00:00') : null;
         const meta = [r.injury, back && !isNaN(back) ? `expected back ${shortDate(back)}` : ''].filter(Boolean).join(' · ');
         const odd = (k === 'out' && !/^out$/i.test(r.status)) || (k === 'other');
-        return `<li><div class="top"><span class="nm">${esc(r.name)}</span><span class="small">${esc(r.pos)}</span>${odd ? `<span class="tagx">${esc(r.status)}</span>` : ''}</div>
+        return `<li><div class="top"><span class="nm">${playerLink(tview.league, r.id, esc(r.name))}</span><span class="small">${esc(r.pos)}</span>${odd ? `<span class="tagx">${esc(r.status)}</span>` : ''}</div>
           ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${r.note ? `<div class="meta inj-note">${esc(r.note)}</div>` : ''}</li>`;
       }).join('')}</ul></div>`;
     }).join('');
@@ -639,7 +639,7 @@ function renderOverviewStreaks(overview){
       : 'Checking recent games…';
   return `<section class="ov-part team-streaks" aria-labelledby="team-streaks-heading"><h3 id="team-streaks-heading">Player streaks</h3>
     ${context ? `<div class="ov-sub">${esc(context)}</div>` : ''}
-    ${list.length ? `<ul class="pvl">${list.map(p => `<li><div class="top"><span class="nm">${esc(p.name)}</span>
+    ${list.length ? `<ul class="pvl">${list.map(p => `<li><div class="top"><span class="nm">${playerLink(tview.league, p.id, esc(p.name))}</span>
       <span class="small">${esc(p.pos || '')}</span></div>${p.streaks.map(s => `<div class="meta">${esc(s.text)}</div>`).join('')}</li>`).join('')}</ul>`
       : `<div class="small">${esc(empty)}</div>`}
     ${data?.incomplete ? '<div class="note">Some recent game data is unavailable.</div>' : ''}</section>`;
@@ -979,10 +979,10 @@ function renderTeam(){
     <div class="tabs" role="tablist">
       ${local ? `<a class="tab" role="tab" href="${href}" aria-selected="${tview.tab === 'overview'}">Overview</a>` : ''}
       <a class="tab" role="tab" href="${href}${local ? '/schedule' : ''}" aria-selected="${tview.tab === 'schedule'}">Schedule</a>
-      ${hasRoster(league) ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/roster" aria-selected="${tview.tab === 'roster'}">Roster</a>` : ''}
       <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/stats" aria-selected="${tview.tab === 'stats'}">Team Stats</a>
       <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/standings" aria-selected="${tview.tab === 'standings'}">Standings</a>
       ${myTeamKey() ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/news" aria-selected="${tview.tab === 'news'}">News</a>` : ''}
+      ${hasRoster(league) ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/roster" aria-selected="${tview.tab === 'roster'}">Roster</a>` : ''}
     </div>${body}`;
   wireTeam();
   wireNews();
