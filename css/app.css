@@ -498,3 +498,18 @@ details.acc .tablewrap{max-width:620px}
 }
 .lga{color:var(--live);font-weight:700}
 .lrk{font-size:12px;color:var(--muted);white-space:nowrap}
+
+/* Roster tab */
+.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.rcard{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:start;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;box-shadow:var(--shadow)}
+.rphoto{width:64px;height:64px;border-radius:50%;object-fit:cover;object-position:top;background:var(--surface-2)}
+.rphoto.ph{display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--muted)}
+.rbody{min-width:0}
+.rname{font-weight:700;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.rmeta{font-size:12px;font-weight:600;color:var(--faint)}
+.rstats{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;color:var(--muted);margin-top:4px}
+.rstats b{color:var(--text);font-variant-numeric:tabular-nums}
+.rfacts{font-size:12px;color:var(--muted);margin-top:6px}
+.rdraft{font-size:12px;color:var(--muted);margin-top:2px}
+.rload{color:var(--faint)}
+.rcontract{font-size:12px;font-weight:600;color:var(--good);margin-top:4px}

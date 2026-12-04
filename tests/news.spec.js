@@ -69,7 +69,7 @@ test('Cleveland team pages have a News tab; other teams do not', async ({ page }
   for (const t of titles) expect(t).toMatch(/Browns/);
   await page.goto('/#/t/nba/18');
   await ready(page, '.team-hero');
-  await expect(page.locator('.tab')).toHaveText(['Schedule', 'Team Stats', 'Standings']);
+  await expect(page.locator('.tab')).toHaveText(['Schedule', 'Roster', 'Team Stats', 'Standings']);
 });
 
 test('before the first collection run, the news section says so', async ({ page }) => {

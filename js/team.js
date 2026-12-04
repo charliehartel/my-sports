@@ -52,7 +52,7 @@ async function showTeam(league, id, tab, refresh = false){
   const team = tview = { ...tview, tab:tab || 'schedule' };
   if (team.l10?.loading || !team.stats) team.l10 = null;
   if (fresh) Object.assign(team, { league, id, schedCurrent:null, statCurrent:null, season:null, info:null, sched:null, stats:null, players:null, statSeason:null, stype:2, nba:null, l10:null, cat:null, sort:null, allCols:false, note:'',
-    stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null, overview:null, rookieLeadersOpen:false });
+    stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null, overview:null, rookieLeadersOpen:false, roster:null });
   if (!tview.info) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading team…</div>`;
   const base = `${API}/${SPORT[league]}/${league}/teams/${id}`;
   const maxAge = refresh ? 0 : SCHEDULE_MS;
@@ -67,12 +67,13 @@ async function showTeam(league, id, tab, refresh = false){
     else if (team.tab === 'overview') await loadTeamOverview(team, base, maxAge, active);
     else if (team.tab === 'standings') await loadStandings(team, refresh);
     else if (team.tab === 'news') await loadNews();
+    else if (team.tab === 'roster') await loadRoster(team, active);
     else if (isSoccer(league)) await loadSoccerStats(team, active);
     else await loadTeamStats(team, base, maxAge);
     if (!active() || (team.tab === 'overview' && document.hidden)) return;
     renderTeam();
     if ((team.tab === 'schedule' && team.schedDelayed) || (team.tab === 'standings' && team.standDelayed)
-      || (team.tab === 'overview' && team.overview.delayed)) {
+      || (team.tab === 'overview' && team.overview.delayed) || (team.tab === 'roster' && team.rosterDelayed)) {
       $('#updated').textContent = 'ESPN updates delayed';
     } else setUpdated();
     if (team.tab === 'stats' && team.ranksLoading) loadTeamRanks(team, active);
