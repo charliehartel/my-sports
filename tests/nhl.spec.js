@@ -7,7 +7,7 @@ test.describe('San Jose Sharks (NHL)', () => {
     await ready(page, '.team-hero');
     await expect(page.locator('.team-hero')).toContainText('San Jose Sharks');
     // no News tab: news only covers teams on the home screen
-    await expect(page.locator('.tab')).toHaveText(['Schedule', 'Team Stats', 'Standings']);
+    await expect(page.locator('.tab')).toHaveText(['Schedule', 'Roster', 'Team Stats', 'Standings']);
     if (!(await page.locator('.srow .wl').count())) {
       await page.selectOption('[data-season]', { index: 1 });
       await expect(page.locator('.srow .wl').first()).toBeVisible();

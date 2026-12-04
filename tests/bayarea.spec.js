@@ -19,7 +19,7 @@ test('Bay Area view shows its seven teams and its own title', async ({ page }) =
   await page.locator('.qteam', { hasText: 'Sharks' }).click();
   await expect(page).toHaveURL(/\?view=bayarea#\/t\/nhl\/18$/);
   await ready(page, '.team-hero');
-  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Team Stats', 'Standings', 'News']);
+  await expect(page.locator('.tab')).toHaveText(['Overview', 'Schedule', 'Roster', 'Team Stats', 'Standings', 'News']);
   await expect(page).toHaveTitle('San Jose Sharks · My Sports');
 });
 

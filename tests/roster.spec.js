@@ -51,6 +51,21 @@ test.describe('NFL roster', () => {
   });
 });
 
+test('NHL roster: Sharks centers, wingers, defense and goalies, no contracts', async ({ page }) => {
+  await page.goto('/?view=bayarea#/t/nhl/18/roster');
+  await ready(page, '.rcard');
+  const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
+  for (const g of ['Centers', 'Defense', 'Goalies']) expect(groups).toContain(g);
+  const goalies = page.locator('section', { has: page.locator('h2', { hasText: 'Goalies' }) });
+  expect(await goalies.locator('.rstats', { hasText: 'SV%' }).count()).toBeGreaterThanOrEqual(1);
+  const centers = page.locator('section', { has: page.locator('h2', { hasText: 'Centers' }) });
+  expect(await centers.locator('.rstats', { hasText: 'FO%' }).count()).toBeGreaterThanOrEqual(3);
+  await expect(page.locator('.rload')).toHaveCount(0, { timeout: 60_000 });
+  expect(await page.locator('.rdraft').count()).toBeGreaterThanOrEqual(15);
+  await expect(page.locator('.rcontract')).toHaveCount(0);
+  await expect(page.locator('.note')).toContainText("ESPN doesn't list contracts for this league.");
+});
+
 test('roster stat keys can name the stat group, and status groups are kept', async ({ page }) => {
   await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"events":[]}' }));
   await page.goto('/#/');

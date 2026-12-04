@@ -43,6 +43,20 @@ const ROSTER_SPORTS = {
     contracts: true,
   },
 };
+ROSTER_SPORTS.nhl = {
+  stats: [['offensive.points', 'PTS'], ['offensive.goals', 'G'], ['offensive.assists', 'A'], ['general.plusMinus', '+/-'],
+          ['general.timeOnIcePerGame', 'TOI'], ['offensive.shotsTotal', 'S'], ['offensive.powerPlayGoals', 'PPG']],
+  groups: [
+    { label:'Centers', pos:/^C$/, stats:[['offensive.points', 'PTS'], ['offensive.goals', 'G'], ['offensive.assists', 'A'], ['general.plusMinus', '+/-'],
+      ['general.timeOnIcePerGame', 'TOI'], ['offensive.faceoffPercent', 'FO%']] },
+    { label:'Wingers', pos:/^(LW|RW|W|F)$/ },
+    { label:'Defense', pos:/^D$/, stats:[['offensive.points', 'PTS'], ['offensive.goals', 'G'], ['offensive.assists', 'A'], ['general.plusMinus', '+/-'],
+      ['general.timeOnIcePerGame', 'TOI'], ['penalties.penaltyMinutes', 'PIM']] },
+    { label:'Goalies', pos:/^G$/, stats:[['general.games', 'GP'], ['general.wins', 'W'], ['general.losses', 'L'], ['defensive.overtimeLosses', 'OTL'],
+      ['defensive.avgGoalsAgainst', 'GAA'], ['defensive.savePct', 'SV%']] },
+  ],
+  contracts: false,
+};
 // ESPN's roster groups that are a status, not a position: these players get their own sections at the end.
 const ROSTER_STATUS = { injuredReserveOrOut:'Injured reserve / out', suspended:'Suspended', practiceSquad:'Practice squad' };
 const hasRoster = league => !!ROSTER_SPORTS[league];
@@ -202,5 +216,6 @@ function renderRoster(){
   const withContracts = cfg.contracts && r.players.some(p => p.contract);
   return sections.filter(x => x.list.length).map(x => `<section><h2 class="sec">${esc(x.label)} <span class="count">${x.list.length}</span></h2>
       <div class="rgrid">${x.list.map(p => card(p, x.status ? groupOf(p) : x.g)).join('')}</div></section>`).join('')
-    + `<div class="note">Stats are this season's; each group is ordered by its first stat.${withContracts ? ' Contracts show this season\'s salary and the years left, as ESPN lists them.' : ''}</div>`;
+    + `<div class="note">Stats are this season's; each group is ordered by its first stat.${withContracts ? ' Contracts show this season\'s salary and the years left, as ESPN lists them.'
+      : !cfg.contracts ? ' ESPN doesn\'t list contracts for this league.' : ''}</div>`;
 }
