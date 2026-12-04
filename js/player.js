@@ -291,14 +291,6 @@ async function showPlayer(league, id){
   }
 }
 
-function playerRankLabels(league, bio, stat){
-  const win = PLAYER_WIN_STATS.has(stat.name) ? ' by wins' : '';
-  const label = (scope, name, rank) => `<div title="${esc(`${name} rank${win}${rank ? '' : ' unavailable'}`)}">
-    <span>${esc(scope)}</span><strong${rank ? ' class="rk"' : ''}>${esc(rank || '—')}</strong></div>`;
-  return label(leagueLabel(league), leagueLabel(league), stat.rank)
-    + label(bio.team?.abbreviation || 'Team', bio.team?.displayName || 'Team', stat.teamRank);
-}
-
 function statTable(labels, tips, rows, first){
   const head = `<tr><th>${esc(first)}</th>${labels.map((l, i) => `<th title="${esc(tips[i] || '')}">${esc(l)}</th>`).join('')}</tr>`;
   return `<div class="tablewrap"><table class="pstats"><thead>${head}</thead><tbody>${rows.join('')}</tbody></table></div>`;
@@ -364,4 +356,12 @@ function renderPlayer(){
     ${facts.length ? `<dl class="kv pfacts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${summary}${games}${careerHtml}
     ${!summary && !games && !careerHtml ? '<div class="empty">No stats for this player yet.</div>' : ''}`;
+}
+
+function playerRankLabels(league, bio, stat){
+  const win = PLAYER_WIN_STATS.has(stat.name) ? ' by wins' : '';
+  const label = (scope, name, rank) => `<div title="${esc(`${name} rank${win}${rank ? '' : ' unavailable'}`)}">
+    <span>${esc(scope)}</span><strong${rank ? ' class="rk"' : ''}>${esc(rank || '—')}</strong></div>`;
+  return label(leagueLabel(league), leagueLabel(league), stat.rank)
+    + label(bio.team?.abbreviation || 'Team', bio.team?.displayName || 'Team', stat.teamRank);
 }
