@@ -73,7 +73,7 @@ async function showTeam(league, id, tab, refresh = false){
     if (!active() || (team.tab === 'overview' && document.hidden)) return;
     renderTeam();
     if ((team.tab === 'schedule' && team.schedDelayed) || (team.tab === 'standings' && team.standDelayed)
-      || (team.tab === 'overview' && team.overview.delayed)) {
+      || (team.tab === 'overview' && team.overview.delayed) || (team.tab === 'roster' && team.rosterDelayed)) {
       $('#updated').textContent = 'ESPN updates delayed';
     } else setUpdated();
     if (team.tab === 'stats' && team.ranksLoading) loadTeamRanks(team, active);
