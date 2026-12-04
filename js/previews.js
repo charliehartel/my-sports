@@ -288,8 +288,8 @@ function nhlStreaksFor(evs, goalie, teamRank){
   if (goalie) {
     const starts = evs.filter(e => Number(e.st.gameStarted) === 1);
     const w = run(starts, e => e.result === 'W'), nw = run(starts, e => e.result !== 'W');
-    if (w >= 3) out.push({ hot:true, kind:'win', n:w, text:`won ${w} straight starts` });
-    if (nw >= 4) out.push({ hot:false, kind:'winless', n:nw, text:`winless in ${nw} straight starts` });
+    if (w >= 3) out.push({ hot:true, kind:'win', n:w, stats:['wins'], text:`won ${w} straight starts` });
+    if (nw >= 4) out.push({ hot:false, kind:'winless', n:nw, stats:['wins'], text:`winless in ${nw} straight starts` });
     const l5 = starts.slice(0, 5);
     if (l5.length === 5) {
       const pct5 = l5.reduce((s, e) => s + N(e, 'saves'), 0) / Math.max(1, l5.reduce((s, e) => s + N(e, 'shotsAgainst'), 0));
@@ -300,14 +300,14 @@ function nhlStreaksFor(evs, goalie, teamRank){
   }
   const sum = (n, k) => evs.slice(0, n).reduce((s, e) => s + N(e, k), 0);
   const pts = run(evs, e => N(e, 'points') > 0), gl = run(evs, e => N(e, 'goals') > 0), as = run(evs, e => N(e, 'assists') > 0);
-  if (pts >= 3) out.push({ hot:true, kind:'points', n:pts, text:`${pts}-game point streak (${sum(pts, 'goals')} G, ${sum(pts, 'assists')} A)` });
-  if (gl >= 2) out.push({ hot:true, kind:'goals', n:gl, text:`goals in ${gl} straight games (${sum(gl, 'goals')} total)` });
-  if (as >= 4 && as > pts - 1) out.push({ hot:true, kind:'assists', n:as, text:`assists in ${as} straight games` });
+  if (pts >= 3) out.push({ hot:true, kind:'points', n:pts, stats:['points'], text:`${pts}-game point streak (${sum(pts, 'goals')} G, ${sum(pts, 'assists')} A)` });
+  if (gl >= 2) out.push({ hot:true, kind:'goals', n:gl, stats:['goals'], text:`goals in ${gl} straight games (${sum(gl, 'goals')} total)` });
+  if (as >= 4 && as > pts - 1) out.push({ hot:true, kind:'assists', n:as, stats:['assists'], text:`assists in ${as} straight games` });
   if (teamRank <= 6) {
     const dry = run(evs, e => N(e, 'points') === 0);
-    if (dry >= 4) out.push({ hot:false, kind:'noPoints', n:dry, text:`no points in ${dry} games` });
+    if (dry >= 4) out.push({ hot:false, kind:'noPoints', n:dry, stats:['points'], text:`no points in ${dry} games` });
     const gdry = run(evs, e => N(e, 'goals') === 0);
-    if (teamRank <= 3 && gdry >= 8 && dry < 4) out.push({ hot:false, kind:'noGoals', n:gdry, text:`no goals in ${gdry} games` });
+    if (teamRank <= 3 && gdry >= 8 && dry < 4) out.push({ hot:false, kind:'noGoals', n:gdry, stats:['goals'], text:`no goals in ${gdry} games` });
   }
   const l5 = evs.slice(0, 5);
   // a big last 5 counts even if a point streak just started (a 1- or 2-game streak isn't listed on its own)
@@ -601,28 +601,30 @@ function pxStreakRows(evs, c){
   if (!evs.length) return [];
   const run = f => consecutiveGames(evs, f);
   const avg = (n, f) => evs.slice(0, n).reduce((s2, e) => s2 + f(e), 0) / Math.min(n, evs.length);
-  const out = [], push = (hot, kind, n, text) => out.push({ hot, kind, n, text });
+  const out = [], push = (hot, kind, n, text, stats, min) => out.push({ hot, kind, n, text, stats, min });
   if (c.role === 'ball') {
     const pts = e => N(e, 'points');
-    const dd = e => ['points', 'totalRebounds', 'assists', 'steals', 'blocks'].filter(k => N(e, k) >= 10).length >= 2;
-    const r20 = run(e => pts(e) >= 20), rdd = run(dd), r3 = run(e => N(e, 'threePointFieldGoalsMade-threePointFieldGoalsAttempted') >= 3);
-    if (r20 >= 3) push(true, 'pts20', r20, `20+ points in ${r20} straight games`);
-    if (rdd >= 3) push(true, 'dd', rdd, `double-doubles in ${rdd} straight games`);
-    if (r3 >= 4) push(true, 'threes', r3, `3+ threes in ${r3} straight games`);
+    const doubleDouble = ['points', 'totalRebounds', 'assists', 'steals', 'blocks'];
+    const threes = 'threePointFieldGoalsMade-threePointFieldGoalsAttempted';
+    const dd = e => doubleDouble.filter(k => N(e, k) >= 10).length >= 2;
+    const r20 = run(e => pts(e) >= 20), rdd = run(dd), r3 = run(e => N(e, threes) >= 3);
+    if (r20 >= 3) push(true, 'pts20', r20, `20+ points in ${r20} straight games`, ['points']);
+    if (rdd >= 3) push(true, 'dd', rdd, `double-doubles in ${rdd} straight games`, doubleDouble, 10);
+    if (r3 >= 4) push(true, 'threes', r3, `3+ threes in ${r3} straight games`, [threes]);
     const season = pxN(c.p, 'avgPoints'), l5 = avg(5, pts);
     if (evs.length >= 5 && season >= 8 && l5 - season >= 5 && r20 < 3) push(true, 'ptsAvg', 0, `averaging ${l5.toFixed(1)} points over his last 5 (${season.toFixed(1)} this season)`);
     if (evs.length >= 5 && c.rank <= 5 && season - l5 >= 5) push(false, 'ptsAvg', 0, `averaging ${l5.toFixed(1)} points over his last 5 (${season.toFixed(1)} this season)`);
     return out;
   }
   if (c.role === 'bat') {
-    const onBase = e => N(e, 'hits') + N(e, 'walks') + N(e, 'hitByPitch') > 0;
-    const rh = run(e => N(e, 'hits') > 0), rob = run(onBase), rhr = run(e => N(e, 'homeRuns') > 0), dry = run(e => !N(e, 'hits'));
-    if (rh >= 6) push(true, 'hits', rh, `${rh}-game hitting streak`);
-    if (rob >= 10 && rob > rh + 2) push(true, 'onBase', rob, `on base in ${rob} straight games`);
-    if (rhr >= 2) push(true, 'hr', rhr, `home runs in ${rhr} straight games`);
+    const onBase = ['hits', 'walks', 'hitByPitch'];
+    const rh = run(e => N(e, 'hits') > 0), rob = run(e => onBase.some(k => N(e, k) > 0)), rhr = run(e => N(e, 'homeRuns') > 0), dry = run(e => !N(e, 'hits'));
+    if (rh >= 6) push(true, 'hits', rh, `${rh}-game hitting streak`, ['hits']);
+    if (rob >= 10 && rob > rh + 2) push(true, 'onBase', rob, `on base in ${rob} straight games`, onBase, 1);
+    if (rhr >= 2) push(true, 'hr', rhr, `home runs in ${rhr} straight games`, ['homeRuns']);
     const l7 = evs.slice(0, 7), ab = l7.reduce((t, e) => t + N(e, 'atBats'), 0), h = l7.reduce((t, e) => t + N(e, 'hits'), 0);
     if (l7.length === 7 && ab >= 20 && h / ab >= .400 && rh < 6) push(true, 'hitsAvg', 0, `${h} for ${ab} (${(h / ab).toFixed(3).replace(/^0/, '')}) over his last 7 games`);
-    if (c.rank <= 5 && dry >= 4) push(false, 'noHits', dry, `hitless in ${dry} straight games`);
+    if (c.rank <= 5 && dry >= 4) push(false, 'noHits', dry, `hitless in ${dry} straight games`, ['hits']);
     else if (c.rank <= 5 && l7.length === 7 && ab >= 20 && h / ab < .150) push(false, 'hitsAvg', 0, `${h} for ${ab} over his last 7 games`);
     return out;
   }
@@ -636,23 +638,23 @@ function pxStreakRows(evs, c){
     }
     return out;
   }
-  const tds = e => N(e, 'rushingTouchdowns') + N(e, 'receivingTouchdowns');
+  const touchdowns = ['rushingTouchdowns', 'receivingTouchdowns'];
   if (c.role === 'qb') {
     const r300 = run(e => N(e, 'passingYards') >= 300), r2 = run(e => N(e, 'passingTouchdowns') >= 2), clean = run(e => !N(e, 'interceptions')), picks = run(e => N(e, 'interceptions') >= 1);
-    if (r300 >= 2) push(true, 'pass300', r300, `300+ passing yards in ${r300} straight games`);
-    if (r2 >= 3) push(true, 'tdPass2', r2, `2+ TD passes in ${r2} straight games`);
-    if (clean >= 4) push(true, 'noInt', clean, `no interceptions in ${clean} straight games`);
-    if (picks >= 3) push(false, 'int', picks, `an interception in ${picks} straight games`);
+    if (r300 >= 2) push(true, 'pass300', r300, `300+ passing yards in ${r300} straight games`, ['passingYards']);
+    if (r2 >= 3) push(true, 'tdPass2', r2, `2+ TD passes in ${r2} straight games`, ['passingTouchdowns']);
+    if (clean >= 4) push(true, 'noInt', clean, `no interceptions in ${clean} straight games`, ['interceptions']);
+    if (picks >= 3) push(false, 'int', picks, `an interception in ${picks} straight games`, ['interceptions']);
   } else if (c.role === 'rb' || c.role === 'wr') {
     const k = c.role === 'rb' ? 'rushingYards' : 'receivingYards', what = c.role === 'rb' ? 'rushing' : 'receiving';
-    const r100 = run(e => N(e, k) >= 100), rtd = run(e => tds(e) > 0);
-    if (r100 >= 2) push(true, c.role === 'rb' ? 'rush100' : 'rec100', r100, `100+ ${what} yards in ${r100} straight games`);
-    if (rtd >= 3) push(true, 'td', rtd, `a touchdown in ${rtd} straight games`);
+    const r100 = run(e => N(e, k) >= 100), rtd = run(e => touchdowns.some(stat => N(e, stat) > 0));
+    if (r100 >= 2) push(true, c.role === 'rb' ? 'rush100' : 'rec100', r100, `100+ ${what} yards in ${r100} straight games`, [k]);
+    if (rtd >= 3) push(true, 'td', rtd, `a touchdown in ${rtd} straight games`, touchdowns, 1);
     const gp = pxN(c.p, 'gamesPlayed'), season = gp ? pxN(c.p, k) / gp : 0, l3 = avg(3, e => N(e, k));
     if (c.rank === 1 && evs.length >= 3 && season >= 50 && l3 <= season * .5) push(false, c.role === 'rb' ? 'rushAvg' : 'recAvg', 0, `${Math.round(l3)} ${what} yards a game over his last 3 (${Math.round(season)} this season)`);
   } else if (c.role === 'def') {
     const rs = run(e => N(e, 'sacks') > 0);
-    if (rs >= 3) push(true, 'sack', rs, `a sack in ${rs} straight games`);
+    if (rs >= 3) push(true, 'sack', rs, `a sack in ${rs} straight games`, ['sacks']);
   }
   return out;
 }

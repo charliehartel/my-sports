@@ -539,11 +539,11 @@ async function soccerOverviewStreaks(league, id, finals, refresh, active){
   return { rows, through:recent[0].date, incomplete:checked.length < recent.length };
 }
 function soccerAppearanceStreaks(matches, partial = false){
-  return ['goals', 'assists'].flatMap(stat => {
+  return [['goals', 'totalGoals'], ['assists', 'goalAssists']].flatMap(([stat, key]) => {
     const n = consecutiveGames(matches, match => match[stat] > 0);
     if (n < 3) return [];
     const atLeast = partial && n === matches.length ? 'at least ' : '';
-    return [{ hot:true, n, text:`${stat} in ${atLeast}${n} straight appearances` }];
+    return [{ hot:true, n, stats:[key], text:`${stat} in ${atLeast}${n} straight appearances` }];
   });
 }
 const overviewStreakFinals = (games, league, id, season) => games.filter(g =>
@@ -554,8 +554,8 @@ function pitchingStreaks(log){
   const scoreless = consecutiveGames(log, e => PX_N(e, 'innings') > 0 && (e.st.runs === '0' || e.st.runs === 0));
   const strikeouts = consecutiveGames(log, e => PX_N(e, 'strikeouts') >= 6);
   return [
-    ...(scoreless >= 3 ? [{ hot:true, n:scoreless, text:`${scoreless} straight scoreless outings` }] : []),
-    ...(strikeouts >= 3 ? [{ hot:true, n:strikeouts, text:`6+ strikeouts in ${strikeouts} straight outings` }] : []),
+    ...(scoreless >= 3 ? [{ hot:true, n:scoreless, stats:['runs'], text:`${scoreless} straight scoreless outings` }] : []),
+    ...(strikeouts >= 3 ? [{ hot:true, n:strikeouts, stats:['strikeouts'], text:`6+ strikeouts in ${strikeouts} straight outings` }] : []),
   ];
 }
 async function overviewPlayerStreaks(overview, base, playersData, refresh, active){

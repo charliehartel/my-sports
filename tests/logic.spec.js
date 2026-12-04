@@ -365,7 +365,10 @@ test('preview streaks: games he sat out are skipped and a miss ends the streak',
     return out;
   });
   expect(r.ball.map(x => x.text)).toEqual(['20+ points in 3 straight games']);
-  expect(r.qb).toEqual([{ hot: true, kind: 'pass300', n: 2, text: '300+ passing yards in 2 straight games' }, { hot: false, kind: 'int', n: 3, text: 'an interception in 3 straight games' }]);
+  expect(r.qb).toEqual([
+    { hot: true, kind: 'pass300', n: 2, stats: ['passingYards'], text: '300+ passing yards in 2 straight games' },
+    { hot: false, kind: 'int', n: 3, stats: ['interceptions'], text: 'an interception in 3 straight games' },
+  ]);
 });
 
 test('streaks for every sport track tonight: basketball, football and baseball', async ({ page }) => {
