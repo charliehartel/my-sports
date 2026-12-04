@@ -848,9 +848,13 @@ function raceGameCard(item){
 /* Season results chart: one bar per finished game, grouped by month. Up for a win, down for a loss, height the margin;
    solid for home, an outline for away; a draw is a short grey tick. Hover for the game, click for its page. */
 function resultsChart(games, league, teamId){
-  const rows = games.filter(g => g.state === 'post' && g.seasonType !== 1).flatMap(g => {
+  // Season type 1 is preseason, except in soccer, where ESPN uses it for the regular season (as regularRaceGame does)
+  const preseason = g => !isSoccer(league) && Number(g.seasonType) === 1;
+  const scored = v => v != null && v !== '' && Number.isFinite(Number(v)); // a missing score isn't 0
+  const rows = games.filter(g => g.state === 'post' && !preseason(g)).flatMap(g => {
     const home = String(g.home?.id) === String(teamId), me = home ? g.home : g.away, opp = home ? g.away : g.home;
-    const a = Number(me?.score), b = Number(opp?.score);
+    if (!scored(me?.score) || !scored(opp?.score)) return [];
+    const a = Number(me.score), b = Number(opp.score);
     return Number.isFinite(a) && Number.isFinite(b) ? [{ g, home, opp, a, b, margin:a - b }] : [];
   });
   if (rows.length < 2) return '';

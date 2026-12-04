@@ -563,8 +563,12 @@ test('season results chart: bars by margin, solid home and outlined away, groupe
       return { href:a.getAttribute('href'), filled:r.getAttribute('fill') !== 'none', up:+r.getAttribute('y') + +r.getAttribute('height') <= base,
         h:+r.getAttribute('height'), tip:a.dataset.tip };
     });
+    // a final with a missing score is left out, not a 0–0; in soccer, season type 1 is the regular season
+    const noScore = { ...game('7', '2026-11-10T02:00:00Z', true, 0, 0), home:{ ...side('18', 'Sharks', 0), score:null } };
+    const withNoScore = new DOMParser().parseFromString(resultsChart([...games, noScore], 'nhl', '18'), 'text/html').querySelectorAll('.rc-bar').length;
+    const soccer = new DOMParser().parseFromString(resultsChart(games.map(g => ({ ...g, seasonType:1 })), 'usa.1', '18'), 'text/html').querySelectorAll('.rc-bar').length;
     return { bars, months:[...el.querySelectorAll('.rc-label')].map(t => t.textContent), sub:el.querySelector('.ov-sub').textContent,
-      empty:resultsChart(games.slice(0, 1), 'nhl', '18') };
+      empty:resultsChart(games.slice(0, 1), 'nhl', '18'), withNoScore, soccer };
   });
   // preseason and unplayed games left out; wins up, losses down; home solid, away outlined
   expect(r.bars.map(b => [b.href, b.up, b.filled])).toEqual([['#/g/nhl/1', true, true], ['#/g/nhl/2', false, false], ['#/g/nhl/3', false, true], ['#/g/nhl/4', true, false]]);
@@ -574,4 +578,6 @@ test('season results chart: bars by margin, solid home and outlined away, groupe
   expect(r.sub).toContain('home 1–1');
   expect(r.sub).toContain('away 1–1');
   expect(r.empty).toBe('');                             // one game isn't a chart
+  expect(r.withNoScore).toBe(4);
+  expect(r.soccer).toBe(5);                             // all five finals, the 9-0 type-1 game included
 });
