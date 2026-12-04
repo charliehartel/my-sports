@@ -82,6 +82,20 @@ test('MLB roster: Guardians pitchers and position players, season named, no fals
   expect(await page.locator('.rdraft', { hasText: 'Drafted' }).count()).toBeGreaterThanOrEqual(8);
 });
 
+test('WNBA roster: Valkyries with the NBA layout and no contracts', async ({ page }) => {
+  await page.goto('/?view=bayarea#/t/wnba/129689/roster');
+  await ready(page, '.rcard');
+  await expect(page.locator('.tab[aria-selected="true"]')).toHaveText('Roster');
+  const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
+  for (const g of groups) expect(['Guards', 'Forwards', 'Centers', 'Other']).toContain(g);
+  expect(await page.locator('.rcard').count()).toBeGreaterThanOrEqual(8);
+  expect(await page.locator('.rstats', { hasText: 'PTS' }).count()).toBeGreaterThanOrEqual(5);
+  await expect(page.locator('.note')).toContainText(/Stats are from the \d{4} regular season/);
+  await expect(page.locator('.rcontract')).toHaveCount(0);
+  await expect(page.locator('.rload')).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.locator('.rdraft', { hasText: 'Undrafted' })).toHaveCount(0);
+});
+
 test('roster stat keys can name the stat group, and status groups are kept', async ({ page }) => {
   await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"events":[]}' }));
   await page.goto('/#/');
