@@ -530,8 +530,8 @@ table.roster td:not(:first-child),table.roster th:not(:first-child){text-align:l
 .player-streaks ul{display:grid;gap:5px;margin:0;padding:0;list-style:none}
 .player-streaks li{display:flex;align-items:baseline;gap:8px;font-size:13px}
 .streak-key{width:12px;height:3px;flex:none;align-self:center;border-radius:2px;background:var(--streak-color)}
-.player-game-log :is(th,td):first-child{padding-inline-start:calc(8px + var(--streak-count)*5px)}
-.streak-tracks{position:absolute;inset-block:0 -1px;inset-inline-start:5px;display:flex;gap:2px}
+.streak-stat{position:relative;padding-inline-end:calc(8px + var(--streak-count)*5px)}
+.streak-tracks{position:absolute;inset-block:0 -1px;inset-inline-end:5px;display:flex;gap:2px}
 .streak-tracks>span{width:3px}
 .streak-track{background:var(--streak-color)}
 .streak-track.newest{margin-top:3px;border-radius:2px 2px 0 0}

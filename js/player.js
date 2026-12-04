@@ -291,8 +291,8 @@ async function showPlayer(league, id){
   }
 }
 
-function statTable(labels, tips, rows, first){
-  const head = `<tr><th>${esc(first)}</th>${labels.map((l, i) => `<th title="${esc(tips[i] || '')}">${esc(l)}</th>`).join('')}</tr>`;
+function statTable(labels, tips, rows, first, columnAttrs = []){
+  const head = `<tr><th>${esc(first)}</th>${labels.map((l, i) => `<th${columnAttrs[i] || ''} title="${esc(tips[i] || '')}">${esc(l)}</th>`).join('')}</tr>`;
   return `<div class="tablewrap"><table class="pstats"><thead>${head}</thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
@@ -302,24 +302,34 @@ function renderPlayerLog(league, log){
   const marked = new Set(streaks.flatMap(run => run.ids));
   // Keep the recent log compact, but show the complete run when it extends beyond ten rows.
   const games = log.games.slice(0, Math.max(PLAYER_GAMES, log.games.findLastIndex(g => marked.has(g.id)) + 1));
+  const belongs = (run, game, stat) => run.ids.includes(game.id) && (run.min == null || PX_N(game, stat) >= run.min);
+  const columns = log.labels.map((_, i) => {
+    const stat = log.names[i];
+    // Match the column used by the game-log stat lookup if ESPN repeats a stat key.
+    return log.names.lastIndexOf(stat) === i ? streaks.filter(run => run.stats?.includes(stat)
+      && games.some(game => belongs(run, game, stat))) : [];
+  });
+  const columnAttrs = columns.map(runs => runs.length ? ` class="streak-stat" style="--streak-count:${runs.length}"` : '');
   const box = `<section class="box player-streaks" aria-labelledby="player-streaks-heading"><h2 id="player-streaks-heading">Active streaks</h2>
     ${streaks.length ? `<ul>${streaks.map(run => `<li><span class="streak-key" aria-hidden="true" style="--streak-color:var(--${run.color})"></span>${esc(run.text)}</li>`).join('')}</ul>`
       : '<div class="small">No active streaks in this game log.</div>'}</section>`;
-  const rows = games.map(g => {
-    const active = streaks.filter(run => run.ids.includes(g.id));
-    const tracks = active.length ? `<span class="streak-tracks" aria-hidden="true">${streaks.map(run => {
-      const index = run.ids.indexOf(g.id);
-      if (index < 0) return '<span></span>';
-      const ends = `${index === 0 ? ' newest' : ''}${index === run.ids.length - 1 ? ' oldest' : ''}`;
+  const statCell = (game, i) => {
+    const value = esc(game.stats[i] ?? ''), runs = columns[i], key = log.names[i];
+    if (!runs.length) return `<td>${value}</td>`;
+    const active = runs.filter(run => belongs(run, game, key));
+    const tracks = active.length ? `<span class="streak-tracks" aria-hidden="true">${runs.map(run => {
+      if (!active.includes(run)) return '<span></span>';
+      const ends = `${run.ids[0] === game.id ? ' newest' : ''}${run.ids.at(-1) === game.id ? ' oldest' : ''}`;
       return `<span class="streak-track${ends}" title="${esc(run.text)}" style="--streak-color:var(--${run.color})"></span>`;
     }).join('')}</span>` : '';
-    return `<tr><td class="pl">${tracks}<a class="plink" href="#/g/${esc(league)}/${esc(g.id)}">${esc(shortDate(g.date))} ${esc(g.at)} ${esc(g.opp)}</a>
-      <span class="wl ${esc(g.result)}">${esc(g.result)}</span> <span class="pos">${esc(g.score)}</span>
-      ${active.length ? `<span class="visually-hidden">Streaks: ${esc(active.map(run => run.text).join(', '))}</span>` : ''}</td>
-      ${log.labels.map((_, i) => `<td>${esc(g.stats[i] ?? '')}</td>`).join('')}</tr>`;
-  });
-  return `${box}<section class="player-game-log" style="--streak-count:${streaks.length}"><h2 class="sec">Last ${games.length} games</h2>
-    ${statTable(log.labels, log.tips, rows, 'Game')}</section>`;
+    return `<td${columnAttrs[i]}>${tracks}${value}
+      ${active.length ? `<span class="visually-hidden">Streaks: ${esc(active.map(run => run.text).join(', '))}</span>` : ''}</td>`;
+  };
+  const rows = games.map(g => `<tr><td class="pl"><a class="plink" href="#/g/${esc(league)}/${esc(g.id)}">${esc(shortDate(g.date))} ${esc(g.at)} ${esc(g.opp)}</a>
+    <span class="wl ${esc(g.result)}">${esc(g.result)}</span> <span class="pos">${esc(g.score)}</span></td>
+    ${log.labels.map((_, i) => statCell(g, i)).join('')}</tr>`);
+  return `${box}<section class="player-game-log"><h2 class="sec">Last ${games.length} games</h2>
+    ${statTable(log.labels, log.tips, rows, 'Game', columnAttrs)}</section>`;
 }
 
 function renderPlayer(){
