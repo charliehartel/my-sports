@@ -66,6 +66,22 @@ test('NHL roster: Sharks centers, wingers, defense and goalies, no contracts', a
   await expect(page.locator('.note')).toContainText("ESPN doesn't list contracts for this league.");
 });
 
+test('MLB roster: Guardians pitchers and position players, season named, no false Undrafted', async ({ page }) => {
+  await page.goto('/#/t/mlb/5/roster');
+  await ready(page, '.rcard');
+  const groups = await page.locator('section h2.sec').evaluateAll(hs => hs.map(h => h.childNodes[0].textContent.trim()));
+  for (const g of ['Starting pitchers', 'Relief pitchers', 'Catchers', 'Infielders', 'Outfielders']) expect(groups).toContain(g);
+  const sp = page.locator('section', { has: page.locator('h2', { hasText: 'Starting pitchers' }) });
+  expect(await sp.locator('.rstats', { hasText: 'ERA' }).count()).toBeGreaterThanOrEqual(3);
+  const of = page.locator('section', { has: page.locator('h2', { hasText: 'Outfielders' }) });
+  expect(await of.locator('.rstats', { hasText: 'OPS' }).count()).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('.note')).toContainText(/Stats are from the \d{4} regular season/);
+  await expect(page.locator('.rload')).toHaveCount(0, { timeout: 60_000 });
+  // ESPN's MLB draft records miss real picks, so a missing one is never shown as "Undrafted"
+  await expect(page.locator('.rdraft', { hasText: 'Undrafted' })).toHaveCount(0);
+  expect(await page.locator('.rdraft', { hasText: 'Drafted' }).count()).toBeGreaterThanOrEqual(8);
+});
+
 test('roster stat keys can name the stat group, and status groups are kept', async ({ page }) => {
   await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"events":[]}' }));
   await page.goto('/#/');

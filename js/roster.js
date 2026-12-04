@@ -18,7 +18,7 @@ const CORE = 'https://sports.core.api.espn.com/v2/sports';
 // groups: how players are grouped on the page, by ESPN position abbreviation; a group's own stats replace the sport's.
 // contracts: ESPN lists current contracts for this league (NBA and NFL only).
 // undraftedWhenMissing: ESPN's draft records are complete enough that a missing one means undrafted (spot-checked for
-//   the NBA and NFL). Elsewhere a missing draft shows nothing rather than a wrong claim.
+//   the NBA and NFL; NHL and MLB records miss real picks, so a missing draft shows nothing there).
 const ROSTER_SPORTS = {
   nba: {
     stats: [['avgMinutes', 'MIN', 1], ['avgPoints', 'PTS', 1], ['avgRebounds', 'REB', 1], ['avgAssists', 'AST', 1],
@@ -59,13 +59,30 @@ ROSTER_SPORTS.nhl = {
   ],
   contracts: false,
 };
+ROSTER_SPORTS.mlb = {
+  stats: [['batting.plateAppearances', 'PA'], ['batting.avg', 'AVG'], ['batting.homeRuns', 'HR'], ['batting.RBIs', 'RBI'],
+          ['batting.OPS', 'OPS'], ['batting.stolenBases', 'SB'], ['batting.WARBR', 'WAR']],
+  groups: [
+    { label:'Starting pitchers', pos:/^SP$/, stats:[['pitching.innings', 'IP'], ['pitching.wins', 'W'], ['pitching.losses', 'L'], ['pitching.ERA', 'ERA'],
+      ['pitching.WHIP', 'WHIP'], ['pitching.strikeouts', 'K'], ['pitching.WARBR', 'WAR']] },
+    { label:'Relief pitchers', pos:/^(RP|P|CL)$/, stats:[['pitching.gamesPlayed', 'G'], ['pitching.saves', 'SV'], ['pitching.holds', 'HLD'], ['pitching.ERA', 'ERA'],
+      ['pitching.WHIP', 'WHIP'], ['pitching.strikeouts', 'K'], ['pitching.innings', 'IP']] },
+    { label:'Catchers', pos:/^C$/ },
+    { label:'Infielders', pos:/^(1B|2B|3B|SS|IF|UT)$/ },
+    { label:'Outfielders', pos:/^(LF|CF|RF|OF)$/ },
+    { label:'Designated hitters', pos:/^(DH|TWP)$/ },
+  ],
+  contracts: false,
+};
 // ESPN's roster groups that are a status, not a position: these players get their own sections at the end.
 const ROSTER_STATUS = { injuredReserveOrOut:'Injured reserve / out', suspended:'Suspended', practiceSquad:'Practice squad' };
 const hasRoster = league => !!ROSTER_SPORTS[league];
 
 const rosterCache = new Map(), rosterStatsCache = new Map(), athleteCache = new Map(), coreTeamCache = new Map();
 const rosterUrl = (league, id) => `${API}/${SPORT[league]}/${league}/teams/${id}/roster`;
-const rosterStatsUrl = (league, id) => `${API}/${SPORT[league]}/${league}/teams/${id}/athletes/statistics`;
+// Regular season always (after a season ESPN's default is the playoffs), optionally a given season.
+const rosterStatsUrl = (league, id, season) => `${API}/${SPORT[league]}/${league}/teams/${id}/athletes/statistics?seasontype=2${season ? `&season=${season}` : ''}`;
+const noStats = d => !(d?.results || []).some(c => (c.leaders || []).length);
 const coreAthleteUrl = (league, id) => `${CORE}/${SPORT[league]}/leagues/${league}/athletes/${id}`;
 const httpsRef = ref => typeof ref === 'string' ? ref.replace(/^http:/, 'https:') : '';
 
@@ -135,12 +152,21 @@ function fmtDraft(d){
 
 async function loadRoster(team, active){
   const { league, id } = team;
-  const [data, stats] = await Promise.all([
+  const seasonStats = season => cachedResponse(rosterStatsCache, rosterStatsUrl(league, id, season), ROSTER_STATS_MS,
+    () => getJSON(rosterStatsUrl(league, id, season))).catch(() => null);
+  let [data, stats] = await Promise.all([
     cachedResponse(rosterCache, rosterUrl(league, id), ROSTER_MS, () => getJSON(rosterUrl(league, id))),
-    cachedResponse(rosterStatsCache, rosterStatsUrl(league, id), ROSTER_STATS_MS, () => getJSON(rosterStatsUrl(league, id))).catch(() => null),
+    seasonStats(),
   ]);
+  // Offseason: this season has no games yet, so show last season's stats and say so.
+  const year = stats?.requestedSeason?.year || stats?.season?.year;
+  let statsNote = year ? `Stats are from the ${seasonLabel(league, year)} regular season.` : '';
+  if (noStats(stats) && year) {
+    const prev = await seasonStats(year - 1);
+    if (!noStats(prev)) { stats = prev; statsNote = `Stats are from the ${seasonLabel(league, year - 1)} regular season; the ${seasonLabel(league, year)} season hasn't started.`; }
+  }
   if (!active()) return;
-  team.roster = { players:normalizeRoster(league, data), stats:rosterStatIndex(stats), drafts:team.roster?.drafts || {} };
+  team.roster = { players:normalizeRoster(league, data), stats:rosterStatIndex(stats), statsNote, drafts:team.roster?.drafts || {} };
   if (!team.roster.players.length) throw new Error('roster unavailable');
   loadRosterDrafts(team, active); // after the first draw; redraws as records arrive
 }
@@ -218,6 +244,6 @@ function renderRoster(){
   const withContracts = cfg.contracts && r.players.some(p => p.contract);
   return sections.filter(x => x.list.length).map(x => `<section><h2 class="sec">${esc(x.label)} <span class="count">${x.list.length}</span></h2>
       <div class="rgrid">${x.list.map(p => card(p, x.status ? groupOf(p) : x.g)).join('')}</div></section>`).join('')
-    + `<div class="note">Stats are this season's; each group is ordered by its first stat.${withContracts ? ' Contracts show this season\'s salary and the years left, as ESPN lists them.'
+    + `<div class="note">${esc(r.statsNote || 'Stats are this season\'s.')} Each group is ordered by its first stat.${withContracts ? ' Contracts show this season\'s salary and the years left, as ESPN lists them.'
       : !cfg.contracts ? ' ESPN doesn\'t list contracts for this league.' : ''}</div>`;
 }
