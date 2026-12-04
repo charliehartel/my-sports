@@ -546,3 +546,31 @@ test('a failed roster or injury detail keeps the last full injury report', async
     await expect(report).not.toContainText('Showing the last available report.');
   }
 });
+
+test('season results chart: bars by margin, solid home and outlined away, grouped by month, linking to the game', async ({ page }) => {
+  await page.goto('/?view=bayarea#/');
+  const r = await page.evaluate(() => {
+    const side = (id, name, score) => ({ id, name, abbr:name.slice(0, 3).toUpperCase(), score:String(score) });
+    const game = (id, date, home, a, b, detail = 'Final', state = 'post') => ({ id, date:new Date(date), state, detail, seasonType:2,
+      home:home ? side('18', 'Sharks', a) : side('9', 'Opp' + id, b), away:home ? side('9', 'Opp' + id, b) : side('18', 'Sharks', a) });
+    const games = [game('1', '2026-10-10T02:00:00Z', true, 4, 1), game('2', '2026-10-20T02:00:00Z', false, 2, 3, 'Final/OT'),
+      game('3', '2026-11-02T02:00:00Z', true, 1, 6), game('4', '2026-11-05T02:00:00Z', false, 5, 4),
+      game('5', '2026-11-08T02:00:00Z', true, 0, 0, 'Final', 'pre'), { ...game('6', '2026-09-28T02:00:00Z', true, 9, 0), seasonType:1 }];
+    const el = document.createElement('div'); el.innerHTML = resultsChart(games, 'nhl', '18');
+    const bars = [...el.querySelectorAll('.rc-bar')].map(a => {
+      const r = a.querySelector('rect:not(.rc-hit)');
+      return { href:a.getAttribute('href'), filled:r.getAttribute('fill') !== 'none', up:+r.getAttribute('y') + +r.getAttribute('height') <= 48,
+        h:+r.getAttribute('height'), tip:a.dataset.tip };
+    });
+    return { bars, months:[...el.querySelectorAll('.rc-label')].map(t => t.textContent), sub:el.querySelector('.ov-sub').textContent,
+      empty:resultsChart(games.slice(0, 1), 'nhl', '18') };
+  });
+  // preseason and unplayed games left out; wins up, losses down; home solid, away outlined
+  expect(r.bars.map(b => [b.href, b.up, b.filled])).toEqual([['#/g/nhl/1', true, true], ['#/g/nhl/2', false, false], ['#/g/nhl/3', false, true], ['#/g/nhl/4', true, false]]);
+  expect(r.bars[2].h).toBeGreaterThan(r.bars[0].h);   // lost by 5 is taller than won by 3
+  expect(r.bars[1].tip).toMatch(/@ Opp2 · L 2–3 \(OT\)$/);
+  expect(r.months).toEqual(['Oct', 'Nov']);
+  expect(r.sub).toContain('home 1–1');
+  expect(r.sub).toContain('away 1–1');
+  expect(r.empty).toBe('');                             // one game isn't a chart
+});

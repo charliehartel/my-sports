@@ -309,6 +309,16 @@ svg text{font-family:inherit}
 .ov-part>.ov-sub:last-child{margin:8px 0 0}
 .ov-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}
 .ov-split>.ov-part+.ov-part{border-top:0;margin-top:0;padding-top:0;border-left:1px solid var(--border);padding-left:24px}
+.ov-split>.ov-part.ov-wide{grid-column:1/-1;border-left:0;padding-left:0;border-top:1px solid var(--border);margin-top:14px;padding-top:14px}
+.rc-wrap{overflow-x:auto}
+.rc-wrap svg{display:block;max-width:100%;height:auto}
+.rc-base{stroke:var(--muted);stroke-dasharray:3 2;stroke-width:1}
+.rc-month{stroke:var(--border);stroke-width:1}
+.rc-label{fill:var(--muted);font-size:10px}
+.rc-bar:hover rect:not(.rc-hit),.rc-bar:focus rect:not(.rc-hit){opacity:.7}
+.rc-key{display:inline-block;width:8px;height:10px;vertical-align:-1px;border:1.5px solid var(--muted);border-radius:1px}
+.rc-key.home{background:var(--muted)}
+.rc-tip{min-height:1.4em;margin-top:2px}
 .ov-card .slist{border:0;border-radius:0;background:none}
 .ov-card .srow{padding:9px 0}
 .ov-card .srow:last-child{border-bottom:0}
