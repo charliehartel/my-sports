@@ -11,7 +11,7 @@ Open it at **https://charliehartel.github.io/my-sports/**.
 
 It's a static page that reads ESPN's public scoreboard data in the browser. No server, build step or API key. `index.html` loads `css/app.css` and the scripts in `js/` in order: `config.js` (regions and teams), `core.js` (helpers and the data layer), then one file per area (`home.js`, `game.js`, `nhl-live.js`, `team-overview.js`, …), with `router.js` last to start the app. They're classic scripts sharing one global scope, so the order matters; issue #90 has the plan for where the architecture goes next. Hosted with GitHub Pages; add it to your phone's home screen from Safari's Share menu.
 
-Hockey is supported too: the Bay Area view has the Sharks, and team and game pages work for any NHL team (for example `#/t/nhl/18`). Hockey pages have standings with a wild-card view, a W-L-OTL record, period and OT/shootout line scores, and a shot chart during live games.
+The Bay Area view has the Sharks and Sea Lions. NHL pages include the wild-card race and live shot charts. PWHL pages use ESPN's single-day scoreboard and season schedules, with conference standings and period scores. In-game stats and plays appear when ESPN supplies them.
 
 **Regions:** pick Cleveland, Bay Area, Chicago, NYC Cool or NYC Lame from the picker next to "My Sports" in the header. Cleveland is the default; the others open `?view=bayarea`, `?view=chicago`, `?view=nyccool` and `?view=nyclame` (shortcuts: [`bayarea/`](https://charliehartel.github.io/my-sports/bayarea/), [`chicago/`](https://charliehartel.github.io/my-sports/chicago/)). Each region remembers its own team filter and shows news for its own teams.
 
@@ -19,4 +19,4 @@ Hockey is supported too: the Bay Area view has the Sharks, and team and game pag
 
 **Tests:** browser tests (`npm test`, Playwright) run on every push and pull request.
 
-To change teams, edit the `VIEWS` list in `js/config.js`: each region has a name and its `teams`. For news, add the same team keys to `TEAMS` in `scripts/news.mjs`. Supported leagues: `nba`, `wnba`, `nfl`, `college-football`, `mlb`, `nhl` (with `sport:'hockey'`), and soccer's `usa.1` (MLS) and `usa.nwsl` (NWSL), both with `sport:'soccer'`.
+To change teams, edit the `VIEWS` list in `js/config.js`: each region has a name and its `teams`. For news, add the same team keys to `TEAMS` in `scripts/news.mjs`. Supported leagues: `nba`, `wnba`, `nfl`, `college-football`, `mlb`, hockey's `nhl` and `pwhl`, and soccer's `usa.1` (MLS) and `usa.nwsl` (NWSL).

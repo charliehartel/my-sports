@@ -44,7 +44,7 @@ const DERIVED = {
 const CAT_LABEL = { team:'Skaters', goalkeeping:'Goalies', game:'Players', passing:'Passing', rushing:'Rushing', receiving:'Receiving', defensive:'Defense', kicking:'Kicking', punting:'Punting', returning:'Returns', scoring:'Scoring', batting:'Batting', pitching:'Pitching', fielding:'Fielding' };
 const LOWER_BETTER = /^(ERA|WHIP|walks|losses|errors|interceptions|avgTurnovers|turnovers|opponentAvg|rushingFumblesLost|sacks|avgGoalsAgainst|goalsAgainst|overtimeLosses)$/;
 
-function seasonLabel(league, y){ return league === 'nba' || league === 'nhl' ? `${y-1}–${String(y).slice(2)}` : String(y); }
+function seasonLabel(league, y){ return league === 'nba' || isHockey(league) ? `${y-1}–${String(y).slice(2)}` : String(y); }
 
 async function showTeam(league, id, tab, refresh = false){
   const active = beginPageLoad();
@@ -69,7 +69,7 @@ async function showTeam(league, id, tab, refresh = false){
     else if (team.tab === 'news') await loadNews();
     else if (team.tab === 'roster') await loadRoster(team, active);
     else if (isSoccer(league)) await loadSoccerStats(team, active);
-    else await loadTeamStats(team, base, maxAge);
+    else if (league !== 'pwhl') await loadTeamStats(team, base, maxAge);
     if (!active() || (team.tab === 'overview' && document.hidden)) return;
     renderTeam();
     if ((team.tab === 'schedule' && team.schedDelayed) || (team.tab === 'standings' && team.standDelayed)

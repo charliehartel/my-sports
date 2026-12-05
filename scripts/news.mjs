@@ -20,6 +20,7 @@ export const TEAMS = {
   niners:    { league: 'nfl', sport: 'football',   espnId: '25', words: ['49ers', 'niners'], paths: ['49ers', 'san-francisco-49ers'] },
   giants:    { league: 'mlb', sport: 'baseball',   espnId: '26', words: ['giants'], not: ['ny giants', 'new york giants', 'big blue', '49ers', 'niners'], paths: ['giants', 'sf-giants', 'san-francisco-giants'] },
   sharks:    { league: 'nhl', sport: 'hockey',     espnId: '18', words: ['sharks'], paths: ['sharks', 'san-jose-sharks'] },
+  sealions:  { league: 'pwhl', sport: 'hockey',    espnId: '135286', words: ['sea lions'], paths: ['sea-lions', 'san-jose-sea-lions'] },
   valkyries: { league: 'wnba', sport: 'basketball', espnId: '129689', words: ['valkyries'], paths: ['valkyries', 'golden-state-valkyries'] },
   stanford:  { league: 'college-football', sport: 'football', espnId: '24', words: ['stanford'], paths: ['stanford', 'stanford-cardinal'] },
   earthquakes: { league: 'usa.1', sport: 'soccer', espnId: '191', words: ['earthquakes', 'quakes'], paths: ['earthquakes', 'san-jose-earthquakes'] },
