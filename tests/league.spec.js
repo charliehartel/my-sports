@@ -1,7 +1,7 @@
 // The leagues menu (☰) and league pages: schedule, standings, and league-wide stats with advanced stats.
 const { test, expect, ready } = require('./helpers');
 
-const MENU = ['My teams', 'NFL', 'NBA', 'NHL', 'MLB', 'WNBA', 'College Football', 'MLS', 'NWSL'];
+const MENU = ['My teams', 'NFL', 'NBA', 'NHL', 'MLB', 'WNBA', 'PWHL', 'College Football', 'MLS', 'NWSL'];
 
 test('the ☰ menu opens on the left, lists the leagues, and closes', async ({ page }) => {
   await page.goto('/#/');

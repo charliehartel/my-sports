@@ -1,5 +1,5 @@
 /* ---------- Local team overview and standings races ---------- */
-const pointsLeague = league => league === 'nhl' || isSoccer(league);
+const pointsLeague = league => isHockey(league) || isSoccer(league);
 const regularRaceGame = (league, event) => {
   const slug = event.season?.slug || event.seasonType?.slug;
   if (slug) return /^regular(?:-season)?$/i.test(slug);
@@ -51,6 +51,7 @@ function raceTables(league, data, id){
     rows:playoffOrder(rows), cuts:[[6, 'Direct playoff spot'], [10, 'Play-in spot']] }];
   if (league === 'wnba') return [{ key:'playoffs', name:'WNBA playoff race',
     rows:playoffOrder(groups.flatMap(c => c.divisions.flatMap(d => d.rows))), cuts:[[8, 'Playoff spot']] }];
+  if (league === 'pwhl') return [{ ...table, name:group.group.name, cuts:[[4, 'Playoff spot']] }];
   table.cuts = league === 'usa.1' ? [[7, 'Direct playoff spot'], [9, 'Wild-card spot']] : [[8, 'Playoff spot']];
   return [table];
 }
@@ -96,7 +97,7 @@ function teamRace(league, data, teamId){
       // A race for the cutoff can matter even when the next team in the table isn't playing tonight.
       const cut = cuts.find(([n]) => n < rows.length && (i < n) !== (j < n));
       const gap = raceGap(league, mine, r);
-      const limit = league === 'nhl' ? 4 : isSoccer(league) ? 6 : fam(league) === 'nfl' ? 1.5 : 3;
+      const limit = league === 'nhl' ? 4 : league === 'pwhl' || isSoccer(league) ? 6 : fam(league) === 'nfl' ? 1.5 : 3;
       if (gap == null || gap > limit || Math.abs(i - j) > (cut ? 3 : 2)) return;
       const priority = (cut ? 10 : 0) + (key === 'division' ? 0 : 2) + (3 - Math.abs(i - j)) / 2 - gap / limit;
       if (!rivals.has(r.id) || rivals.get(r.id).priority < priority) {
@@ -180,6 +181,8 @@ function matchupUpsetReason(g, cheerId, rivalId, rivalName){
 }
 
 function upsetRecord(league, competitor, row){
+  if (league === 'pwhl') return row?.gp && row.pts != null
+    ? { games:row.gp, rate:row.pts / row.gp / 3, pointsPerGame:row.pts / row.gp } : null;
   const records = competitor?.records || competitor?.record;
   const totals = Array.isArray(records) ? records.find(r => r.type === 'total' || r.name?.toLowerCase() === 'overall') : null;
   // Soccer's scoreboard and standings can present the draw and loss columns in different orders.
@@ -264,7 +267,7 @@ function raceWatchPick(g, comp, status, race, memory, standings, rows, canSave){
     if (cheer.winner || !rival.winner && theirs > mine) {
       const ot = /\b(?:OT|SO)\b/i.test(g.detail || '') || /\/(?:OT|SO)$/i.test(g.detail || '');
       helpful = true;
-      outcome = (upsetReason ? 'Helpful upset' : 'Helpful final') + (g.league === 'nhl' && ot ? ' · rival still earns an overtime point' : '');
+      outcome = (upsetReason ? 'Helpful upset' : 'Helpful final') + (isHockey(g.league) && ot ? ' · rival still earns an overtime point' : '');
     } else if (!rival.winner && mine === theirs) outcome = isSoccer(g.league) ? 'Rival drops points in a draw' : 'Rival ties';
     else outcome = 'Rival wins';
   }
@@ -449,7 +452,7 @@ const INJURY_GROUPS = [['ir', 'Injured reserve'], ['out', 'Out'], ['dtd', 'Day-t
 const injuryCache = new Map(), INJURY_MS = 10*60e3;
 const injuryGroup = status => /injured reserve|^ir\b|^il\b|injured list|^\d+-day/i.test(status) ? 'ir'
   : /^out|suspen/i.test(status) ? 'out' : /day.to.day|questionable|doubtful|probable|game.time/i.test(status) ? 'dtd' : 'other';
-const injuryLeague = league => !isSoccer(league) && league !== 'college-football';
+const injuryLeague = league => !isSoccer(league) && league !== 'college-football' && league !== 'pwhl';
 function teamInjuries(league, id, refresh){
   return cachedResponse(injuryCache, `${league}:${id}`, refresh ? 0 : INJURY_MS, async () => {
     const core = `${pxCore({ league })}/teams/${id}/injuries`;
@@ -787,7 +790,7 @@ async function loadTeamOverview(team, base, maxAge, active){
     if (active()) team.info = o.info;
     redraw();
   });
-  const playersJob = isSoccer(league) ? null : getTeamPlayers(base, '?seasontype=2', maxAge);
+  const playersJob = isSoccer(league) || league === 'pwhl' ? null : getTeamPlayers(base, '?seasontype=2', maxAge);
   const leadersJob = playersJob?.then(data => {
     if (!active()) return;
     o.leaderYear = data?.requestedSeason?.year;
@@ -795,7 +798,7 @@ async function loadTeamOverview(team, base, maxAge, active){
     redraw();
     loadLeaderRanks(o, maxAge === 0).then(() => { if (active()) redraw(); }); // ranks fill in after the tiles
   });
-  Promise.all([scheduleJob, playersJob]).then(async ([, data]) => {
+  if (league !== 'pwhl') Promise.all([scheduleJob, playersJob]).then(async ([, data]) => {
     if (!active()) return;
     o.playerStreaks = await overviewPlayerStreaks(o, base, data, maxAge === 0, active);
     o.playerStreaksError = false;
@@ -812,6 +815,7 @@ async function loadTeamOverview(team, base, maxAge, active){
 function overviewRecord(league, row){
   if (!row) return '';
   const { w, l, t, pts, st } = row;
+  if (league === 'pwhl') return `${w}-${st.otWins?.value ?? 0}-${st.otLosses?.value ?? 0}-${l}${pts != null ? ' · ' + pts + ' PTS' : ''}`;
   if (league === 'nhl') return `${w}-${l}-${st.otLosses?.value ?? 0}${pts != null ? ' · ' + pts + ' PTS' : ''}`;
   if (isSoccer(league)) return `${w}-${l}-${t}${pts != null ? ' · ' + pts + ' PTS' : ''}`;
   return `${w}-${l}${t ? '-' + t : ''}`;
@@ -952,13 +956,13 @@ function renderTeamOverview(){
       ${watch}
     </div></section>
     ${renderInjuryReport(o)}
-    <section class="ov-sec" aria-labelledby="ov-players"><h2 class="sec" id="ov-players">${isSoccer(league) ? 'Team' : 'Players'}${yearTag(statYear)}</h2>
+    ${league === 'pwhl' ? '' : `<section class="ov-sec" aria-labelledby="ov-players"><h2 class="sec" id="ov-players">${isSoccer(league) ? 'Team' : 'Players'}${yearTag(statYear)}</h2>
     <div class="box ov-card">
       <section class="ov-part"><h3>${isSoccer(league) ? 'Season stats' : 'Season leaders'}</h3>
         ${statRows ? `<div class="ov-tiles">${statRows}</div>` : `<div class="small">${esc(awaiting)}</div>`}</section>
       ${renderOverviewStreaks(o)}
       ${rookies}
-    </div></section>
+    </div></section>`}
     ${key ? newsBlock({ team:key, limit:3 }) : ''}`;
 }
 
@@ -1020,21 +1024,22 @@ function renderTeam(){
   const t = tview.info, league = tview.league;
   const local = isLocal(league, tview.id), href = `#/t/${league}/${esc(t.id)}`;
   const row = tview.tab === 'overview' ? tview.overview?.race?.positions[0]?.mine : null;
-  const rec = overviewRecord(league, row) || t.recordSummary || '';
+  const rec = overviewRecord(league, row) || (league === 'pwhl' ? '' : t.recordSummary) || '';
   const color = hexColor(t.color) || 'var(--accent)';
   document.title = `${t.displayName} · ${APP_NAME}`;
   const body = tview.tab === 'overview' ? renderTeamOverview() : tview.tab === 'schedule' ? renderTeamSchedule() : tview.tab === 'standings' ? renderStandings()
-    : tview.tab === 'news' ? newsBlock({ team:myTeamKey(), limit:200 }) : tview.tab === 'roster' ? renderRoster(tview) : renderTeamStatsPage();
+    : tview.tab === 'news' ? newsBlock({ team:myTeamKey(), limit:200 }) : tview.tab === 'roster' ? renderRoster(tview)
+    : league === 'pwhl' ? '<div class="empty">Season stats are unavailable.</div>' : renderTeamStatsPage();
   $('#app').innerHTML = `${backLink()}
     <div class="team-hero" style="--tc:${color}">
       ${img(logoOf(t), 'tlogo', t.abbreviation)}
       <div><div class="tname">${esc(t.displayName)}</div>
-      <div class="small">${esc([rec, row ? '' : t.standingSummary].filter(Boolean).join(' · '))}</div></div>
+      <div class="small">${esc([rec, row || league === 'pwhl' ? '' : t.standingSummary].filter(Boolean).join(' · '))}</div></div>
     </div>
     <div class="tabs" role="tablist">
       ${local ? `<a class="tab" role="tab" href="${href}" aria-selected="${tview.tab === 'overview'}">Overview</a>` : ''}
       <a class="tab" role="tab" href="${href}${local ? '/schedule' : ''}" aria-selected="${tview.tab === 'schedule'}">Schedule</a>
-      <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/stats" aria-selected="${tview.tab === 'stats'}">Team Stats</a>
+      ${league === 'pwhl' ? '' : `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/stats" aria-selected="${tview.tab === 'stats'}">Team Stats</a>`}
       <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/standings" aria-selected="${tview.tab === 'standings'}">Standings</a>
       ${myTeamKey() ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/news" aria-selected="${tview.tab === 'news'}">News</a>` : ''}
       ${hasRoster(league) ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/roster" aria-selected="${tview.tab === 'roster'}">Roster</a>` : ''}
@@ -1056,7 +1061,7 @@ function srow(g){
   let res;
   if (g.state === 'post' && me.score != null && opp.score != null) {
     const w = me.winner ? 'W' : opp.winner ? 'L' : isSoccer(tview.league) ? 'D' : 'T';
-    const extra = tview.league === 'nhl' ? (/SO/.test(g.detail) ? ' SO' : /OT/.test(g.detail) ? ' OT' : '') : '';
+    const extra = isHockey(tview.league) ? (/SO/.test(g.detail) ? ' SO' : /OT/.test(g.detail) ? ' OT' : '') : '';
     res = `<span class="wl ${w}">${w}</span> <span class="num">${esc(me.score)}–${esc(opp.score)}${extra}</span>`;
   } else if (g.state === 'post') res = `<span class="small">${esc(g.detail || 'Final')}</span>`;
   else if (g.state === 'in') {
@@ -1081,11 +1086,13 @@ function renderTeamSchedule(){
   const results = past.filter(g => !isTodayGame(g));
   const won = g => (String(g.home.id) === String(tview.info.id) ? g.home : g.away).winner;
   const w = past.filter(won).length;
-  // NHL: overtime and shootout losses are their own column (W-L-OTL)
-  const otl = tview.league === 'nhl' ? past.filter(g => !won(g) && /OT|SO/.test(g.detail)).length : 0;
+  // Hockey records separate overtime and shootout losses. PWHL also separates extra-time wins.
+  const otl = isHockey(tview.league) ? past.filter(g => !won(g) && /OT|SO/.test(g.detail)).length : 0;
+  const otw = tview.league === 'pwhl' ? past.filter(g => won(g) && /OT|SO/.test(g.detail)).length : 0;
   const lost = g => (String(g.home.id) === String(tview.info.id) ? g.away : g.home).winner;
   const d = isSoccer(tview.league) ? past.filter(g => !won(g) && !lost(g)).length : 0; // soccer draws: W-L-D
-  const recText = tview.league === 'nhl' ? `${w}–${past.length - w - otl}–${otl}` : d ? `${w}–${past.length - w - d}–${d}` : `${w}–${past.length - w}`;
+  const recText = tview.league === 'pwhl' ? `${w - otw}–${otw}–${otl}–${past.length - w - otl}`
+    : tview.league === 'nhl' ? `${w}–${past.length - w - otl}–${otl}` : d ? `${w}–${past.length - w - d}–${d}` : `${w}–${past.length - w}`;
   const SHOW = 10;
   const sec = (key, title, list, empty) => {
     const all = tview.showAll?.[key];

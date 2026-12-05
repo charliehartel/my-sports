@@ -1,13 +1,13 @@
 /* ---------- Router ---------- */
 function currentRoute(){
-  let m = location.hash.match(/^#\/g\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)/);
-  if (m) return { name:'game', league:m[1], id:m[2] };
-  m = location.hash.match(/^#\/t\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)(?:\/(schedule|roster|stats|standings|news))?/);
-  if (m) return { name:'team', league:m[1], id:m[2], tab:m[3] || (isLocal(m[1], m[2]) ? 'overview' : 'schedule') };
-  m = location.hash.match(/^#\/l\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)(?:\/(schedule|standings|teams|players))?/);
-  if (m) return { name:'league', league:m[1], tab:m[2] || 'schedule' };
-  m = location.hash.match(/^#\/p\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)/);
-  if (m) return { name:'player', league:m[1], id:m[2] };
+  let m = location.hash.match(/^#\/g\/([^/]+)\/(\d+)/);
+  if (m && Object.hasOwn(SPORT, m[1])) return { name:'game', league:m[1], id:m[2] };
+  m = location.hash.match(/^#\/t\/([^/]+)\/(\d+)(?:\/(schedule|roster|stats|standings|news))?/);
+  if (m && Object.hasOwn(SPORT, m[1])) return { name:'team', league:m[1], id:m[2], tab:m[3] || (isLocal(m[1], m[2]) ? 'overview' : 'schedule') };
+  m = location.hash.match(/^#\/l\/([^/?]+)(?:\/(schedule|standings|teams|players))?/);
+  if (m && Object.hasOwn(SPORT, m[1])) return { name:'league', league:m[1], tab:m[2] || 'schedule' };
+  m = location.hash.match(/^#\/p\/([^/]+)\/(\d+)/);
+  if (m && Object.hasOwn(SPORT, m[1])) return { name:'player', league:m[1], id:m[2] };
   return { name:'home' };
 }
 // Back links: each game, team and player page returns to the page it was opened from (a league schedule, a team,

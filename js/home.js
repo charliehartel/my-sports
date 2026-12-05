@@ -374,6 +374,7 @@ function standingsByTeam(league, d){
       if (!r.gp && !r.w && !r.l) return; // season hasn't started: no rank or record worth showing
       const otl = r.st.otLosses?.value ?? 0;
       const record = league === 'college-football' ? (r.st.overall?.summary || `${r.w}-${r.l}`)
+        : league === 'pwhl' ? overviewRecord(league, r)
         : league === 'nhl' ? `${r.w}-${r.l}-${otl}, ${r.st.points?.value ?? (2 * r.w + otl)} PTS`
         : isSoccer(league) ? `${r.w}-${r.l}-${r.t}, ${r.st.points?.value ?? (3 * r.w + r.t)} PTS` : r.t ? `${r.w}-${r.l}-${r.t}` : `${r.w}-${r.l}`;
       out.set(r.id, { record, rank:group ? `${ordinal(i + 1)} in ${group}` : '', streak:streakText(r.st.streak?.displayValue) });
@@ -450,7 +451,7 @@ function teamRow(s, g){
   // A local team on a winning run of 3 or more gets a flame
   const hot = !soccer && isMine(g.league, s.id) && /^(?:W|Won )(\d+)( straight)?$/.exec(streak || '')?.[1] >= 3;
   const sub = [sd?.rank, hot ? `🔥 ${streak}` : streak].filter(Boolean).join(' · ');
-  const record = (g.state !== 'post' && (g.league === 'nhl' || soccer) ? sd?.record : '') || s.record || sd?.record || '';
+  const record = (g.league === 'pwhl' || g.state !== 'post' && (isHockey(g.league) || soccer) ? sd?.record : '') || s.record || sd?.record || '';
   return `<div class="trow ${cls}">${teamLink(g.team.league, { id:s.id, displayName:s.name, abbreviation:s.abbr }, img(s.logo, '', s.abbr), true)}<span class="nm">${esc(s.short || s.name)}<span class="rec">${esc(record)}</span>${sub ? `<span class="tsub" title="Latest standings and streak for this season">${esc(sub)}</span>` : ''}</span>${showScore ? `<span class="sc">${esc(s.score)}</span>` : ''}</div>`;
 }
 // A finished home-card game that one of my teams won (only with Local bias on)
@@ -478,7 +479,7 @@ function section(title, list, emptyMsg){
 // ESPN logo for one of my teams; college logos are filed by team id, pro logos by abbreviation
 const logoSrc = (t, dark) => t.league === 'college-football' || isSoccer(t.league)
   ? `https://a.espncdn.com/i/teamlogos/${isSoccer(t.league) ? 'soccer' : 'ncaa'}/${dark && !isSoccer(t.league) ? '500-dark' : '500'}/${t.id}.png`
-  : `https://a.espncdn.com/i/teamlogos/${t.league}/${dark ? '500-dark' : '500'}/${t.abbr}.png`;
+  : `https://a.espncdn.com/i/teamlogos/${t.league}/${dark ? '500-dark' : '500'}/${teamPathId(t)}.png`;
 function homeTeamFilter(){
   const saved = store.get(FILTER_KEY, 'all');
   return TEAMS.some(t => t.key === saved) ? saved : 'all';

@@ -32,6 +32,7 @@ function bayArea(league, date, bcs, home, away){
   const opts = [];
   for (const b of bcs) {
     if (isPackage(league, b.name)) continue;
+    if (league === 'pwhl' && /^(?:cbc|tsn|rds|sportsnet)\b|(?:\(ca\)|canada)$/i.test(b.name)) continue;
     const key = b.name.toUpperCase();
     // Every MLS match streams on Apple TV, whatever market ESPN lists. Every NWSL match is on a national channel or stream, and ESPN often lists no market.
     if (b.market === 'national' || league === 'usa.nwsl' || (isSoccer(league) && /apple tv/i.test(b.name))) {
@@ -54,6 +55,7 @@ function bayArea(league, date, bcs, home, away){
     if (ch) opts.push({ lvl:2, label:ch, why:`The ${bayTeam.short} broadcast airs in the Bay Area.` });
   }
   if (opts.length) return opts.sort((a, b) => b.lvl - a.lvl)[0];
+  if (league === 'pwhl') return { lvl:1, label:'Check PWHL listings' };
   if (!bcs.some(b => !isPackage(league, b.name))) return null; // TV not announced yet
   return { lvl:0, label:'Not on Bay Area TV', sub:BAY.outOfMarket[league],
     why:`Only on ${[home, away].some(x => x && TEAMS.some(t => t.league === league && t.abbr.toUpperCase() === String(x.abbr || '').toUpperCase())) ? VIEW.local : 'the teams\' local'} channels. Out of market, you can stream it on ${BAY.outOfMarket[league]}.` };

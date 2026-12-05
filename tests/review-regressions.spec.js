@@ -814,22 +814,22 @@ test('Bay Area polls its active league more often and keeps scores through an ou
   });
   await page.goto('/?view=bayarea#/');
   await expect(page.locator('.card')).toContainText('6');
-  expect([schedules, boards]).toEqual([13, 7]); // 2 schedules per team, 1 for the Earthquakes (soccer); 1 scoreboard per league
+  expect([schedules, boards]).toEqual([15, 8]); // 2 schedules per team, 1 for the Earthquakes (soccer); 1 scoreboard per league
   score = '7';
   await page.clock.runFor(30_100);
   await expect(page.locator('.card')).toContainText('7');
-  expect([schedules, boards]).toEqual([13, 8]); // only the live baseball league refreshes
+  expect([schedules, boards]).toEqual([15, 9]); // only the live baseball league refreshes
   score = '8';
   await page.clock.fastForward(300_100);
   await expect(page.locator('.card')).toContainText('8');
-  await expect.poll(() => [schedules, boards]).toEqual([26, 15]); // idle leagues are due after five minutes
+  await expect.poll(() => [schedules, boards]).toEqual([30, 17]); // idle leagues are due after five minutes
   offline = true;
   await page.getByRole('button', { name:'Refresh now' }).click();
   await expect(page.locator('#updated')).toHaveText('ESPN updates delayed');
   await expect(page.locator('.card')).toContainText('8');
   await expect(page.locator('.card .status-stale')).toContainText(/Bottom 7th · score as of \d/); // the card itself says its score is old
   await expect(page.locator('.card .status-live')).toHaveCount(0);
-  await expect.poll(() => [schedules, boards]).toEqual([39, 22]); // manual refresh checks all leagues
+  await expect.poll(() => [schedules, boards]).toEqual([45, 25]); // manual refresh checks all leagues
   offline = false;
   score = '9';
   await page.getByRole('button', { name:'Refresh now' }).click();

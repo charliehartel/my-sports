@@ -9,14 +9,14 @@ function renderGamecast(g){
   if (g.league === 'nhl') parts.push(nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g));
   // the latest plays come right after the live situation; charts follow
   parts.push(recentPlays(g), fam(g.league) === 'nba' ? nbaShots(g) : '', winProb(g), quickCompare(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', leaders(g));
-  return parts.filter(Boolean).join('');
+  return parts.filter(Boolean).join('') || (g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable from ESPN.</div>' : '');
 }
 function lastPlays(g, n){
   if (fam(g.league) === 'nfl') {
     const d = g.s.drives || {};
     return fbDriveList(g).flatMap(fbPlays).slice(-n).reverse();
   }
-  const ps = (g.s.plays || []).filter(p => g.league === 'nhl' ? !NHL_SKIP.test(p.type?.text || '') && p.text
+  const ps = (g.s.plays || []).filter(p => isHockey(g.league) ? !NHL_SKIP.test(p.type?.text || '') && p.text
     : g.league !== 'mlb' || (p.summaryType !== 'P' && p.text && !/batterpitcher|inning/.test(p.type?.type || '')));
   return ps.slice(-n).reverse();
 }
@@ -24,7 +24,7 @@ function recentPlays(g){
   const ps = lastPlays(g, 8);
   if (!ps.length) return '';
   const clk = p => g.league === 'mlb' ? `${p.period?.type === 'Bottom' ? 'B' : 'T'}${p.period?.number}` : fam(g.league) === 'nba' ? `${nbaPer(p.period?.number)} ${p.clock?.displayValue || ''}`
-    : g.league === 'nhl' ? nhlClk(g, p) : isSoccer(g.league) ? soccerClk(p) : `Q${p.period?.number} ${p.clock?.displayValue || ''}`;
+    : isHockey(g.league) ? nhlClk(g, p) : isSoccer(g.league) ? soccerClk(p) : `Q${p.period?.number} ${p.clock?.displayValue || ''}`;
   return `<div class="box"><h3>Latest plays <span class="sub">new plays appear automatically</span></h3><ul class="plays">${ps.map(p => playRow(g, p, clk(p))).join('')}</ul></div>`;
 }
 function quickCompare(g){
@@ -32,7 +32,7 @@ function quickCompare(g){
   if (!a || !h) return '';
   const want = { nba:['fieldGoalPct', 'threePointFieldGoalPct', 'totalRebounds', 'assists', 'totalTurnovers', 'pointsInPaint', 'fastBreakPoints'],
                  nfl:['totalYards', 'netPassingYards', 'rushingYards', 'thirdDownEff', 'turnovers', 'possessionTime', 'totalPenaltiesYards'],
-                 nhl:['shotsTotal', 'powerPlayGoals', 'powerPlayOpportunities', 'faceoffPercent', 'hits', 'blockedShots', 'takeaways', 'giveaways', 'penaltyMinutes'] }[fam(g.league)];
+                 hockey:['shotsTotal', 'powerPlayGoals', 'powerPlayOpportunities', 'faceoffPercent', 'hits', 'blockedShots', 'takeaways', 'giveaways', 'penaltyMinutes'] }[isHockey(g.league) ? 'hockey' : fam(g.league)];
   if (!want) return '';
   const rows = want.map(n => {
     const sa = (a.statistics || []).find(s => s.name === n), sh = (h.statistics || []).find(s => s.name === n);

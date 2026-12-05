@@ -15,6 +15,7 @@ const FOOTBALL_GROUPS = [
   { label:'Defensive backs', pos:/^(CB|S|FS|SS|DB)$/ }, { label:'Specialists', pos:/^(PK|K|P|LS)$/ },
 ];
 const BASKETBALL_GROUPS = [{ label:'Guards', pos:/^(PG|SG|G)$/ }, { label:'Forwards', pos:/^(SF|PF|F|G-F|F-G)$/ }, { label:'Centers', pos:/^(C|F-C|C-F)$/ }];
+const HOCKEY_GROUPS = [{ label:'Centers', pos:/^C$/ }, { label:'Wingers', pos:/^(LW|RW|W|F)$/ }, { label:'Defense', pos:/^D$/ }, { label:'Goalies', pos:/^G$/ }];
 const SOCCER_GROUPS = [{ label:'Goalkeepers', pos:/^G$/ }, { label:'Defenders', pos:/^D$/ }, { label:'Midfielders', pos:/^M$/ }, { label:'Forwards', pos:/^F$/ }];
 // exp: what the third column shows. ESPN lists no experience for soccer players, so soccer shows age.
 const ROSTER_SPORTS = {
@@ -22,7 +23,8 @@ const ROSTER_SPORTS = {
   wnba:{ groups:BASKETBALL_GROUPS, exp:'years' },
   nfl:{ groups:FOOTBALL_GROUPS, exp:'years' },
   'college-football':{ groups:FOOTBALL_GROUPS, exp:'class', addFromStats:true },
-  nhl:{ groups:[{ label:'Centers', pos:/^C$/ }, { label:'Wingers', pos:/^(LW|RW|W|F)$/ }, { label:'Defense', pos:/^D$/ }, { label:'Goalies', pos:/^G$/ }], exp:'years' },
+  nhl:{ groups:HOCKEY_GROUPS, exp:'years' },
+  pwhl:{ groups:HOCKEY_GROUPS, exp:'age' },
   mlb:{ groups:[{ label:'Starting pitchers', pos:/^SP$/ }, { label:'Relief pitchers', pos:/^(RP|P|CL)$/ }, { label:'Catchers', pos:/^C$/ },
     { label:'Infielders', pos:/^(1B|2B|3B|SS|IF|UT)$/ }, { label:'Outfielders', pos:/^(LF|CF|RF|OF)$/ }, { label:'Designated hitters', pos:/^(DH|TWP)$/ }], exp:'years' },
   'usa.1':{ groups:SOCCER_GROUPS, exp:'age' },
@@ -77,14 +79,18 @@ async function loadRoster(team, active){
   if (!active()) return;
   const players = normalizeRoster(data.value);
   if (stats) players.push(...statOnlyPlayers(stats.value, new Set(players.map(p => p.id))));
-  if (!players.length) throw new Error('roster unavailable');
+  if (!players.length && league !== 'pwhl') throw new Error('roster unavailable');
   team.roster = { players };
   team.rosterDelayed = !!(data.stale || stats?.stale || (cfg?.addFromStats && !stats));
 }
 
 function renderRoster(team){
   const r = team.roster, cfg = ROSTER_SPORTS[team.league];
-  if (!r || !cfg) return `<div class="empty">No roster available.</div>`;
+  if (!r?.players.length || !cfg) {
+    const official = team.league === 'pwhl' && team.id === '135286'
+      ? ' <a class="plink" href="https://www.thepwhl.com/en/stats/roster/13/10?league=1">View the official Sea Lions roster</a>.' : '';
+    return `<div class="empty">No roster available from ESPN.${official}</div>`;
+  }
   const byName = (a, b) => a.name.localeCompare(b.name);
   const listed = r.players.filter(p => !p.listStatus);
   const groupOf = p => cfg.groups.find(g => g.pos.test(p.pos));
