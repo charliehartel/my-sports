@@ -196,3 +196,20 @@ test('a player opened from league stats links back to them; league tabs fit a sm
   await page.locator('a.back').click();
   await expect(page).toHaveURL(/#\/l\/nba\/players$/);
 });
+
+test('a game opened from a league schedule links back to it, on the same week', async ({ page }) => {
+  await page.goto('/#/l/nfl/schedule');
+  await ready(page, '.boardlabel');
+  const thisWeek = await page.locator('.boardlabel').textContent();
+  await page.locator('[data-lnav]', { hasText: 'Previous' }).click();
+  await expect(page.locator('.boardlabel')).not.toHaveText(thisWeek);
+  await ready(page, 'a.card');
+  const week = await page.locator('.boardlabel').textContent();
+  await page.locator('a.card').first().click();
+  await ready(page, '.score-hero');
+  await expect(page.locator('a.back')).toHaveText('← NFL schedule');
+  await page.locator('a.back').click();
+  await expect(page).toHaveURL(/#\/l\/nfl\/schedule$/);
+  await ready(page, 'a.card');
+  await expect(page.locator('.boardlabel')).toHaveText(week);
+});

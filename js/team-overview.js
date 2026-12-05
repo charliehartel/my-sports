@@ -1025,7 +1025,7 @@ function renderTeam(){
   document.title = `${t.displayName} · ${APP_NAME}`;
   const body = tview.tab === 'overview' ? renderTeamOverview() : tview.tab === 'schedule' ? renderTeamSchedule() : tview.tab === 'standings' ? renderStandings()
     : tview.tab === 'news' ? newsBlock({ team:myTeamKey(), limit:200 }) : tview.tab === 'roster' ? renderRoster(tview) : renderTeamStatsPage();
-  $('#app').innerHTML = `<a class="back" href="#/">← All games</a>
+  $('#app').innerHTML = `${backLink()}
     <div class="team-hero" style="--tc:${color}">
       ${img(logoOf(t), 'tlogo', t.abbreviation)}
       <div><div class="tname">${esc(t.displayName)}</div>

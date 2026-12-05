@@ -10,15 +10,31 @@ function currentRoute(){
   if (m) return { name:'player', league:m[1], id:m[2] };
   return { name:'home' };
 }
+// Back links: each game, team and player page returns to the page it was opened from (a league schedule, a team,
+// a game…), not always to All games. Going back to that page and on again keeps it, e.g. league → game → player → game.
+const pageFrom = new Map(); // page ("#/g/nba/123", "#/t/nba/5", "#/p/nba/9") → the hash it was opened from
+const pageKey = hash => hash.match(/^#\/[gtp]\/[^/]+\/[^/?]+/)?.[0] || null;
+function notePageFrom(from, to){
+  const k = pageKey(to), fromKey = pageKey(from);
+  if (!k || k === fromKey) return; // not a detail page, or a tab change on the same page
+  if (fromKey && pageKey(pageFrom.get(fromKey) || '') === k) return; // back to the page that opened this one
+  pageFrom.set(k, from);
+}
+// The back link for the current page: where it was opened from, else the fallback. names: team id → name for labels.
+function backLink(fallback = ['#/', 'All games'], names = {}){
+  const from = pageFrom.get(pageKey(location.hash) || '');
+  const m = from?.match(/^#\/([gtlp])\/([^/]+)\/?([^/?]*)\/?([^/?]*)/);
+  const LEAGUE_TAB = { players:'player stats', teams:'team stats', standings:'standings', schedule:'schedule' };
+  const [href, label] = m ? [from, m[1] === 'g' ? 'Game' : m[1] === 'p' ? 'Player'
+      : m[1] === 'l' ? `${leagueName(m[2])} ${LEAGUE_TAB[m[3]] || 'schedule'}`
+      : `${names[m[3]] || 'Team'}${m[4] && m[4] !== 'overview' ? ` ${m[4]}` : ''}`]
+    : from != null ? ['#/', 'All games'] : fallback;
+  return `<a class="back" href="${esc(href)}">← ${esc(label)}</a>`;
+}
 function route(e){
   clearTimeout(timer);
   const r = currentRoute();
-  // a player page's back link returns to the page the player was tapped on, also after visiting a game from it
-  if (e?.oldURL) {
-    const from = new URL(e.oldURL).hash;
-    if (/^#\/p\//.test(from)) leftPlayer = { hash:from, from:playerFrom };
-    if (r.name === 'player') playerFrom = leftPlayer?.hash === location.hash ? leftPlayer.from : /^#\/p\//.test(from) ? playerFrom : from;
-  }
+  if (e?.oldURL) notePageFrom(new URL(e.oldURL).hash, new URL(e.newURL).hash); // this change's own URLs: a quick Back can queue two changes
   window.scrollTo(0, 0);
   if (r.name === 'game') showGame(r.league, r.id);
   else if (r.name === 'team') { view = {}; showTeam(r.league, r.id, r.tab); }

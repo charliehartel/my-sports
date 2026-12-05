@@ -1231,6 +1231,10 @@ test('Home, Team Schedule and Gamecast preserve a confirmed final and share fres
   await expect(page.locator('.score-hero')).toContainText('102');
   await page.getByRole('button', { name:'Refresh now' }).click();
   await expect(page.locator('.score-hero')).toContainText('103');
+  // the game's back link returns to the team schedule it was opened from, which shows the corrected final too
+  await expect(page.locator('#app .back')).toHaveText(/ schedule$/);
+  await page.locator('#app .back').click();
+  await expect(page.locator('.srow')).toContainText('103–97');
   await page.locator('#app .back').click();
   await expect(page.locator('.card .sc')).toHaveText(['97', '103']);
 });

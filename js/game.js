@@ -485,7 +485,7 @@ function renderGame(){
   if (!tabs.some(t => t.key === view.tab)) view.tab = tabs[0].key;
   document.title = `${g.away?.team?.abbreviation} ${g.away?.score ?? ''} – ${g.home?.team?.abbreviation} ${g.home?.score ?? ''} · ${APP_NAME}`;
   const panel = tabs.find(t => t.key === view.tab).render(g);
-  const html = `<a class="back" href="#/">← All games</a>
+  const html = `${backLink(undefined, Object.fromEntries([g.away, g.home].filter(x => x?.team).map(x => [x.team.id, x.team.displayName])))}
     ${hero(g)}
     ${renderGameRooting(g)}
     <div class="tabs" role="tablist">${tabs.map(t => `<button class="tab" role="tab" data-tab="${t.key}" aria-selected="${t.key===view.tab}">${esc(t.label)}</button>`).join('')}</div>
