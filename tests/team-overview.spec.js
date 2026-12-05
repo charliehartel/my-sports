@@ -494,12 +494,14 @@ test('overview leader tiles show league ranks, and the injury report groups who 
       { name:'points', rankDisplayValue:'3rd' }, { name:'goals', rankDisplayValue:'Tied-14th' }, { name:'assists', rankDisplayValue:'2nd' }] }] } } });
   });
   await page.route(/\/nhl\/teams\/18\/injuries$/, route => route.fulfill({ json:{ count:3, items:[
-    { $ref:`${core}/teams/18/injuries/1` }, { $ref:`${core}/teams/18/injuries/2` }, { $ref:`${core}/teams/18/injuries/3` }] } }));
+    { $ref:`${core}/teams/18/injuries/1` }, { $ref:`${core}/teams/18/injuries/2` }, { $ref:`${core}/teams/18/injuries/3` }, { $ref:`${core}/teams/18/injuries/4` }] } }));
   const injury = (aid, status, type, returnDate, shortComment) => ({ status, athlete:{ $ref:`${core}/athletes/${aid}` },
     details:{ type, returnDate }, shortComment, date:NOW.toISOString() });
   await page.route(/\/nhl\/teams\/18\/injuries\/1$/, route => route.fulfill({ json:{ ...injury('201', 'Injured Reserve', 'Upper Body', '2026-12-08'), details:{ type:'Upper Body', detail:'Not Specified', returnDate:'2026-12-08' } } }));
   await page.route(/\/nhl\/teams\/18\/injuries\/2$/, route => route.fulfill({ json:injury('202', 'Day-To-Day', 'Lower Body', '2026-12-01', 'Trouba will be a game-time decision Tuesday.') }));
   await page.route(/\/nhl\/teams\/18\/injuries\/3$/, route => route.fulfill({ json:injury('203', 'Out', 'Suspension', '') }));
+  // cleared to play: ESPN keeps them in the feed as "Active", the report leaves them off (and skips their lookup)
+  await page.route(/\/nhl\/teams\/18\/injuries\/4$/, route => route.fulfill({ json:injury('299', 'Active', 'Knee', '', 'Cleared for full practice.') }));
   await page.route(/\/nhl\/teams\/18\/roster$/, route => route.fulfill({ json:{ athletes:[{ position:'Forwards', items:[
     { id:'201', displayName:'Igor Chernyshov', position:{ abbreviation:'LW' } }, { id:'203', displayName:'Brenden Dillon', position:{ abbreviation:'D' } }] },
     { position:'Defense', items:[{ id:'202', displayName:'Jacob Trouba', position:{ abbreviation:'D' } }] }] } }));
@@ -516,6 +518,8 @@ test('overview leader tiles show league ranks, and the injury report groups who 
   await expect(report.locator('.outblock.ir')).toContainText('Upper Body · expected back Dec 8');
   await expect(report.locator('.outblock.dtd')).toContainText('Trouba will be a game-time decision Tuesday.');
   await expect(report.locator('.outblock.out')).toContainText('Brenden Dillon');
+  await expect(report).not.toContainText('Cleared for full practice');
+  await expect(report.locator('.outgrp')).not.toContainText(['Other']);
 });
 
 test('a failed roster or injury detail keeps the last full injury report', async ({ page }) => {
