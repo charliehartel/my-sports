@@ -27,10 +27,11 @@ test('Cavaliers roster: a simple list, last tab, each name opens a player page',
   // this season's key stats with league ranks, recent games and career tables
   expect(await page.locator('.tile').count()).toBeGreaterThanOrEqual(3);
   await expect(page.locator('.tile .rk').first()).toHaveText(/^(T-)?\d+(st|nd|rd|th)$/);
-  await expect(page.locator('h2.sec', { hasText: /^Last \d+ games$/ })).toHaveCount(1);
+  const gameLog = page.locator('.player-game-log');
+  await expect(gameLog.getByRole('heading')).toHaveText(/^(Last \d+ games|Game log)$/);
   await expect(page.locator('tr.total td').first()).toHaveText('Career');
   // a recent game opens the game page; the back link returns to the roster
-  await page.locator('section', { has: page.locator('h2', { hasText: /^Last/ }) }).locator('a.plink').first().click();
+  await gameLog.locator('a.plink').first().click();
   await expect(page).toHaveURL(/#\/g\/nba\/\d+/);
   await page.goBack();
   await ready(page, '.player-hero');
