@@ -10,6 +10,7 @@
 const PLAYER_MS = 30 * 60e3;   // stats and games: refreshed on a later visit
 const PLAYER_BIO_MS = 6 * H;   // contracts change rarely
 const PLAYER_GAMES = 10;
+const PLAYER_LIVE_MS = 30e3, PLAYER_LOG_RETRY_MS = 60e3, PLAYER_LOG_WAIT_MS = 5*60e3;
 const PLAYER_STREAK_COLORS = ['good', 'focus', 'accent', 'warn', 'live', 'streak-purple'];
 const WEB_API = 'https://site.web.api.espn.com/apis/common/v3/sports';
 const CORE_API = 'https://sports.core.api.espn.com/v2/sports';
@@ -270,10 +271,164 @@ function playerGames(data, n = PLAYER_GAMES){
       oppId:e.opponent?.id || '', result:e.gameResult || '', score:e.score || '', stats,
       st:Object.fromEntries(names.map((name, i) => [name, stats[i]])),
       played:!x.didNotPlay && !e.didNotPlay && stats.some(v => v != null && v !== '' && v !== '-'),
+      live:status?.state === 'in',
       final:status?.state ? status.state === 'post' : status?.completed ?? !!e.gameResult };
   }).filter(g => g && !isNaN(g.date));
   return { names, labels:data?.labels || [], tips:data?.displayNames || [], competitive:regular.length > 0,
     games:games.sort((a, b) => b.date - a.date).slice(0, n) };
+}
+
+// ESPN's box score omits some game-log columns and uses alternate keys for a few others.
+const PLAYER_BOX_ALIASES = { rebounds:'totalRebounds', timeOnIce:'timeOnIcePerGame', 'fullInnings.partInnings':'innings' };
+function playerBoxStats(league, summary, teamId, id, log){
+  const fields = new Map();
+  const put = (key, label, value) => {
+    if (key && value != null && !/^\s*(?:--?|—)?\s*$/.test(value) && !fields.has(key)) fields.set(key, { label:label || key, value });
+  };
+  const sameTeam = t => String(t.team?.id) === String(teamId);
+  if (isSoccer(league)) {
+    const player = summary.rosters?.find(sameTeam)?.roster?.find(r => String(r.athlete?.id) === id);
+    if (player?.starter || player?.subbedIn) for (const stat of player.stats || []) put(stat.name, stat.abbreviation, stat.displayValue ?? stat.value);
+  } else {
+    const groups = summary.boxscore?.players?.find(sameTeam)?.statistics || [];
+    const pitching = log.names.includes('innings');
+    const passing = log.names.includes('passingYards') || log.names.includes('passingAttempts');
+    const baseballGroup = pitching ? 'pitching' : log.names.includes('atBats') ? 'batting' : '';
+    for (const group of groups) {
+      if (league === 'mlb' && ((baseballGroup && group.type !== baseballGroup) || (!baseballGroup && fields.size))) continue;
+      const player = group.athletes?.find(a => String(a.athlete?.id) === id);
+      if (!player?.stats?.length || player.didNotPlay) continue;
+      const vals = Object.fromEntries((group.keys || []).map((key, i) => [key, player.stats[i]]));
+      const some = keys => keys.some(key => parseFloat(vals[key]) > 0);
+      if (fam(league) === 'nba' && vals.minutes != null && !some(['minutes', 'points', 'rebounds', 'assists', 'blocks', 'steals', 'fouls'])
+        && !/^0+:0*[1-9]\d*$/.test(vals.minutes)) continue;
+      if (league === 'nhl' && /^0+(?::0+)?$/.test(vals.timeOnIce) && !some(['goals', 'assists', 'penaltyMinutes'])) continue;
+      if (league === 'mlb' && !some(['atBats', 'walks', 'runs', 'hits', 'pitches', 'fullInnings.partInnings'])
+        && !player.atBats?.length) continue;
+      (group.keys || []).forEach((key, i) => {
+        const value = player.stats[i];
+        if (fam(league) === 'nfl' && key === 'interceptions' && log.names.length && (group.name === 'passing') !== passing) return;
+        put(PLAYER_BOX_ALIASES[key] || key, group.labels?.[i], value);
+        const pair = key === 'completions/passingAttempts' ? ['completions', 'passingAttempts', 'CMP', 'ATT']
+          : key === 'sacks-sackYardsLost' && passing ? ['sacks', 'sackYardsLost', 'SACK', 'YDSL'] : null;
+        const split = String(value ?? '').match(/^(\d+)[/-](\d+)$/);
+        if (pair && split) { put(pair[0], pair[2], split[1]); put(pair[1], pair[3], split[2]); }
+      });
+    }
+  }
+  const count = key => /^\d+$/.test(fields.get(key)?.value) ? Number(fields.get(key).value) : null;
+  const pctFrom = (key, label, made, attempts) => {
+    if (made != null && attempts > 0) put(key, label, (made / attempts * 100).toFixed(1));
+  };
+  if (league === 'nhl') {
+    const goals = count('goals'), assists = count('assists');
+    if (goals != null && assists != null) put('points', 'PTS', goals + assists);
+    pctFrom('shootingPct', 'SPCT', goals, count('shotsTotal'));
+  } else if (fam(league) === 'nba') {
+    for (const [pair, key, label] of [['fieldGoalsMade-fieldGoalsAttempted', 'fieldGoalPct', 'FG%'],
+      ['threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'threePointPct', '3P%'],
+      ['freeThrowsMade-freeThrowsAttempted', 'freeThrowPct', 'FT%']]) {
+      const split = String(fields.get(pair)?.value ?? '').match(/^(\d+)[/-](\d+)$/);
+      if (split) pctFrom(key, label, Number(split[1]), Number(split[2]));
+    }
+  } else if (fam(league) === 'nfl') pctFrom('completionPct', 'CMP%', count('completions'), count('passingAttempts'));
+  return fields;
+}
+
+function playerCurrentRow(p, summary, id, live){
+  const comp = summary.header?.competitions?.[0];
+  const team = comp?.competitors?.find(c => String(c.team?.id) === String(p.bio.team?.id));
+  const opponent = comp?.competitors?.find(c => c !== team);
+  const date = new Date(comp?.date);
+  if (!team || !opponent || !Number.isFinite(+date) || p.log.labels.length && !p.log.names.length) return null;
+  const fields = playerBoxStats(p.league, summary, team.team.id, p.id, p.log);
+  const names = p.log.names.length ? p.log.names : [...fields.keys()];
+  const labels = p.log.labels.length ? p.log.labels : names.map(key => fields.get(key)?.label || key);
+  const stats = labels.map((_, i) => fields.get(names[i])?.value ?? null);
+  if (!stats.some(v => v != null)) return null;
+  const own = scoreOf(team.score), other = scoreOf(opponent.score);
+  const result = live ? '' : team.winner ? 'W' : opponent.winner ? 'L' : +own === +other ? 'T' : +own > +other ? 'W' : 'L';
+  return { id, date, at:team.homeAway === 'home' ? 'vs' : '@', opp:opponent.team?.abbreviation || opponent.team?.shortDisplayName || '',
+    score:own != null && other != null ? `${own}–${other}` : '', result, live, detail:comp.status?.type?.shortDetail, labels, names, stats };
+}
+
+function updatePlayerLog(p){
+  const host = $('#player-games');
+  const offset = host.querySelector('.tablewrap')?.scrollLeft || 0;
+  host.innerHTML = playerLogMarkup(p);
+  const table = host.querySelector('.tablewrap');
+  if (offset && table) table.scrollLeft = offset;
+}
+
+async function finishPlayerGame(p, active, id, until){
+  if (!active() || document.hidden) return;
+  const log = await snapshotJSON(playerCaches.log, playerUrl(p.league, p.id, '/gamelog'), 0).catch(() => null);
+  if (!active()) return;
+  const official = log && playerGames(log.value, Infinity);
+  if (official?.games.some(game => game.id === id && game.final)) {
+    p.log = official;
+    p.currentGame = null;
+    updatePlayerLog(p);
+    refreshPlayerGame(p, active);
+  } else if (Date.now() < until) {
+    schedule(() => finishPlayerGame(p, active, id, until), PLAYER_LOG_RETRY_MS);
+  } else refreshPlayerGame(p, active);
+}
+
+const playerGamePending = status => status?.state === 'pre' && !/cancel|postpon|abandon|suspend/i.test(status.name || status.description || '');
+async function refreshPlayerGame(p, active, id){
+  if (!active() || document.hidden || !p.bio.team?.id) return;
+  const { league } = p;
+  id ||= p.currentGame?.live ? p.currentGame.id : null;
+  const refresh = () => refreshPlayerGame(p, active, id);
+  try {
+    if (!id) {
+      const board = await leagueScoreboard(league, PLAYER_LIVE_MS);
+      if (!active()) return;
+      const teams = board.events.map(event => ({ event, comp:event.competitions?.[0] }))
+        .filter(({ event, comp }) => String(event.id) !== p.finishedGame
+          && comp?.competitors?.some(c => String(c.team?.id) === String(p.bio.team.id)));
+      const status = ({ event, comp }) => (comp.status || event.status)?.type;
+      const live = teams.find(e => status(e)?.state === 'in'
+        && !p.log.games.some(game => game.id === String(e.event.id) && game.final));
+      id = live?.event.id;
+      if (!id) {
+        const now = Date.now();
+        const next = Math.min(...teams.filter(e => playerGamePending(status(e)))
+          .map(({ event }) => Date.parse(event.date)).filter(date => date > now - H));
+        if (Number.isFinite(next)) schedule(refresh, Math.max(PLAYER_LIVE_MS, next - now));
+        return;
+      }
+    }
+    id = String(id);
+    const summary = await gameSummary(league, id);
+    if (!active()) return;
+    const comp = summary.header?.competitions?.[0], status = comp?.status?.type;
+    const home = comp?.competitors?.find(c => c.homeAway === 'home'), away = comp?.competitors?.find(c => c.homeAway === 'away');
+    const live = status?.state === 'in', final = isConfirmedFinal(status, home, away);
+    if (!status || playerGamePending(status)) {
+      schedule(refresh, PLAYER_LIVE_MS);
+      return;
+    }
+    const logged = p.log.games.some(game => game.id === id && game.final);
+    const previous = p.currentGame?.id === id ? p.currentGame : null;
+    const row = (live || final && !logged) ? playerCurrentRow(p, summary, id, live) : null;
+    const next = row || (live ? previous : null);
+    if (JSON.stringify(next) !== JSON.stringify(p.currentGame ?? null)) {
+      p.currentGame = next;
+      updatePlayerLog(p);
+    }
+    if (live) schedule(refresh, PLAYER_LIVE_MS);
+    else if (final) {
+      p.finishedGame = id;
+      if (!logged) {
+        p.finalLogUntil = Date.now() + (row || previous ? PLAYER_LOG_WAIT_MS : 0);
+        finishPlayerGame(p, active, id, p.finalLogUntil);
+      } else refreshPlayerGame(p, active);
+    }
+  } catch {
+    if (active()) schedule(refresh, PLAYER_LOG_RETRY_MS);
+  }
 }
 
 function playerLogStreaks(league, log){
@@ -333,15 +488,21 @@ async function showPlayer(league, id){
       if (!year) return null;
       return snapshotJSON(playerCaches.contract, `${CORE_API}/${SPORT[league]}/leagues/${league}/athletes/${id}/contracts/${year}`, PLAYER_BIO_MS);
     })) : null;
+    const logAge = p.currentGame && !p.currentGame.live ? 0 : PLAYER_MS;
     const [ov, stats, log, deal] = await Promise.all([overview, optional(snapshotJSON(playerCaches.stats, playerUrl(league, id, '/stats'), PLAYER_MS)),
-      optional(snapshotJSON(playerCaches.log, playerUrl(league, id, '/gamelog'), PLAYER_MS)), contract]);
+      optional(snapshotJSON(playerCaches.log, playerUrl(league, id, '/gamelog'), logAge)), contract]);
     if (!active()) return;
     const bio = playerBio(league, ov.value);
     if (!bio) throw new Error('player unavailable');
     Object.assign(p, { bio, career:playerCareer(stats?.value), log:playerGames(log?.value, Infinity),
       contract:deal?.value?.active !== false ? fmtContract(deal?.value) : '' });
+    if (p.currentGame && p.log.games.some(game => game.id === p.currentGame.id && game.final)) p.currentGame = null;
     renderPlayer();
     loadPlayerRanks(p, active);
+    if (p.currentGame && !p.currentGame.live && Date.now() < p.finalLogUntil) {
+      const { id:gameId } = p.currentGame, until = p.finalLogUntil;
+      schedule(() => finishPlayerGame(p, active, gameId, until), PLAYER_LOG_RETRY_MS);
+    } else refreshPlayerGame(p, active);
     // the bio is required; stats and games show what loaded, and a stale or missing part says ESPN is delayed
     if (ov.stale || !stats || stats.stale || !log || log.stale) $('#updated').textContent = 'ESPN updates delayed';
     else setUpdated();
@@ -356,8 +517,10 @@ function statTable(labels, tips, rows, first, columnAttrs = []){
   return `<div class="tablewrap"><table class="pstats"><thead>${head}</thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
-function renderPlayerLog(league, log){
-  if (!log.games.length) return '';
+function renderPlayerLog(league, official, current){
+  const log = current ? { ...official, labels:current.labels, names:current.names,
+    games:official.games.filter(game => game.id !== current.id) } : official;
+  if (!log.games.length && !current) return '';
   const streaks = playerLogStreaks(league, log).map((run, i) => ({ ...run, color:PLAYER_STREAK_COLORS[i % PLAYER_STREAK_COLORS.length] }));
   const marked = new Set(streaks.flatMap(run => run.ids));
   // Keep the recent log compact, but show the complete run when it extends beyond ten rows.
@@ -370,11 +533,11 @@ function renderPlayerLog(league, log){
       && games.some(game => belongs(run, game, stat))) : [];
   });
   const columnAttrs = columns.map(runs => runs.length ? ` class="streak-stat" style="--streak-count:${runs.length}"` : '');
-  const box = `<section class="box player-streaks" aria-labelledby="player-streaks-heading"><h2 id="player-streaks-heading">Active streaks</h2>
+  const box = log.games.length ? `<section class="box player-streaks" aria-labelledby="player-streaks-heading"><h2 id="player-streaks-heading">Active streaks</h2>
     ${streaks.length ? `<ul>${streaks.map(run => `<li><span class="streak-key" aria-hidden="true" style="--streak-color:var(--${run.color})"></span>${esc(run.text)}</li>`).join('')}</ul>`
-      : '<div class="small">No active streaks in this game log.</div>'}</section>`;
+      : '<div class="small">No active streaks in this game log.</div>'}</section>` : '';
   const statCell = (game, i) => {
-    const value = esc(game.stats[i] ?? ''), runs = columns[i], key = log.names[i];
+    const value = esc(game.stats[i] ?? (game === current ? '—' : '')), runs = columns[i], key = log.names[i];
     if (!runs.length) return `<td>${value}</td>`;
     const active = runs.filter(run => belongs(run, game, key));
     const tracks = active.length ? `<span class="streak-tracks" aria-hidden="true">${runs.map(run => {
@@ -385,15 +548,21 @@ function renderPlayerLog(league, log){
     return `<td${columnAttrs[i]}>${tracks}${value}
       ${active.length ? `<span class="visually-hidden">Streaks: ${esc(active.map(run => run.text).join(', '))}</span>` : ''}</td>`;
   };
-  const rows = games.map(g => `<tr><td class="pl"><a class="plink" href="#/g/${esc(league)}/${esc(g.id)}">${esc(shortDate(g.date))} ${esc(g.at)} ${esc(g.opp)}</a>
-    <span class="wl ${esc(g.result)}">${esc(g.result)}</span> <span class="pos">${esc(g.score)}</span></td>
+  const rows = (current ? [current, ...games] : games).map(g => `<tr${g.live ? ' class="player-live-game"' : ''}><td class="pl"><a class="plink" href="#/g/${esc(league)}/${esc(g.id)}">${esc(shortDate(g.date))} ${esc(g.at)} ${esc(g.opp)}</a>
+    ${g.live ? `<span class="wl player-live-label" title="${esc(g.detail || '')}">Live</span>` : `<span class="wl ${esc(g.result)}">${esc(g.result)}</span>`}
+    <span class="pos">${esc(g.score)}</span></td>
     ${log.labels.map((_, i) => statCell(g, i)).join('')}</tr>`);
-  return `${box}<section class="player-game-log"><h2 class="sec">Last ${games.length} games</h2>
+  return `${box}<section class="player-game-log"><h2 class="sec">${current ? 'Game log' : `Last ${games.length} games`}</h2>
     ${statTable(log.labels, log.tips, rows, 'Game', columnAttrs)}</section>`;
 }
 
+function playerLogMarkup(p){
+  return renderPlayerLog(p.league, p.log, p.currentGame)
+    || (!p.bio.summary.length && !p.career.length ? '<div class="empty">No stats for this player yet.</div>' : '');
+}
+
 function renderPlayer(){
-  const { league, bio:b, career, log, contract } = pview;
+  const { league, bio:b, career, contract } = pview;
   const t = b.team, color = hexColor(t?.color) || 'var(--accent)';
   document.title = `${b.name} · ${APP_NAME}`;
   const back = t ? `<a class="back" href="#/t/${esc(league)}/${esc(t.id)}/roster">← ${esc(t.displayName || 'Team')} roster</a>` : `<a class="back" href="#/">← All games</a>`;
@@ -410,7 +579,6 @@ function renderPlayer(){
   const summary = b.summary.length ? `<section><h2 class="sec">${esc(b.seasonTitle || 'This season')}</h2><div class="tiles">${b.summary.map(s => `<div class="tile" title="${esc(s.tip)}">
       <div class="tv num">${esc(s.value)}</div><div class="tl">${esc(s.label)}</div>
       <div class="player-stat-ranks">${playerRankLabels(league, b, s)}</div></div>`).join('')}</div></section>` : '';
-  const games = renderPlayerLog(league, log);
   // the first career table is open; the rest (totals, advanced, postseason) are one tap away
   const careerHtml = career.map((c, i) => `${i ? `<details class="drive acc pmore"><summary><div class="res">${esc(c.title)}</div><span class="small">${c.rows.length} season${c.rows.length === 1 ? '' : 's'}</span></summary>` : `<section><h2 class="sec">${esc(c.title)}</h2>`}${statTable(c.labels, c.tips, [
       ...c.rows.map(r => `<tr><td class="pl">${esc(r.season)}${r.team ? `<span class="pos">${esc(r.team)}</span>` : ''}</td>${c.labels.map((_, i) => `<td>${esc(r.stats[i] ?? '')}</td>`).join('')}</tr>`),
@@ -424,8 +592,7 @@ function renderPlayer(){
       ${b.injury || b.status ? `<span class="tagx out">${esc(b.injury || b.status)}</span>` : ''}</div>
     </div>
     ${facts.length ? `<dl class="kv pfacts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
-    ${summary}${games}${careerHtml}
-    ${!summary && !games && !careerHtml ? '<div class="empty">No stats for this player yet.</div>' : ''}`;
+    ${summary}<div id="player-games">${playerLogMarkup(pview)}</div>${careerHtml}`;
 }
 
 function playerRankLabels(league, bio, stat){
