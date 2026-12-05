@@ -10,9 +10,15 @@ function currentRoute(){
   if (m) return { name:'player', league:m[1], id:m[2] };
   return { name:'home' };
 }
-function route(){
+function route(e){
   clearTimeout(timer);
   const r = currentRoute();
+  // a player page's back link returns to the page the player was tapped on, also after visiting a game from it
+  if (e?.oldURL) {
+    const from = new URL(e.oldURL).hash;
+    if (/^#\/p\//.test(from)) leftPlayer = { hash:from, from:playerFrom };
+    if (r.name === 'player') playerFrom = leftPlayer?.hash === location.hash ? leftPlayer.from : /^#\/p\//.test(from) ? playerFrom : from;
+  }
   window.scrollTo(0, 0);
   if (r.name === 'game') showGame(r.league, r.id);
   else if (r.name === 'team') { view = {}; showTeam(r.league, r.id, r.tab); }

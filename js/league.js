@@ -12,7 +12,7 @@ const LEAGUE_MENU = [
   ['nfl', 'NFL', 'Football'], ['nba', 'NBA', 'Basketball'], ['nhl', 'NHL', 'Hockey'], ['mlb', 'MLB', 'Baseball'],
   ['wnba', 'WNBA', 'Basketball'], ['college-football', 'College Football', 'Football'], ['usa.1', 'MLS', 'Soccer'], ['usa.nwsl', 'NWSL', 'Soccer'],
 ];
-const LEAGUE_TABS = [['schedule', 'Schedule'], ['standings', 'Standings'], ['teams', 'Team Stats'], ['players', 'Player Stats']];
+const LEAGUE_TABS = [['schedule', 'Schedule'], ['standings', 'Standings'], ['teams', 'Team Stats', 'Teams'], ['players', 'Player Stats', 'Players']];
 const isStatsTab = tab => tab === 'teams' || tab === 'players';
 const leagueName = league => LEAGUE_MENU.find(x => x[0] === league)?.[1] || leagueLabel(league);
 const isWeekly = league => SPORT[league] === 'football';
@@ -71,8 +71,8 @@ function leagueHead(lv){
   return `<a class="back" href="#/">← All games</a>
     <div class="team-hero league-hero"><div><div class="tname">${esc(leagueName(lv.league))}</div>
       <div class="small">${esc(LEAGUE_MENU.find(x => x[0] === lv.league)?.[2] || '')}</div></div></div>
-    <div class="tabs" role="tablist">${LEAGUE_TABS.map(([k, label]) =>
-      `<a class="tab" role="tab" href="#/l/${esc(lv.league)}/${k}" aria-selected="${lv.tab === k}">${label}</a>`).join('')}</div>`;
+    <div class="tabs fit" role="tablist">${LEAGUE_TABS.map(([k, label, short]) =>
+      `<a class="tab" role="tab" href="#/l/${esc(lv.league)}/${k}" aria-selected="${lv.tab === k}">${short ? `<span data-short="${short}">${label}</span>` : label}</a>`).join('')}</div>`;
 }
 function renderLeague(){
   const lv = lview;
@@ -301,21 +301,30 @@ const ADVANCED = {
 };
 const FORMAT = { pct:x => (x * 100).toFixed(1), d0:x => String(Math.round(x)), d1:x => x.toFixed(1), d2:x => x.toFixed(2), d3:x => x.toFixed(3).replace(/^(-?)0\./, '$1.') };
 
-// ESPN's stat definitions and one entry's categories → { "category.name": { v, d } }. Labels that repeat within a
-// category (a per-game and a season-total version) get "TOT" on the total. Pure.
+// A label ESPN repeats within a category: different stats get a qualifier (kick vs punt returns, passing vs all yards);
+// a per-game ("avg…") and season-total pair keeps the label on the per-game and adds "TOT" to the total. What still
+// repeats after that is the same stat under another name (rebounds/totalRebounds) and is dropped by statDefs. Pure.
+const LABEL_QUALIFIERS = [[/kickReturn/i, 'KR'], [/puntReturn/i, 'PR'], [/^passing/, 'PASS'], [/^receiving/, 'REC'], [/^adj/, 'ADJ']];
+function repeatLabel(x, group){
+  if (group.length < 2) return x.label;
+  const q = LABEL_QUALIFIERS.find(([re]) => re.test(x.name));
+  if (q) return `${q[1]} ${x.label}`;
+  if (group.some(y => LABEL_QUALIFIERS.some(([re]) => re.test(y.name)))) return x.label;
+  return group.some(y => /^avg/.test(y.name)) && !/^avg/.test(x.name) ? `${x.label} TOT` : x.label;
+}
+// ESPN's stat definitions and one entry's categories → { "category.name": { v, d } }. Pure.
 function statDefs(categories){
   const defs = [], seen = new Map();
   for (const c of categories || []) {
     if (!(c.names || []).length) continue; // a team's opponent categories repeat the one before, unnamed
     if (seen.has(c.name)) continue;
-    const used = new Set(), cols = c.names.map((n, i) => {
-      let label = c.labels?.[i] || n;
-      if (used.has(label)) label += ' TOT';
-      used.add(label);
-      return { key:`${c.name}.${n}`, label, tip:c.displayNames?.[i] || c.descriptions?.[i] || '' };
-    });
+    const raw = c.names.map((n, i) => ({ name:n, key:`${c.name}.${n}`, label:c.labels?.[i] || n, tip:c.displayNames?.[i] || c.descriptions?.[i] || '' }))
+      .filter((x, i, all) => all.findIndex(y => y.key === x.key) === i);
+    const groups = {}; raw.forEach(x => (groups[x.label] ||= []).push(x));
+    const used = new Set(), cols = raw.map(x => ({ ...x, label:repeatLabel(x, groups[x.label]) }))
+      .filter(x => !used.has(x.label) && used.add(x.label)).map(({ key, label, tip }) => ({ key, label, tip }));
     seen.set(c.name, true);
-    defs.push({ name:c.name, label:catName(c.name, c.displayName), cols:cols.filter((x, i) => cols.findIndex(y => y.key === x.key) === i) });
+    defs.push({ name:c.name, label:catName(c.name, c.displayName), cols });
   }
   return defs;
 }
@@ -497,9 +506,9 @@ function renderLeagueStats(lv){
   if (!tbl) return `<div class="empty">No stats available.</div>`;
   const cats = leagueCats(lv), cat = leagueCat(lv), cols = leagueColumns(lv);
   if (!lv.sort || (lv.sort.key !== '_name' && !cols.some(c => c.key === lv.sort.key))) {
-    // default: the category's sort stat for players, else its first stat after games played
+    // default: the category's sort stat for players, a per-game stat for teams, else the first stat after games played
     const want = lv.who === 'players' && !cat.adv ? playerSortFor({ ...lv, cat:cat.name }).split(':') : [];
-    const c = cols.find(x => x.key === want[0]) || cols.find(x => !/games|appearances/i.test(x.key)) || cols[0];
+    const c = cols.find(x => x.key === want[0]) || (lv.who === 'teams' && cols.find(x => cols.some(y => y.label === `${x.label} TOT`))) || cols.find(x => !/games|appearances/i.test(x.key)) || cols[0];
     lv.sort = { key:c?.key, dir:want[1] || (c?.low ? 'asc' : 'desc') };
   }
   const { key, dir } = lv.sort, sortCol = cols.find(c => c.key === key);

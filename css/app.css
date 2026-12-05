@@ -172,6 +172,9 @@ td.pl{max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .tabs{display:flex;gap:4px;margin:18px 0 12px;border-bottom:1px solid var(--border);overflow-x:auto}
 .tab{background:none;border:none;padding:10px 12px;cursor:pointer;color:var(--muted);font-weight:600;border-bottom:2px solid transparent;white-space:nowrap}
 .tab[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent)}
+/* league pages: all four tabs fit across a phone instead of scrolling ("Team Stats" shows as "Teams" on phones) */
+.tabs.fit .tab{flex:1 1 auto;text-align:center;padding:10px 6px}
+@media (max-width:480px){.tabs.fit{gap:0}.tabs.fit .tab{padding:10px 4px}.tabs.fit [data-short]{font-size:0}.tabs.fit [data-short]::after{content:attr(data-short);font-size:15px}}
 .panel{display:grid;gap:16px}
 .box{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;box-shadow:var(--shadow);min-width:0}
 .box h3{margin:0 0 10px;font-size:14px;display:flex;align-items:center;gap:8px}

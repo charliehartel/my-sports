@@ -153,13 +153,18 @@ test('league data shaping', async ({ page }) => {
       { label: 'Postseason', value: '3', entries: [{ label: 'Wild Card', value: '1' }] }, { label: 'Off Season', value: '4' }] }] });
     const t = leagueStatTable({ categories: [{ name: 'offensive', displayName: 'Own Offensive', names: ['avgPoints', 'points'], labels: ['PTS', 'PTS'] }, { name: 'offensive', displayName: 'Opponent Offensive' }],
       teams: [{ team: { id: 5, displayName: 'Cavs' }, categories: [{ name: 'offensive', values: [118, 2600], totals: ['118.0', '2,600'] }, { name: 'offensive', values: [110, 2400], totals: ['110.0', '2,400'] }] }] }, 'teams');
-    return { day: [day.label, day.prev, day.next], week: [week.label, week.prev, week.next], cols: t.defs[0].cols.map(c => c.label),
+    const labels = cats => statDefs(cats)[0].cols.map(c => c.label);
+    const reb = labels([{ name: 'general', names: ['totalRebounds', 'avgRebounds', 'rebounds'], labels: ['REB', 'REB', 'REB'] }]);
+    const ret = labels([{ name: 'punting', names: ['puntReturnYards', 'puntYards', 'avgPuntReturnYards', 'grossAvgPuntYards'], labels: ['YDS', 'YDS', 'AVG', 'AVG'] }]);
+    return { day: [day.label, day.prev, day.next], week: [week.label, week.prev, week.next], cols: t.defs[0].cols.map(c => c.label), reb, ret,
       own: t.rows[0].vals['offensive.avgPoints'].v, opp: t.rows[0].vals['opp.offensive.avgPoints'].v, innings: innings(6.2) };
   });
   expect(r.day[1]).toEqual({ day: '20261203' });
   expect(r.day[2]).toEqual({ day: '20261206' });
   expect(r.week).toEqual(['Week 18', { type: '2', week: '17', label: 'Week 17' }, { type: '3', week: '1', label: 'Wild Card' }]);
   expect(r.cols).toEqual(['PTS', 'PTS TOT']);
+  expect(r.reb).toEqual(['REB TOT', 'REB']); // the per-game keeps the label; a second total of the same stat is dropped
+  expect(r.ret).toEqual(['PR YDS', 'YDS', 'PR AVG', 'AVG']); // different stats under one label are told apart
   expect([r.own, r.opp]).toEqual([118, 110]);
   expect(r.innings).toBeCloseTo(6.667, 2);
 });
@@ -177,4 +182,17 @@ test('college football stats: FBS players from ESPN\'s leader lists, with advanc
   const anya = (await page.locator('table.lstats tbody tr td:nth-child(3)').allTextContents()).map(Number).filter(Number.isFinite);
   expect(anya.length).toBeGreaterThan(10);
   for (const x of anya) { expect(x).toBeGreaterThan(0); expect(x).toBeLessThan(15); }
+});
+
+test('a player opened from league stats links back to them; league tabs fit a small phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/#/l/nba/players');
+  await ready(page, 'table.lstats a.plink');
+  await expect(page.locator('.tab')).toHaveText(['Schedule', 'Standings', 'Team Stats', 'Player Stats']);
+  expect(await page.locator('.tabs').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.locator('.tab[aria-selected="true"] [data-short]').evaluate(el => getComputedStyle(el, '::after').content)).toBe('"Players"');
+  await page.locator('table.lstats a.plink').first().click();
+  await expect(page.locator('a.back')).toHaveText('← NBA player stats');
+  await page.locator('a.back').click();
+  await expect(page).toHaveURL(/#\/l\/nba\/players$/);
 });
