@@ -46,7 +46,9 @@ test('each view keeps its own team filter', async ({ page }) => {
   await page.goto('/?view=bayarea#/');
   await ready(page, '.chips');
   await page.locator('[data-filter="sharks"]').click();
-  for (const lg of await page.locator('.card .lg').allTextContents()) expect(lg).toBe('NHL');
+  // the league name only: a team that just won adds a WIN badge inside the label
+  const leagues = await page.locator('.card .lg').evaluateAll(els => els.map(el => el.firstChild?.textContent));
+  for (const lg of leagues) expect(lg).toBe('NHL');
   await page.goto('/#/');
   await ready(page, '.chips');
   await expect(page.locator('[data-filter="all"]')).toHaveAttribute('aria-pressed', 'true');
