@@ -12,13 +12,18 @@ function currentRoute(){
 }
 // Back links: each game, team and player page returns to the page it was opened from (a league schedule, a team,
 // a game…), not always to All games. Going back to that page and on again keeps it, e.g. league → game → player → game.
-const pageFrom = new Map(); // page ("#/g/nba/123", "#/t/nba/5", "#/p/nba/9") → the hash it was opened from
+// page ("#/g/nba/123", "#/t/nba/5", "#/p/nba/9") → the hash it was opened from. Kept for the browser tab's session, so
+// the links survive a pull-to-refresh or the phone reloading the app after it was in the background.
+const PAGE_FROM_KEY = 'myteams-page-from';
+const pageFrom = new Map((() => { try { return JSON.parse(sessionStorage.getItem(PAGE_FROM_KEY)) || []; } catch { return []; } })());
 const pageKey = hash => hash.match(/^#\/[gtp]\/[^/]+\/[^/?]+/)?.[0] || null;
 function notePageFrom(from, to){
   const k = pageKey(to), fromKey = pageKey(from);
   if (!k || k === fromKey) return; // not a detail page, or a tab change on the same page
   if (fromKey && pageKey(pageFrom.get(fromKey) || '') === k) return; // back to the page that opened this one
-  pageFrom.set(k, from);
+  pageFrom.delete(k); pageFrom.set(k, from);
+  while (pageFrom.size > 50) pageFrom.delete(pageFrom.keys().next().value);
+  try { sessionStorage.setItem(PAGE_FROM_KEY, JSON.stringify([...pageFrom])); } catch {}
 }
 // The back link for the current page: where it was opened from, else the fallback. names: team id → name for labels.
 function backLink(fallback = ['#/', 'All games'], names = {}){
