@@ -30,6 +30,21 @@ const PLAYER_LEADER_LIMIT = 250, playerLeaderCache = new Map();
 
 const playerCaches = { overview:new Map(), stats:new Map(), log:new Map(), contract:new Map() };
 let pview = {};
+let playerFrom = null, leftPlayer = null; // the page the current player was opened from, and the last player page left (set by the router)
+
+// The player page's back link: to the page the player was tapped on, else the player's team roster.
+function playerBack(league, t){
+  const m = playerFrom?.match(/^#\/(g|t|l)\/([^/]+)\/?([^/]*)\/?([^/]*)/);
+  if (m) {
+    const tabName = { players:'player stats', teams:'team stats', standings:'standings', schedule:'schedule' };
+    const label = m[1] === 'g' ? 'Game'
+      : m[1] === 'l' ? `${leagueName(m[2])} ${tabName[m[3]] || 'schedule'}`
+      : t && String(t.id) === m[3] ? `${t.displayName || 'Team'}${m[4] ? ` ${m[4]}` : ''}` : 'Team';
+    return `<a class="back" href="${esc(playerFrom)}">← ${esc(label)}</a>`;
+  }
+  if (playerFrom === '#/' || playerFrom === '') return `<a class="back" href="#/">← All games</a>`;
+  return t ? `<a class="back" href="#/t/${esc(league)}/${esc(t.id)}/roster">← ${esc(t.displayName || 'Team')} roster</a>` : `<a class="back" href="#/">← All games</a>`;
+}
 
 function playerLink(league, id, inner){
   if (!id || !SPORT[league]) return inner;
@@ -565,7 +580,7 @@ function renderPlayer(){
   const { league, bio:b, career, contract } = pview;
   const t = b.team, color = hexColor(t?.color) || 'var(--accent)';
   document.title = `${b.name} · ${APP_NAME}`;
-  const back = t ? `<a class="back" href="#/t/${esc(league)}/${esc(t.id)}/roster">← ${esc(t.displayName || 'Team')} roster</a>` : `<a class="back" href="#/">← All games</a>`;
+  const back = playerBack(league, t);
   const meta = [b.jersey ? `#${b.jersey}` : '', b.posName || b.pos].filter(Boolean).join(' · ');
   const facts = [
     ['Age', b.age != null ? `${b.age}${b.dob ? ` (born ${b.dob.toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' })})` : ''}` : ''],
