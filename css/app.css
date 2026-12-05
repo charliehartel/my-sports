@@ -538,3 +538,29 @@ table.roster td:not(:first-child),table.roster th:not(:first-child){text-align:l
 .streak-track{background:var(--streak-color)}
 .streak-track.newest{margin-top:3px;border-radius:2px 2px 0 0}
 .streak-track.oldest{margin-bottom:3px;border-radius:0 0 2px 2px}
+/* the leagues menu (☰): slides in from the left */
+.menubtn{font-size:18px;line-height:1}
+.scrim{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.35);opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s}
+.scrim.open{opacity:1;visibility:visible}
+.drawer{position:fixed;top:0;bottom:0;left:0;z-index:21;width:min(290px,84vw);background:var(--surface);border-right:1px solid var(--border);box-shadow:var(--shadow);
+  transform:translateX(-102%);visibility:hidden;transition:transform .22s ease,visibility .22s;overflow-y:auto;padding:calc(10px + env(safe-area-inset-top)) 10px 20px}
+.drawer.open{transform:none;visibility:visible}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 10px;font-size:16px}
+.drawer-list{list-style:none;margin:0;padding:0}
+.drawer-list a{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:11px 12px;border-radius:10px;color:var(--text);text-decoration:none;font-weight:700}
+.drawer-list a:hover{background:var(--surface-2)}
+.drawer-list a[aria-current="true"]{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--accent)}
+.drawer-list [data-home]{border-bottom:1px solid var(--border);border-radius:10px 10px 0 0;margin-bottom:6px}
+.dsport{font-size:12px;font-weight:500;color:var(--faint)}
+@media (prefers-reduced-motion:reduce){.drawer,.scrim{transition:none}}
+/* league pages */
+.league-hero{border-left-color:var(--accent)}
+.boardnav{margin:4px 0 8px;gap:8px}
+.boardnav .boardlabel{min-width:9em;text-align:center}
+.chip:disabled{opacity:.4;cursor:default}
+.seg{margin-bottom:8px}
+.advlabel{align-self:center;margin-right:2px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:11px}
+.statseason{margin:2px 0 8px}
+.lstats .rkn{display:inline-block;min-width:1.9em;color:var(--faint);font-size:12px;font-variant-numeric:tabular-nums}
+.lstats td.pl{max-width:220px}
+.lstats .tlink{gap:8px}

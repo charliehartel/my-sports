@@ -1043,10 +1043,10 @@ function renderTeam(){
   wireTeam();
   wireNews();
 }
-function seasonSelect(current, selected){
+function seasonSelect(current, selected, league = tview.league){
   if (!current) return '';
   const ys = [current, current - 1, current - 2];
-  return `<label class="small seasonsel">Season <select data-season>${ys.map(y => `<option value="${y}" ${y === selected ? 'selected' : ''}>${esc(seasonLabel(tview.league, y))}</option>`).join('')}</select></label>`;
+  return `<label class="small seasonsel">Season <select data-season>${ys.map(y => `<option value="${y}" ${y === selected ? 'selected' : ''}>${esc(seasonLabel(league, y))}</option>`).join('')}</select></label>`;
 }
 function srow(g){
   const myId = String(tview.info.id);

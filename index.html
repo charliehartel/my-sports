@@ -15,6 +15,7 @@
 </head>
 <body>
 <header class="top"><div class="wrap">
+  <button class="iconbtn menubtn" id="menu-btn" aria-label="Leagues menu" aria-controls="drawer" aria-expanded="false"><span aria-hidden="true">☰</span></button>
   <div class="brand"><span class="dot"></span><a class="appname" href="#/">My Sports</a>
     <label><span class="visually-hidden">Region</span><select id="view" aria-label="Region"></select></label></div>
   <span class="spacer"></span>
@@ -29,6 +30,11 @@
   </details>
   <button class="iconbtn" id="refresh" title="Refresh now" aria-label="Refresh now">↻</button>
 </div></header>
+<div class="scrim" id="scrim"></div>
+<nav class="drawer" id="drawer" aria-label="Leagues">
+  <div class="drawer-head"><b>Leagues</b><button class="iconbtn" id="drawer-close" aria-label="Close menu"><span aria-hidden="true">✕</span></button></div>
+  <ul class="drawer-list" id="league-list"></ul>
+</nav>
 <main class="wrap" id="app"><div class="loading">Loading…</div></main>
 
 <!-- The app: classic scripts that share one global scope, loaded in this order. Code that runs as a file loads may only use
@@ -53,6 +59,7 @@
 <script src="js/news.js"></script>
 <script src="js/roster.js"></script>
 <script src="js/player.js"></script>
+<script src="js/league.js"></script>
 <script src="js/router.js"></script>
 </body>
 </html>
