@@ -1,5 +1,7 @@
 /* ---------- Helpers ---------- */
 const $ = s => document.querySelector(s);
+// ESPN's injury feeds keep cleared players around with status "Active" (football especially): they aren't injured
+const injuryActive = s => /^\s*active\s*$/i.test(s || '');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeUrl = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '';
 const img = (u, cls='logo', alt='') => safeUrl(u) ? `<img class="${cls}" src="${esc(safeUrl(u))}" alt="${esc(alt)}" loading="lazy">` : `<span class="${cls}"></span>`;

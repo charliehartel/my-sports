@@ -12,7 +12,7 @@ function renderPreview(g){
     ${odds?.details ? `<dt>Line</dt><dd>${esc(odds.details)}${odds.overUnder ? ` · O/U ${esc(odds.overUnder)}` : ''}</dd>` : ''}
   </dl></div>`);
   const ld = leaders(g); if (ld) out.push(ld.replace('Top performers', 'Season leaders'));
-  const inj = (s.injuries || []).filter(t => (t.injuries || []).length);
+  const inj = (s.injuries || []).map(t => ({ ...t, injuries:(t.injuries || []).filter(i => !injuryActive(i.status)) })).filter(t => t.injuries.length);
   if (inj.length) out.push(`<div class="box"><h3>Injury report</h3><div class="two">${inj.map(t => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.team?.displayName)}</div>
     <ul class="plays">${t.injuries.slice(0, 12).map(i => `<li style="grid-template-columns:1fr auto"><span>${playerLink(g.league, i.athlete?.id, esc(i.athlete?.displayName))} <span class="small">${esc(i.athlete?.position?.abbreviation || '')}</span></span><span class="small">${esc(i.status || i.type?.description || '')}</span></li>`).join('')}</ul></div>`).join('')}</div></div>`);
   const ser = s.seasonseries?.find(series => series.type === 'head-to-head' || series.type === 'season');
@@ -554,7 +554,7 @@ function pxOut(g){
     const px = view.px;
     const statsStatus = px?.playerErrors.has(t.id) ? 'Season stats unavailable' :
       px && Object.hasOwn(px.players, t.id) ? 'No stats this season' : 'Loading stats…';
-    const list = ((inj.find(x => String(x.team?.id) === t.id)?.injuries) || []).map(i => {
+    const list = ((inj.find(x => String(x.team?.id) === t.id)?.injuries) || []).filter(i => !injuryActive(i.status)).map(i => {
       const f = pxPlayer(g, t.id, i.athlete?.id);
       return { i, f, w:f ? (pxBall(g) ? pxN(f.p, 'avgPoints') : 100 - f.rank) : -1 };
     }).sort((a, b) => b.w - a.w);
