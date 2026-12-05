@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
   await page.route(/raw\.githubusercontent\.com\/.*news\.json/, route => route.fulfill({ json:{ items:[], sources:[] } }));
 });
 
-test('a Bay Area reload reuses the 13 schedules and keeps a corrected final ahead of delayed score feeds', async ({ page }) => {
+test('a Bay Area reload reuses all 15 schedules and keeps a corrected final ahead of delayed score feeds', async ({ page }) => {
   let schedules = 0, scoreboardRequests = 0, boardState = 'post';
   const pending = deferred(), release = deferred();
   await page.route(/site\.api\.espn\.com/, async route => {
@@ -57,8 +57,8 @@ test('a Bay Area reload reuses the 13 schedules and keeps a corrected final ahea
     await page.goto('/?view=bayarea#/');
     const scores = card(page, EVENT).locator('.sc');
     await expect(scores).toHaveText(['97', '101']);
-    await expect.poll(async () => (await saved(page, 'schedules'))?.length).toBe(13);
-    expect(schedules).toBe(13);
+    await expect.poll(async () => (await saved(page, 'schedules'))?.length).toBe(15);
+    expect(schedules).toBe(15);
 
     await card(page, EVENT).click();
     await expect(page.locator('.score-hero')).toContainText('102');
@@ -73,7 +73,7 @@ test('a Bay Area reload reuses the 13 schedules and keeps a corrected final ahea
     await pending.promise;
     await expect(scores).toHaveText(['97', '102']);
     await expect(page.locator('#updated')).toHaveText('Checking ESPN…');
-    expect(schedules).toBe(13);
+    expect(schedules).toBe(15);
     release.resolve();
     await expect(page.locator('#updated')).toContainText('Updated');
     await expect(card(page, EVENT)).toContainText('Final');
