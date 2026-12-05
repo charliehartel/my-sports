@@ -312,6 +312,42 @@ test('NHL gamecast: last play marks the stat it changed; penalty box lists only 
   expect(r.special).toContain('Tonight 0/0');
 });
 
+test('NHL Last Play underlines PIM for every team penalized at the stoppage', async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const side = (id, abbreviation) => ({ team:{ id, abbreviation } });
+    const away = side('18', 'SJ'), home = side('12', 'NYI');
+    const play = (text, team, minutes, period = 1, clock = '17:44') => ({ team:{ id:team }, period:{ number:period },
+      clock:{ displayValue:clock }, type:{ text, penaltyMinutes:minutes }, text });
+    const islanders = { ...play('Fighting', '12', '5'), text:'Tony DeAngelo Fighting against Mason Marchment' };
+    const sharks = { ...play('Fighting', '18', '5'), text:'Mason Marchment Fighting against Tony DeAngelo' };
+    const statistics = minutes => [{ name:'penaltyMinutes', displayValue:minutes }];
+    const check = plays => {
+      const g = { league:'nhl', away, home, byId:id => [away, home].find(c => c.team.id === String(id)), s:{ plays, boxscore:{ teams:[
+        { team:away.team, statistics:statistics('11') }, { team:home.team, statistics:statistics('7') },
+      ] } } };
+      const card = document.createElement('div');
+      card.innerHTML = nhlLive(g);
+      return { line:card.querySelector('.small').textContent, underlined:[...card.querySelectorAll('.stathit')].map(el => el.closest('b').textContent) };
+    };
+    return {
+      fight:check([islanders, sharks]),
+      unequal:check([play('Roughing', '12', '2'), play('Stoppage'), sharks]),
+      separate:check([play('Tripping', '12', '2', 1, '17:00'), sharks]),
+      restart:check([islanders, play('Face Off', '12'), sharks]),
+      differentPeriod:check([islanders, { ...sharks, period:{ number:2 } }]),
+      noMinutes:check([play('Penalty Shot', '12', '0'), sharks]),
+    };
+  });
+  expect(result).toEqual({
+    fight:{ line:'PIM SJ 11 · NYI 7', underlined:['SJ 11', 'NYI 7'] },
+    unequal:{ line:'PIM SJ 11 · NYI 7', underlined:['SJ 11', 'NYI 7'] },
+    separate:{ line:'PIM SJ 11 · NYI 7', underlined:['SJ 11'] },
+    restart:{ line:'PIM SJ 11 · NYI 7', underlined:['SJ 11'] },
+    differentPeriod:{ line:'PIM SJ 11 · NYI 7', underlined:['SJ 11'] },
+    noMinutes:{ line:'PIM SJ 11 · NYI 7', underlined:['SJ 11'] },
+  });
+});
+
 test('NHL empty net: a team on the ice without a goalie', async ({ page }) => {
   const r = await page.evaluate(() => {
     const g = { league: 'nhl', state: 'in', away: { team: { id: '18', abbreviation: 'SJ' } }, home: { team: { id: '37', abbreviation: 'VGK' } }, s: {
