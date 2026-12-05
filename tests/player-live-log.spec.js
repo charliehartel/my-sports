@@ -74,6 +74,13 @@ test('live hockey stats update in place and give way to one official final row',
   await expect(row).not.toContainText('Live');
   await expect(stats).toHaveText(['0', '3', '3', '11:35', '—']);
   await expect.poll(() => logCalls).toBe(2);
+
+  // Refreshing the page while ESPN's game log is behind should preserve the final row and retry.
+  const redraw = page.waitForResponse('**/gamelog');
+  await page.locator('#refresh').click();
+  await redraw;
+  await expect(stats).toHaveText(['0', '3', '3', '11:35', '—']);
+  expect(logCalls).toBe(3);
   official = true;
   await advance(60_000);
   await expect(stats).toHaveText(['0', '3', '3', '17:12', '0']);

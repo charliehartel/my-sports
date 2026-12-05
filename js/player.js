@@ -361,8 +361,10 @@ async function refreshPlayerGame(p, active, id){
     if (live) schedule(refresh, PLAYER_LIVE_MS);
     else if (final) {
       p.finishedGame = id;
-      if (!logged) finishPlayerGame(p, active, id, Date.now() + (row || previous ? PLAYER_LOG_WAIT_MS : 0));
-      else refreshPlayerGame(p, active);
+      if (!logged) {
+        p.finalLogUntil = Date.now() + (row || previous ? PLAYER_LOG_WAIT_MS : 0);
+        finishPlayerGame(p, active, id, p.finalLogUntil);
+      } else refreshPlayerGame(p, active);
     }
   } catch {
     if (active()) schedule(refresh, PLAYER_LOG_RETRY_MS);
@@ -437,7 +439,10 @@ async function showPlayer(league, id){
     if (p.currentGame && p.log.games.some(game => game.id === p.currentGame.id && game.final)) p.currentGame = null;
     renderPlayer();
     loadPlayerRanks(p, active);
-    refreshPlayerGame(p, active);
+    if (p.currentGame && !p.currentGame.live && Date.now() < p.finalLogUntil) {
+      const { id:gameId } = p.currentGame, until = p.finalLogUntil;
+      schedule(() => finishPlayerGame(p, active, gameId, until), PLAYER_LOG_RETRY_MS);
+    } else refreshPlayerGame(p, active);
     // the bio is required; stats and games show what loaded, and a stale or missing part says ESPN is delayed
     if (ov.stale || !stats || stats.stale || !log || log.stale) $('#updated').textContent = 'ESPN updates delayed';
     else setUpdated();
