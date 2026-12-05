@@ -24,7 +24,7 @@ test('the ☰ menu opens on the left, lists the leagues, and closes', async ({ p
   await expect(page).toHaveURL(/#\/l\/nba$/);
   await expect(drawer).not.toBeInViewport();
   await ready(page, '.boardnav');
-  await expect(page.locator('.tab')).toHaveText(['Schedule', 'Standings', 'Stats']);
+  await expect(page.locator('.tab')).toHaveText(['Schedule', 'Standings', 'Team Stats', 'Player Stats']);
   await expect(page.locator('.league-hero .tname')).toHaveText('NBA');
   await expect(page).toHaveTitle('NBA · My Sports');
 });
@@ -48,12 +48,15 @@ for (const [league, name] of [['nfl', 'NFL'], ['nba', 'NBA'], ['nhl', 'NHL'], ['
     await ready(page, 'table.stand');
     await expect(page.locator('table.stand tr.me')).toHaveCount(0);
     expect(await page.locator('table.stand tbody tr').count()).toBeGreaterThanOrEqual(8);
-    await page.locator('.tab', { hasText: 'Stats' }).click();
+    await page.locator('.tab', { hasText: 'Player Stats' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/l/${league.replace('.', '\\.')}/players$`));
     await ready(page, 'table.lstats');
+    await expect(page.locator('table.lstats thead th').first()).toContainText('Player');
     expect(await page.locator('table.lstats tbody tr').count()).toBeGreaterThanOrEqual(10);
-    await page.click('[data-who="teams"]');
-    await expect(page.locator('[data-who="teams"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('.tab', { hasText: 'Team Stats' }).click();
+    await expect(page.locator('.tab[aria-selected="true"]')).toHaveText('Team Stats');
     await ready(page, 'table.lstats');
+    await expect(page.locator('table.lstats thead th').first()).toContainText('Team');
     expect(await page.locator('table.lstats tbody tr').count()).toBeGreaterThanOrEqual(8);
     await expect(page.locator('table.lstats td.pl a.tlink').first()).toHaveAttribute('href', new RegExp(`#/t/${league.replace('.', '\\.')}/\\d+`));
   });
@@ -63,7 +66,7 @@ const numbers = async (page, col) => (await page.locator(`table.lstats tbody tr 
   .map(x => parseFloat(x.replace(/,/g, ''))).filter(n => !Number.isNaN(n));
 
 test('NBA stats: players sort by any column, advanced shooting and team ratings', async ({ page }) => {
-  await page.goto('/#/l/nba/stats');
+  await page.goto('/#/l/nba/players');
   await ready(page, 'table.lstats');
   await expect(page.locator('[data-lcat]')).toContainText(['Offense', 'General', 'Defense', 'Shooting', 'Playmaking']);
   // default: points per game, most first
@@ -91,7 +94,7 @@ test('NBA stats: players sort by any column, advanced shooting and team ratings'
   await page.goBack();
   await ready(page, 'table.lstats');
   // teams: offensive and defensive rating, net = ORtg − DRtg, pace
-  await page.click('[data-who="teams"]');
+  await page.locator('.tab', { hasText: 'Team Stats' }).click();
   await ready(page, 'table.lstats');
   await page.click('[data-lcat="adv-ratings"]');
   await expect(page.locator('table.lstats tbody tr')).toHaveCount(30);
@@ -103,13 +106,13 @@ test('NBA stats: players sort by any column, advanced shooting and team ratings'
 });
 
 test('NFL, NHL and MLB: categories ask ESPN for their own qualified list; advanced stats calculate', async ({ page }) => {
-  await page.goto('/#/l/nfl/stats');
+  await page.goto('/#/l/nfl/players');
   await ready(page, 'table.lstats');
   await page.click('[data-lcat="rushing"]');
   await expect(page.locator('table.lstats thead th[aria-sort="descending"]')).toContainText('YDS');
   await page.click('[data-lcat="adv-passing"]');
   await expect(page.locator('table.lstats thead th')).toContainText(['ANY/A', 'NY/A', 'TD%', 'INT%', 'SACK%']);
-  await page.goto('/#/l/nhl/stats');
+  await page.goto('/#/l/nhl/players');
   await ready(page, 'table.lstats');
   await page.click('[data-lcat="adv-goalies"]');
   await expect(page.locator('table.lstats thead th')).toContainText(['GSAA', 'SA/GP', 'SV%']);
@@ -117,7 +120,7 @@ test('NFL, NHL and MLB: categories ask ESPN for their own qualified list; advanc
   const gsaa = await numbers(page, 3);
   expect(Math.max(...gsaa)).toBeGreaterThan(0);
   expect(Math.min(...gsaa)).toBeLessThan(0);
-  await page.goto('/#/l/mlb/stats');
+  await page.goto('/#/l/mlb/players');
   await ready(page, 'table.lstats');
   await page.click('[data-lcat="pitching"]');
   // ERA: lowest first
@@ -127,13 +130,13 @@ test('NFL, NHL and MLB: categories ask ESPN for their own qualified list; advanc
 });
 
 test('a failed stats refresh keeps the last good table and says ESPN is delayed', async ({ page }) => {
-  await page.goto('/#/l/nba/stats');
+  await page.goto('/#/l/nba/players');
   await ready(page, 'table.lstats');
   await page.evaluate(() => { for (const c of Object.values(leagueCaches)) for (const e of c.values()) e.at -= 2 * H; });
   await page.route(/statistics\/byathlete/, r => r.fulfill({ status: 503, body: '' }));
   await page.locator('.tab', { hasText: 'Schedule' }).click();
   await ready(page, '.boardnav');
-  await page.locator('.tab', { hasText: 'Stats' }).click();
+  await page.locator('.tab', { hasText: 'Player Stats' }).click();
   await ready(page, 'table.lstats');
   await expect(page.locator('#updated')).toHaveText('ESPN updates delayed');
   expect(await page.locator('table.lstats tbody tr').count()).toBe(50);
@@ -162,7 +165,7 @@ test('league data shaping', async ({ page }) => {
 });
 
 test('college football stats: FBS players from ESPN\'s leader lists, with advanced passing', async ({ page }) => {
-  await page.goto('/#/l/college-football/stats');
+  await page.goto('/#/l/college-football/players');
   await ready(page, 'table.lstats');
   await expect(page.locator('[data-lcat]').first()).toHaveText('Passing');
   await expect(page.locator('table.lstats thead th[aria-sort="descending"]')).toContainText('YDS');

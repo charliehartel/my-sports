@@ -4,7 +4,7 @@ function currentRoute(){
   if (m) return { name:'game', league:m[1], id:m[2] };
   m = location.hash.match(/^#\/t\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)(?:\/(schedule|roster|stats|standings|news))?/);
   if (m) return { name:'team', league:m[1], id:m[2], tab:m[3] || (isLocal(m[1], m[2]) ? 'overview' : 'schedule') };
-  m = location.hash.match(/^#\/l\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)(?:\/(schedule|standings|stats))?/);
+  m = location.hash.match(/^#\/l\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)(?:\/(schedule|standings|teams|players))?/);
   if (m) return { name:'league', league:m[1], tab:m[2] || 'schedule' };
   m = location.hash.match(/^#\/p\/(nba|wnba|nfl|college-football|mlb|nhl|usa\.1|usa\.nwsl)\/(\d+)/);
   if (m) return { name:'player', league:m[1], id:m[2] };

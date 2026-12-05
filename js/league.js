@@ -1,9 +1,9 @@
 /* ---------- Leagues: the side menu and league pages ----------
-   The ☰ button opens a menu on the left listing every league. A league page (#/l/{league}/{tab}) has three tabs:
+   The ☰ button opens a menu on the left listing every league. A league page (#/l/{league}/{tab}) has four tabs:
    - Schedule: the league scoreboard for a day (a week in football), with the previous and next game day or week
    - Standings: the same tables as a team page, without a team highlighted
-   - Stats: every player and every team in the league, sortable, in ESPN's stat categories plus advanced stats
-     calculated from them (formulas in ADVANCED; each column's tooltip says how)
+   - Team Stats and Player Stats: every team, and every qualified player, sortable, in ESPN's stat categories plus
+     advanced stats calculated from them (formulas in ADVANCED; each column's tooltip says how)
    Every request goes through snapshotJSON (readSnapshot + cachedResponse): shared, reused while fresh, and a failed
    refresh keeps the last good answer and says ESPN is delayed. */
 
@@ -12,7 +12,8 @@ const LEAGUE_MENU = [
   ['nfl', 'NFL', 'Football'], ['nba', 'NBA', 'Basketball'], ['nhl', 'NHL', 'Hockey'], ['mlb', 'MLB', 'Baseball'],
   ['wnba', 'WNBA', 'Basketball'], ['college-football', 'College Football', 'Football'], ['usa.1', 'MLS', 'Soccer'], ['usa.nwsl', 'NWSL', 'Soccer'],
 ];
-const LEAGUE_TABS = [['schedule', 'Schedule'], ['standings', 'Standings'], ['stats', 'Stats']];
+const LEAGUE_TABS = [['schedule', 'Schedule'], ['standings', 'Standings'], ['teams', 'Team Stats'], ['players', 'Player Stats']];
+const isStatsTab = tab => tab === 'teams' || tab === 'players';
 const leagueName = league => LEAGUE_MENU.find(x => x[0] === league)?.[1] || leagueLabel(league);
 const isWeekly = league => SPORT[league] === 'football';
 const LEAGUE_BOARD_MS = 60e3, LEAGUE_STATS_MS = 30 * 60e3, LEAGUE_TABLE_ROWS = 50;
@@ -48,15 +49,16 @@ async function showLeague(league, tab, refresh = false){
   const active = beginPageLoad();
   if (lview.league !== league) lview = { league, who:'players', cat:null, sort:null, all:false };
   const lv = lview;
+  if (isStatsTab(tab) && lv.who !== tab) Object.assign(lv, { who:tab, cat:null, sort:null, all:false });
   lv.tab = tab;
   if (!lv.rendered) $('#app').innerHTML = `${leagueHead(lv)}<div class="loading">Loading…</div>`;
   try {
     if (tab === 'standings') { if (refresh) lv.stand = null; await loadStandings(lv, refresh); }
-    else if (tab === 'stats') await loadLeagueStats(lv, refresh);
+    else if (isStatsTab(tab)) await loadLeagueStats(lv, refresh);
     else await loadLeagueBoard(lv, refresh);
     if (!active()) return;
     renderLeague();
-    const delayed = tab === 'standings' ? lv.standDelayed : tab === 'stats' ? lv.statsDelayed : lv.board?.stale;
+    const delayed = tab === 'standings' ? lv.standDelayed : isStatsTab(tab) ? lv.statsDelayed : lv.board?.stale;
     if (delayed) $('#updated').textContent = 'ESPN updates delayed'; else setUpdated();
     if (tab === 'schedule' && lv.board?.games.some(g => g.state === 'in')) schedule(() => showLeague(league, tab, true), 30e3);
   } catch (e) {
@@ -74,7 +76,7 @@ function leagueHead(lv){
 }
 function renderLeague(){
   const lv = lview;
-  const body = lv.tab === 'standings' ? renderStandings(lv) : lv.tab === 'stats' ? renderLeagueStats(lv) : renderLeagueBoard(lv);
+  const body = lv.tab === 'standings' ? renderStandings(lv) : isStatsTab(lv.tab) ? renderLeagueStats(lv) : renderLeagueBoard(lv);
   $('#app').innerHTML = leagueHead(lv) + body;
   lv.rendered = true;
   wireLeague(lv);
@@ -88,7 +90,6 @@ function wireLeague(lv){
   });
   app.querySelectorAll('[data-sview]').forEach(b => b.onclick = () => { lv.sview = b.dataset.sview; store.set('standView', lv.sview); renderLeague(); });
   app.querySelectorAll('[data-season]').forEach(s => s.onchange = () => { lv.standSeason = Number(s.value); lv.stand = null; again(); });
-  app.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { lv.who = b.dataset.who; lv.cat = null; lv.sort = null; lv.all = false; again(); });
   app.querySelectorAll('[data-lcat]').forEach(b => b.onclick = () => { lv.cat = b.dataset.lcat; lv.sort = null; lv.all = false; again(); });
   app.querySelectorAll('[data-lsort]').forEach(b => b.onclick = () => {
     const k = b.dataset.lsort, col = leagueColumns(lv).find(c => c.key === k);
@@ -493,8 +494,7 @@ function cellOf(r, c){
 }
 function renderLeagueStats(lv){
   const tbl = lv.stats?.[lv.who];
-  const who = `<div class="pchips seg">${[['players', 'Players'], ['teams', 'Teams']].map(([k, l]) => `<button class="chip" data-who="${k}" aria-pressed="${lv.who === k}">${l}</button>`).join('')}</div>`;
-  if (!tbl) return `${who}<div class="empty">No stats available.</div>`;
+  if (!tbl) return `<div class="empty">No stats available.</div>`;
   const cats = leagueCats(lv), cat = leagueCat(lv), cols = leagueColumns(lv);
   if (!lv.sort || (lv.sort.key !== '_name' && !cols.some(c => c.key === lv.sort.key))) {
     // default: the category's sort stat for players, else its first stat after games played
@@ -529,8 +529,7 @@ function renderLeagueStats(lv){
   const source = isSoccer(lv.league) && lv.who === 'players' ? "ESPN's goal and assist leaders." :
     lv.league === 'college-football' && lv.who === 'players' ? "FBS players in ESPN's leader lists (top 50 in 13 stats)." :
     lv.who === 'players' ? "Players who qualify in ESPN's list for this category." : '';
-  return `${who}
-    <div class="pchips">${std.map(chip).join('')}</div>
+  return `<div class="pchips">${std.map(chip).join('')}</div>
     ${adv.length ? `<div class="pchips"><span class="small advlabel">Advanced</span>${adv.map(chip).join('')}</div>` : ''}
     <div class="small statseason">${esc([[tbl.season, tbl.seasonType].filter(Boolean).join(' '), source, 'Tap a column to sort.'].filter(Boolean).join(' · '))}</div>
     <div class="tablewrap"><table class="ptable lstats"><thead>${head}</thead><tbody>${body}</tbody></table></div>
