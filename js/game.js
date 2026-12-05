@@ -552,9 +552,9 @@ function timeoutsLeft(g, c){
 // Timeouts left as numbers in the middle of the header, under the clock: away (left) · TOL · home (right), like the teams
 // Hockey shots on goal the same way, under the clock (and under TOL): away · SOG · home
 function sogMid(g){
-  if (g.league !== 'nhl' || g.state === 'pre') return '';
+  if (!isHockey(g.league) || g.state === 'pre') return '';
   const n = c => (orderedTeams(g).find(t => String(t?.team?.id) === String(c?.team?.id))?.statistics || []).find(s => s.name === 'shotsTotal')?.displayValue
-    ?? nhlShotsByPeriod(g)?.[c === g.away ? 'away' : 'home'].total;
+    ?? (g.league === 'nhl' ? nhlShotsByPeriod(g)?.[c === g.away ? 'away' : 'home'].total : null);
   const a = n(g.away), h = n(g.home);
   if (a == null || h == null) return '';
   const label = `Shots on goal: ${g.away?.team?.abbreviation} ${a}, ${g.home?.team?.abbreviation} ${h}`;
@@ -597,18 +597,19 @@ function hero(g){
       ${state !== 'pre' ? `<div class="ts num">${esc(scoreOf(c.score) ?? 0)}</div>` : ''}</div>`;
   };
   const date = new Date(comp.date);
-  const intermission = g.league === 'nhl' && state === 'in' ? nhlIntermissionLabel(g) : '';
+  const intermission = isHockey(g.league) && state === 'in' ? nhlIntermissionLabel(g) : '';
   const mid = state === 'pre'
     ? `<div class="st">${esc(fmtTime(date))}</div><div>${esc(fmtDay(date))}</div>`
     : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}${sogMid(g)}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>${sogMid(g)}`;
   const venue = view.s.gameInfo?.venue?.fullName;
-  const bc = bcOf(comp);
+  const bc = bcOf(comp), watch = g.league === 'pwhl' && showBayTV && state !== 'post'
+    ? '<div class="baynote"><a class="plink" href="https://www.thepwhl.com/en/where-to-watch">PWHL broadcast listings</a></div>' : '';
   const footer = [esc([venue, bc].filter(Boolean).join(' · ')),
     bayPill(view.bay) + regionMatchup(g.league, away?.team?.id, home?.team?.id)].filter(Boolean).join('<br>');
   return `<div class="score-hero">${playoffLabel(g)}<div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>${winBanner(g)}
     ${linescore(g)}
     ${state === 'in' ? `<div class="livebar" id="livebar" role="status" aria-live="off"></div>` : ''}
-    <div class="hero-foot">${footer}
+    <div class="hero-foot">${footer}${watch}
       ${showBayTV && view.bay?.why ? `<div class="baynote">${esc(view.bay.why)}${view.bay.regional ? ` <a href="https://506sports.com/nfl.php" target="_blank" rel="noopener">See this week's coverage maps</a>` : ''}</div>` : ''}</div></div>`;
 }
 
@@ -616,6 +617,7 @@ function hero(g){
 function divRank(teamId){
   for (const gr of view.s?.standings?.groups || []) {
     const es = gr.standings?.entries || [], i = es.findIndex(e => String(e.id) === String(teamId));
+    if (i >= 0 && view.league === 'pwhl' && !es[i].stats?.some(s => s.name === 'gamesPlayed' && s.value > 0)) continue;
     if (i >= 0) return `${ordinal(i + 1)} in ${shortGroup(String(gr.header || '').replace(/^\d{4}(-\d{2,4})?\s+/, '').replace(/\s+Standings$/i, ''))}`;
   }
   return '';
@@ -625,9 +627,9 @@ function linescore(g){
   if (state === 'pre' || !home || !away) return '';
   const n = Math.max(home.linescores?.length || 0, away.linescores?.length || 0);
   if (!n) return '';
-  const regs = league === 'mlb' ? 9 : league === 'nhl' ? 3 : isSoccer(league) ? 2 : 4;
+  const regs = league === 'mlb' ? 9 : isHockey(league) ? 3 : isSoccer(league) ? 2 : 4;
   // every regulation period, blank until played
-  const cols = Array.from({ length:Math.max(n, regs) }, (_, i) => league === 'nhl' && i >= regs ? nhlPerLabel(i + 1)
+  const cols = Array.from({ length:Math.max(n, regs) }, (_, i) => isHockey(league) && i >= regs ? nhlPerLabel(i + 1)
     : isSoccer(league) && i >= regs ? (i === 2 ? 'ET1' : i === 3 ? 'ET2' : 'PK')
     : i < regs ? String(i+1) : (league === 'mlb' ? String(i+1) : (i === regs ? 'OT' : `${i-regs+1}OT`)));
   const mlbExtra = league === 'mlb';

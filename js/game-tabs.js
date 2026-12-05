@@ -64,7 +64,9 @@ function nhlBox(gp){
 }
 function renderBox(g){
   if (isSoccer(g.league)) return soccerBox(g);
-  const players = orderedPlayers(g);
+  const players = g.league === 'pwhl'
+    ? orderedPlayers(g).filter(team => team.statistics?.some(group => group.athletes?.length))
+    : orderedPlayers(g);
   if (!players.length) return `<div class="empty">Box score isn't available yet.</div>`;
   const teams = players.map(p => {
     const groups = (g.league === 'nhl' ? nhlMergeSkaters(p.statistics || []) : p.statistics || []).filter(gp => (gp.athletes || []).length).map(gp => {
@@ -273,11 +275,11 @@ function scoringSummary(g){
   let list = [];
   if (fam(g.league) === 'nfl') list = g.s.scoringPlays || [];
   else if (g.league === 'mlb') list = (g.s.plays || []).filter(p => p.scoringPlay && p.type?.type === 'play-result' || (p.scoringPlay && p.summaryType !== 'P'));
-  else if (g.league === 'nhl' || isSoccer(g.league)) list = (g.s.plays || []).filter(p => p.scoringPlay);
+  else if (isHockey(g.league) || isSoccer(g.league)) list = (g.s.plays || []).filter(p => p.scoringPlay);
   else return '';
   if (!list.length) return '';
   const per = p => g.league === 'mlb' ? `${p.period?.type === 'Bottom' ? 'Bot' : 'Top'} ${ordinal(p.period?.number || 0)}`
-    : g.league === 'nhl' ? nhlClk(g, p) : isSoccer(g.league) ? soccerClk(p) : `Q${p.period?.number}${p.clock?.displayValue ? ' ' + p.clock.displayValue : ''}`;
+    : isHockey(g.league) ? nhlClk(g, p) : isSoccer(g.league) ? soccerClk(p) : `Q${p.period?.number}${p.clock?.displayValue ? ' ' + p.clock.displayValue : ''}`;
   const seen = new Set();
   const items = list.filter(p => { const k = p.id; if (seen.has(k)) return false; seen.add(k); return true; }).map(p =>
     `<li class="scoring"><span class="clk">${esc(per(p))}</span>${img(teamLogoById(g, p.team?.id), '', '')}<span class="txt">${nhlGoalTag(g, p)}${fbScoreTag(g, p)}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`).join(''); // plain list: the goal light is for the play-by-play
@@ -293,7 +295,7 @@ function renderSummary(g){
 function goalKind(g, p){
   if (!p.scoringPlay) return null;
   if (fam(g.league) === 'nfl') { if (!FB_SCORE_WORD[p.scoringType?.name]) return null; } // touchdowns, field goals and safeties (not extra points)
-  else if (g.league !== 'nhl' && !isSoccer(g.league)) return null;
+  else if (!isHockey(g.league) && !isSoccer(g.league)) return null;
   if (isMine(g.league, p.team?.id)) return 'mine';
   return [g.away, g.home].some(c => isMine(g.league, c?.team?.id)) ? 'opp' : null;
 }
@@ -372,12 +374,12 @@ const nhlClk = (g, p) => {
 };
 const NHL_GOAL_STR = { 'power-play':'Power-play goal', 'short-handed':'Shorthanded goal', 'empty-net':'Empty-net goal' };
 function nhlGoalTag(g, p){
-  const label = g.league === 'nhl' && p.scoringPlay ? NHL_GOAL_STR[p.strength?.abbreviation] : null;
+  const label = isHockey(g.league) && p.scoringPlay ? NHL_GOAL_STR[p.strength?.abbreviation] : null;
   return label ? `<span class="gstr">${esc(label)}</span>` : '';
 }
 // During a shootout ESPN's play scores count shootout goals, not the game score: leave them out.
 function playScore(g, p){
-  if ((g.league === 'nhl' && isShootout(p)) || isSoccer(g.league)) return ''; // soccer key events carry no running score (goal texts include it)
+  if ((isHockey(g.league) && isShootout(p)) || isSoccer(g.league)) return ''; // soccer key events carry no running score (goal texts include it)
   return `${esc(p.awayScore ?? '')}–${esc(p.homeScore ?? '')}`;
 }
 const NHL_SKIP = /^(Stoppage|Period Start|Shootout Start)$/;
@@ -423,7 +425,7 @@ function renderPlays(g){
     return `<div class="box">${chips}${list.length ? `<ul class="plays">${list.map(p => playRow(g, p, soccerClk(p))).join('')}</ul>`
       : '<div class="empty">No key events yet.</div>'}</div>`;
   }
-  if (g.league === 'nhl') {
+  if (isHockey(g.league)) {
     const all = (g.s.plays || []).filter(p => !NHL_SKIP.test(p.type?.text || ''));
     if (!all.length) return `<div class="empty">No plays yet.</div>`;
     const periods = all.map(p => p.period?.number);

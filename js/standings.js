@@ -8,9 +8,10 @@ const STAND_COLS = {
   'usa.1':[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']],
   'usa.nwsl':[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']],
   nhl:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['otLosses','OTL'],['points','PTS'],['_ptspct','P%'],['regWins','RW'],['rotWins','ROW'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','DIFF'],['Home','HOME'],['Road','AWAY'],['Last Ten Games','L10'],['streak','STRK']],
+  pwhl:[['gamesPlayed','GP'],['wins','W'],['otWins','OTW'],['otLosses','OTL'],['losses','L'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','DIFF'],['streak','STRK']],
 };
 // Playoff cut lines in the conference/league view: [after seed, label]
-const PLAYOFF_LINES = { 'usa.1':[[7, 'Playoffs'], [9, 'Wild card']], 'usa.nwsl':[[8, 'Playoffs']], wnba:[], 'college-football':[], nba:[[6, 'Playoffs'], [10, 'Play-in']], nfl:[[7, 'Playoffs']], mlb:[[6, 'Playoffs']], nhl:[[2, 'Wild card']] };
+const PLAYOFF_LINES = { 'usa.1':[[7, 'Playoffs'], [9, 'Wild card']], 'usa.nwsl':[[8, 'Playoffs']], wnba:[], 'college-football':[], nba:[[6, 'Playoffs'], [10, 'Play-in']], nfl:[[7, 'Playoffs']], mlb:[[6, 'Playoffs']], nhl:[[2, 'Wild card']], pwhl:[[4, 'Playoffs']] };
 // ESPN's clinch letters differ by league
 const CLINCH_BY = {
   nba:{ x:'clinched playoffs', y:'clinched division', z:'clinched top seed in conference', '*':'clinched best record in league', pb:'clinched play-in', pi:'clinched play-in', e:'eliminated' },
@@ -24,7 +25,9 @@ async function loadStandings(ctx, refresh){
   // conferences without divisions (WNBA, college football): treat each conference as its own division
   const getS = async y => {
     const { value, stale } = await getStandings(ctx.league, y, refresh ? 0 : STANDINGS_MS);
-    const children = value.children.map(c => !c.children?.length && c.standings?.entries?.length
+    // PWHL seasons before conference play have a single table on the league itself.
+    const groups = value.children.length || !value.standings?.entries?.length ? value.children : [value];
+    const children = groups.map(c => !c.children?.length && c.standings?.entries?.length
       ? { ...c, children:[{ name:c.name, standings:c.standings }] } : c);
     return { ...value, children, stale };
   };
@@ -33,7 +36,7 @@ async function loadStandings(ctx, refresh){
   let d = await getS(ctx.standSeason);
   let year = ctx.standSeason || d.season?.year;
   ctx.standNote = '';
-  if (!ctx.standSeason && year) {
+  if (!ctx.standSeason && year && ctx.league !== 'pwhl') {
     // ask for the season explicitly (the default can mix seasons in the offseason)
     const cur = await getS(year).catch(() => null);
     if (cur && played(cur)) d = cur;
@@ -51,13 +54,15 @@ function standRows(entries){
   return entries.map(e => {
     const st = {};
     for (const x of e.stats || []) if (!(x.name in st)) st[x.name] = x; // first one wins (college splits repeat names)
+    if (st.OTWins) st.otWins ??= st.OTWins;
+    if (st.OTLosses) st.otLosses ??= st.OTLosses;
     // College standings can supply wins and losses only through the overall record.
     const rec = String(st.overall?.summary || st.overall?.displayValue || '').split('-').map(Number);
     const w = st.wins?.value ?? (rec.length >= 2 && Number.isFinite(rec[0]) ? rec[0] : 0);
     const l = st.losses?.value ?? (rec.length >= 2 && Number.isFinite(rec[1]) ? rec[1] : 0);
     const t = st.ties?.value ?? 0;
     const pct = st.winPercent?.value ?? (w + l + t ? (w + t / 2) / (w + l + t) : 0);
-    const gp = st.gamesPlayed?.value ?? (w + l + t + (st.otLosses?.value ?? 0)), pts = st.points?.value ?? null;
+    const gp = st.gamesPlayed?.value ?? (w + l + t + (st.otWins?.value ?? 0) + (st.otLosses?.value ?? 0)), pts = st.points?.value ?? null;
     return { id:String(e.team?.id), abbr:e.team?.abbreviation, name:e.team?.displayName, short:e.team?.shortDisplayName || e.team?.name,
              logo:logoOf(e.team), w, l, t, pct, gp, pts, rw:st.regWins?.value ?? 0, row:st.rotWins?.value ?? 0,
              seed:st.playoffSeed?.value, clinch:st.clincher?.displayValue || '', st };
@@ -68,7 +73,9 @@ function standRows(entries){
 const bySoccer = (a, b) => (b.pts ?? 0) - (a.pts ?? 0) || b.w - a.w || (b.st.pointDifferential?.value ?? 0) - (a.st.pointDifferential?.value ?? 0) || (b.st.pointsFor?.value ?? 0) - (a.st.pointsFor?.value ?? 0);
 // NWSL: points, then goal difference, wins, goals scored
 const byNwsl = (a, b) => (b.pts ?? 0) - (a.pts ?? 0) || (b.st.pointDifferential?.value ?? 0) - (a.st.pointDifferential?.value ?? 0) || b.w - a.w || (b.st.pointsFor?.value ?? 0) - (a.st.pointsFor?.value ?? 0);
-const rankOrder = league => league === 'usa.nwsl' ? byNwsl : isSoccer(league) ? bySoccer : byRecord;
+// Preserve ESPN's order on ties that need shootout splits or head-to-head data.
+const byPwhl = (a, b) => (b.pts ?? 0) - (a.pts ?? 0) || a.gp - b.gp || b.w - a.w;
+const rankOrder = league => league === 'pwhl' ? byPwhl : league === 'usa.nwsl' ? byNwsl : isSoccer(league) ? bySoccer : byRecord;
 const byRecord = (a, b) => (a.pts != null && b.pts != null ? b.pts - a.pts || a.gp - b.gp || b.rw - a.rw || b.row - a.row : 0)
   || b.pct - a.pct || b.w - a.w || a.l - b.l || (a.seed ?? 99) - (b.seed ?? 99);
 function standTable(ctx, title, rows, opts={}){

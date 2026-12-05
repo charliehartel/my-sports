@@ -10,7 +10,7 @@
 // Menu order: the big four, then the rest.
 const LEAGUE_MENU = [
   ['nfl', 'NFL', 'Football'], ['nba', 'NBA', 'Basketball'], ['nhl', 'NHL', 'Hockey'], ['mlb', 'MLB', 'Baseball'],
-  ['wnba', 'WNBA', 'Basketball'], ['college-football', 'College Football', 'Football'], ['usa.1', 'MLS', 'Soccer'], ['usa.nwsl', 'NWSL', 'Soccer'],
+  ['wnba', 'WNBA', 'Basketball'], ['pwhl', 'PWHL', 'Hockey'], ['college-football', 'College Football', 'Football'], ['usa.1', 'MLS', 'Soccer'], ['usa.nwsl', 'NWSL', 'Soccer'],
 ];
 const LEAGUE_TABS = [['schedule', 'Schedule'], ['standings', 'Standings'], ['teams', 'Team Stats', 'Teams'], ['players', 'Player Stats', 'Players']];
 const isStatsTab = tab => tab === 'teams' || tab === 'players';
@@ -54,7 +54,7 @@ async function showLeague(league, tab, refresh = false){
   if (!lv.rendered) $('#app').innerHTML = `${leagueHead(lv)}<div class="loading">Loading…</div>`;
   try {
     if (tab === 'standings') { if (refresh) lv.stand = null; await loadStandings(lv, refresh); }
-    else if (isStatsTab(tab)) await loadLeagueStats(lv, refresh);
+    else if (isStatsTab(tab)) { if (league !== 'pwhl') await loadLeagueStats(lv, refresh); }
     else await loadLeagueBoard(lv, refresh);
     if (!active()) return;
     renderLeague();
@@ -71,12 +71,13 @@ function leagueHead(lv){
   return `<a class="back" href="#/">← All games</a>
     <div class="team-hero league-hero"><div><div class="tname">${esc(leagueName(lv.league))}</div>
       <div class="small">${esc(LEAGUE_MENU.find(x => x[0] === lv.league)?.[2] || '')}</div></div></div>
-    <div class="tabs fit" role="tablist">${LEAGUE_TABS.map(([k, label, short]) =>
+    <div class="tabs fit" role="tablist">${LEAGUE_TABS.filter(([k]) => lv.league !== 'pwhl' || !isStatsTab(k)).map(([k, label, short]) =>
       `<a class="tab" role="tab" href="#/l/${esc(lv.league)}/${k}" aria-selected="${lv.tab === k}">${short ? `<span data-short="${short}">${label}</span>` : label}</a>`).join('')}</div>`;
 }
 function renderLeague(){
   const lv = lview;
-  const body = lv.tab === 'standings' ? renderStandings(lv) : isStatsTab(lv.tab) ? renderLeagueStats(lv) : renderLeagueBoard(lv);
+  const body = lv.tab === 'standings' ? renderStandings(lv) : isStatsTab(lv.tab)
+    ? lv.league === 'pwhl' ? '<div class="empty">Season stats are unavailable.</div>' : renderLeagueStats(lv) : renderLeagueBoard(lv);
   $('#app').innerHTML = leagueHead(lv) + body;
   lv.rendered = true;
   wireLeague(lv);

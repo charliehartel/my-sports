@@ -12,6 +12,7 @@ const VIEWS = {
     { key:'niners',    label:'49ers',     league:'nfl', sport:'football',   abbr:'sf',  id:'25', color:'var(--niners)' },
     { key:'giants',    label:'Giants',    league:'mlb', sport:'baseball',   abbr:'sf',  id:'26', color:'var(--giants)' },
     { key:'sharks',    label:'Sharks',    league:'nhl', sport:'hockey',     abbr:'sj',  id:'18', color:'var(--sharks)' },
+    { key:'sealions',  label:'Sea Lions', league:'pwhl', sport:'hockey',    abbr:'sj',  id:'135286', color:'var(--sealions)' },
     { key:'valkyries', label:'Valkyries', league:'wnba', sport:'basketball', abbr:'gs',  id:'129689', color:'var(--valkyries)' },
     { key:'stanford',  label:'Stanford',  league:'college-football', sport:'football', abbr:'stan', id:'24', color:'var(--stanford)' },
     { key:'earthquakes', label:'Earthquakes', league:'usa.1', sport:'soccer', abbr:'sj', id:'191', color:'var(--earthquakes)' },
@@ -63,14 +64,15 @@ document.title = `${APP_NAME} · ${VIEW.name}`;
 })();
 document.querySelector('.brand .dot').style.background = `linear-gradient(135deg,${TEAMS.map(t => t.color).join(',')})`;
 const API = 'https://site.api.espn.com/apis/site/v2/sports';
-const SPORT = { nba:'basketball', wnba:'basketball', nfl:'football', 'college-football':'football', mlb:'baseball', nhl:'hockey', 'usa.1':'soccer', 'usa.nwsl':'soccer' };
+const SPORT = { nba:'basketball', wnba:'basketball', nfl:'football', 'college-football':'football', mlb:'baseball', nhl:'hockey', pwhl:'hockey', 'usa.1':'soccer', 'usa.nwsl':'soccer' };
 // Game and team pages treat the WNBA like the NBA and college football like the NFL (same data shapes)
 const FAMILY = { wnba:'nba', 'college-football':'nfl' };
 const fam = league => FAMILY[league] || league;
 const LEAGUE_LABEL = { 'college-football':'NCAAF', 'usa.1':'MLS', 'usa.nwsl':'NWSL' };
 const isSoccer = league => SPORT[league] === 'soccer';
-// ESPN finds college and soccer teams by id; the others by abbreviation
-const teamPathId = t => t.league === 'college-football' || isSoccer(t.league) ? t.id : t.abbr;
+const isHockey = league => SPORT[league] === 'hockey';
+const usesNumericTeamId = league => league === 'college-football' || league === 'pwhl' || isSoccer(league);
+const teamPathId = t => usesNumericTeamId(t.league) ? t.id : t.abbr;
 // Team schedule addresses: regular season, then playoffs. ESPN's soccer schedule takes no season type and holds both.
 function scheduleUrls(league, teamBase, extra = ''){
   if (isSoccer(league)) return [`${teamBase}/schedule${extra ? '?' + extra : ''}`];
