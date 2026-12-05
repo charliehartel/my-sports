@@ -213,3 +213,19 @@ test('a game opened from a league schedule links back to it, on the same week', 
   await ready(page, 'a.card');
   await expect(page.locator('.boardlabel')).toHaveText(week);
 });
+
+test('a game\'s link back to the league schedule survives a reload', async ({ page }) => {
+  await page.goto('/#/l/nba/schedule');
+  await ready(page, '.boardlabel');
+  const card = page.locator('a.card').first();
+  if (!await card.count()) await page.locator('[data-lnav]', { hasText: 'Previous' }).click();
+  await ready(page, 'a.card');
+  await page.locator('a.card').first().click();
+  await ready(page, '.score-hero');
+  await expect(page.locator('a.back')).toHaveText('← NBA schedule');
+  await page.reload();
+  await ready(page, '.score-hero');
+  await expect(page.locator('a.back')).toHaveText('← NBA schedule');
+  await page.locator('a.back').click();
+  await expect(page).toHaveURL(/#\/l\/nba\/schedule$/);
+});
