@@ -1573,8 +1573,8 @@ test('player names link to player pages wherever they appear', async ({ page }) 
   const r = await page.evaluate(() => {
     const data = { boxscore:{ players:[{ statistics:[{ athletes:[
       { athlete:{ id:'1', displayName:'Christian McCaffrey', shortName:'C. McCaffrey' } },
-      { athlete:{ id:'2', displayName:'John Smith', shortName:'J. Smith' } },
-      { athlete:{ id:'3', displayName:'Jane Smith', shortName:'J. Smith' } },           // same short name: not linked by it
+      { athlete:{ id:'2', displayName:'John Smith', shortName:'J. Smith', jersey:'21' } },
+      { athlete:{ id:'3', displayName:'Jane Smith', shortName:'J. Smith', jersey:'22' } },           // same short name: not linked by it
       { athlete:{ id:'4', displayName:'Artur', shortName:'Artur' } },                   // a one-word name
       { athlete:{ id:'5', displayName:'Felipe', shortName:'Felipe' } },                 // one word that's in a longer name below
       { athlete:{ id:'6', displayName:'Felipe Andrade', shortName:'F. Andrade' } }] }] }] },

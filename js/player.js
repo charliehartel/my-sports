@@ -42,8 +42,8 @@ function playerLink(league, id, inner){
 function playerNameIndex(...roots){
   const ids = new Map(), seen = new Set();
   const put = (name, id) => {
-    const known = ids.get(name);
-    ids.set(name, known && known !== String(id) ? null : String(id)); // two players, one name: neither
+    if (!ids.has(name)) ids.set(name, String(id));
+    else if (ids.get(name) !== String(id)) ids.set(name, null); // two players, one name: neither, for good
   };
   const add = (name, id, full) => {
     name = String(name || '').trim();
