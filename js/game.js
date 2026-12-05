@@ -493,6 +493,7 @@ function renderGame(){
   if (view.html !== html || !$('#app .score-hero')) {
     $('#app').innerHTML = html;
     view.html = html;
+    linkPlayerNames($('#app .panel'), g.league, playerNameIndex(view));
     wireGame();
   }
   tickLive();

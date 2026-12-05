@@ -1038,6 +1038,7 @@ function renderTeam(){
       ${myTeamKey() ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/news" aria-selected="${tview.tab === 'news'}">News</a>` : ''}
       ${hasRoster(league) ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/roster" aria-selected="${tview.tab === 'roster'}">Roster</a>` : ''}
     </div>${body}`;
+  linkPlayerNames($('#app'), league, playerNameIndex(tview));
   wireTeam();
   wireNews();
 }

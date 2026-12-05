@@ -34,6 +34,56 @@ function playerLink(league, id, inner){
   if (!id || !SPORT[league]) return inner;
   return `<a class="plink" href="#/p/${esc(league)}/${esc(id)}">${inner}</a>`;
 }
+/* Link every player name on a page, wherever it is: name slots, insights, and ESPN's own text (play-by-play, scoring
+   summary, penalties). After a page draws, its known players (everyone with an id in the data behind it: box scores,
+   rosters, leaders, play participants, injury lists, stat tables) are matched by full name, and by short name ("M.
+   Celebrini") when only one player has it. Text inside a link, button, form control or chart is left alone, so news
+   cards and existing player links don't nest. */
+function playerNameIndex(...roots){
+  const ids = new Map(), seen = new Set();
+  const add = (name, id) => {
+    name = String(name || '').trim();
+    if (name.length < 5 || !/\s/.test(name)) return; // a full or short name, never a lone surname
+    const known = ids.get(name);
+    ids.set(name, known && known !== String(id) ? null : String(id)); // two players, one name: neither
+  };
+  const walk = (o, depth) => {
+    if (!o || typeof o !== 'object' || depth > 14 || seen.has(o)) return;
+    seen.add(o);
+    if (Array.isArray(o)) { for (const x of o) walk(x, depth + 1); return; }
+    const a = o.athlete && typeof o.athlete === 'object' ? o.athlete
+      : o.id != null && !o.abbreviation && !o.logo && !o.logos && (o.displayName || o.fullName || o.name) && (o.position || o.pos || o.jersey || o.headshot) ? o : null;
+    if (a?.id != null) for (const n of [a.displayName, a.fullName, a.shortName, a.name]) add(n, a.id);
+    for (const k in o) if (typeof o[k] === 'object') walk(o[k], depth + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  return new Map([...ids].filter(([, id]) => id));
+}
+function linkPlayerNames(root, league, index, skipId){
+  if (!root || !SPORT[league] || !index?.size) return;
+  const names = [...index.keys()].filter(n => index.get(n) !== String(skipId)).sort((a, b) => b.length - a.length);
+  if (!names.length) return;
+  const rx = new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'gu');
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode:n =>
+    n.nodeValue.length < 5 || n.parentElement.closest('a, button, select, option, textarea, svg, title, script, style, [data-nolink]')
+      ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const nodes = [];
+  for (let n; (n = walker.nextNode());) { rx.lastIndex = 0; if (rx.test(n.nodeValue)) nodes.push(n); }
+  for (const n of nodes) {
+    const text = n.nodeValue, frag = document.createDocumentFragment();
+    let at = 0;
+    rx.lastIndex = 0;
+    for (let m; (m = rx.exec(text));) {
+      if (m.index > at) frag.append(text.slice(at, m.index));
+      const a = document.createElement('a');
+      a.className = 'plink'; a.href = `#/p/${league}/${index.get(m[0])}`; a.textContent = m[0];
+      frag.append(a);
+      at = m.index + m[0].length;
+    }
+    if (at < text.length) frag.append(text.slice(at));
+    n.replaceWith(frag);
+  }
+}
 // The last good answer for a URL: shared with any request already under way, reused while fresh.
 function snapshotJSON(cache, url, maxAge){
   return readSnapshot(cache, url, () => cachedResponse(cache, url, maxAge, () => getJSON(url)));
