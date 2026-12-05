@@ -489,22 +489,34 @@ function nbaShots(g){
 // The team stat each kind of play adds to, for the line under the last play
 const NHL_PLAY_STAT = { 'Shot':['shotsTotal', 'SOG'], 'Goal':['shotsTotal', 'SOG'], 'Face Off':['faceoffsWon', 'FO won'], 'Hit':['hits', 'Hits'],
   'Blocked':['blockedShots', 'Blocks'], 'Giveaway':['giveaways', 'Giveaways'], 'Takeaway':['takeaways', 'Takeaways'] };
+function nhlPenaltyTeams(plays, index){
+  const clock = plays[index].clock?.displayValue, period = periodNumber(plays[index].period?.number);
+  const teams = new Set();
+  // ESPN records separate penalties at the same stoppage. A faceoff can share the clock but starts a new play.
+  for (let i = index; i >= 0; i--) {
+    const p = plays[i], minutes = p.type?.penaltyMinutes;
+    if (i !== index && (!clock || !period || p.clock?.displayValue !== clock || periodNumber(p.period?.number) !== period)) break;
+    if (minutes == null && !/^(Stoppage|(?:.+ )?Time[ -]?out)$/i.test(p.type?.text || '')) break;
+    if (Number(minutes) > 0 && p.team?.id != null) teams.add(String(p.team.id));
+  }
+  return teams;
+}
 function nhlLive(g){
-  const plays = (g.s.plays || []).filter(p => !NHL_SKIP.test(p.type?.text || '') && p.text);
-  const last = plays[plays.length - 1];
+  const plays = g.s.plays || [];
+  const index = plays.findLastIndex(p => !NHL_SKIP.test(p.type?.text || '') && p.text), last = plays[index];
   if (!last) return '';
   const statOf = (c, k) => (orderedTeams(g).find(t => String(t?.team?.id) === String(c?.team?.id))?.statistics || []).find(s => s.name === k)?.displayValue;
   const logo = isNeutralPlay(last) ? '' : teamLogoById(g, last.team?.id);
   const gk = goalKind(g, last);
-  // The stat this play changed (shots on goal only for a shot or goal; the header keeps the running count); the team that
-  // made the play has its number marked
-  const hit = last.type?.penaltyMinutes != null ? ['penaltyMinutes', 'PIM'] : NHL_PLAY_STAT[last.type?.text];
+  // The header keeps the running SOG count. Here, underline the teams whose last-play stat changed.
+  const penalty = last.type?.penaltyMinutes != null;
+  const hit = penalty ? ['penaltyMinutes', 'PIM'] : NHL_PLAY_STAT[last.type?.text];
+  const teams = penalty ? nhlPenaltyTeams(plays, index) : new Set([String(last.team?.id ?? '')]);
   const line = ([k, label]) => {
     const vals = [g.away, g.home].map(c => [c, statOf(c, k)]);
     if (vals.some(([, v]) => v == null)) return '';
-    const marked = hit?.[0] === k;
-    return `${esc(label)} ${vals.map(([c, v]) => { const mine = marked && String(c?.team?.id) === String(last.team?.id);
-      return `<b>${esc(c?.team?.abbreviation)} ${mine ? `<span class="stathit">${esc(v)}</span>` : esc(v)}</b>`; }).join(' · ')}`;
+    return `${esc(label)} ${vals.map(([c, v]) => `<b>${esc(c?.team?.abbreviation)} ${teams.has(String(c?.team?.id))
+      ? `<span class="stathit">${esc(v)}</span>` : esc(v)}</b>`).join(' · ')}`;
   };
   const stats = hit ? line(hit) : '';
   return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(nhlClk(g, last))}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, last) : ''}${nhlGoalTag(g, last)}${esc(last.text)}</div></div>` : esc(last.text)}</div>
