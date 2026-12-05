@@ -923,7 +923,7 @@ function renderTeamOverview(){
   const statRows = leaders.map(({ label, value, detail, id, group, stat }) => {
     const ranks = o.leaderRanks?.[id], rank = leagueRankText(league, ranks?.[`${group}.${stat}`] || ranks?.[stat]);
     return `<div class="overview-leader"><span class="lbl">${esc(label)}</span>
-      <b class="num">${esc(value)}</b>${detail ? `<span class="who">${esc(detail)}</span>` : ''}${rank ? `<span class="lrk">${esc(rank)}</span>` : ''}</div>`;
+      <b class="num">${esc(value)}</b>${detail ? `<span class="who">${playerLink(league, id, esc(detail))}</span>` : ''}${rank ? `<span class="lrk">${esc(rank)}</span>` : ''}</div>`;
   }).join('');
   const key = myTeamKey(), mine = isMine(league, tview.id);
   const yearTag = y => y ? ` <span class="count">${esc(seasonLabel(league, y))}</span>` : '';
@@ -1038,6 +1038,7 @@ function renderTeam(){
       ${myTeamKey() ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/news" aria-selected="${tview.tab === 'news'}">News</a>` : ''}
       ${hasRoster(league) ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/roster" aria-selected="${tview.tab === 'roster'}">Roster</a>` : ''}
     </div>${body}`;
+  linkPlayerNames($('#app'), league, playerNameIndex(tview));
   wireTeam();
   wireNews();
 }
