@@ -41,11 +41,19 @@ function playerLink(league, id, inner){
    cards and existing player links don't nest. */
 function playerNameIndex(...roots){
   const ids = new Map(), seen = new Set();
-  const add = (name, id) => {
-    name = String(name || '').trim();
-    if (name.length < 5 || !/\s/.test(name)) return; // a full or short name, never a lone surname
+  const put = (name, id) => {
     const known = ids.get(name);
     ids.set(name, known && known !== String(id) ? null : String(id)); // two players, one name: neither
+  };
+  const add = (name, id, full) => {
+    name = String(name || '').trim();
+    if (name.length < 5 && !/\./.test(name)) return;
+    // a full or short name; one word only when that is the player's whole name (Artur), never a surname on its own
+    if (!/\s|\./.test(name) && !full) return;
+    put(name, id);
+    // football play-by-play writes short names without the space: "C.McCaffrey"
+    const tight = name.match(/^(\p{Lu}\p{Ll}?)\. (\S.*)$/u);
+    if (tight) put(`${tight[1]}.${tight[2]}`, id);
   };
   const walk = (o, depth) => {
     if (!o || typeof o !== 'object' || depth > 14 || seen.has(o)) return;
@@ -53,11 +61,13 @@ function playerNameIndex(...roots){
     if (Array.isArray(o)) { for (const x of o) walk(x, depth + 1); return; }
     const a = o.athlete && typeof o.athlete === 'object' ? o.athlete
       : o.id != null && !o.abbreviation && !o.logo && !o.logos && (o.displayName || o.fullName || o.name) && (o.position || o.pos || o.jersey || o.headshot) ? o : null;
-    if (a?.id != null) for (const n of [a.displayName, a.fullName, a.shortName, a.name]) add(n, a.id);
+    if (a?.id != null) for (const n of [a.displayName, a.fullName, a.shortName, a.name]) add(n, a.id, n === a.displayName || n === a.fullName);
     for (const k in o) if (typeof o[k] === 'object') walk(o[k], depth + 1);
   };
   for (const r of roots) walk(r, 0);
-  return new Map([...ids].filter(([, id]) => id));
+  // a one-word name that's also part of a longer name on the page ("Felipe" and "Felipe Andrade") stays unlinked
+  const words = new Set([...ids.keys()].filter(n => /\s/.test(n)).flatMap(n => n.split(/\s+/)));
+  return new Map([...ids].filter(([n, id]) => id && (/\s|\./.test(n) || !words.has(n))));
 }
 function linkPlayerNames(root, league, index, skipId){
   if (!root || !SPORT[league] || !index?.size) return;

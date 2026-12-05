@@ -1569,6 +1569,29 @@ test('soccer plays: the full commentary feed, merged with keyEvents for goals an
   expect(r.allView).toEqual({ chips:['Key events', 'All*'], n:6 });
 });
 
+test('player names link to player pages wherever they appear', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const data = { boxscore:{ players:[{ statistics:[{ athletes:[
+      { athlete:{ id:'1', displayName:'Christian McCaffrey', shortName:'C. McCaffrey' } },
+      { athlete:{ id:'2', displayName:'John Smith', shortName:'J. Smith' } },
+      { athlete:{ id:'3', displayName:'Jane Smith', shortName:'J. Smith' } },           // same short name: not linked by it
+      { athlete:{ id:'4', displayName:'Artur', shortName:'Artur' } },                   // a one-word name
+      { athlete:{ id:'5', displayName:'Felipe', shortName:'Felipe' } },                 // one word that's in a longer name below
+      { athlete:{ id:'6', displayName:'Felipe Andrade', shortName:'F. Andrade' } }] }] }] },
+      rows:[{ id:'7', name:'Brock Purdy', pos:'QB' }, { id:'8', name:'Smith', pos:'WR' }],  // stat-table rows; a lone surname never
+      team:{ id:'99', displayName:'San Francisco 49ers', abbreviation:'SF' } };
+    const index = playerNameIndex(data);
+    const el = document.createElement('div');
+    el.innerHTML = `<p>(Shotgun) B.Purdy pass to C.McCaffrey for 12 yards. J. Smith tackled. Artur header. Felipe Andrade wins a free kick.</p>
+      <a href="#/news">Christian McCaffrey news</a><p>Brock Purdy and <a class="plink" href="#/p/nfl/1">Christian McCaffrey</a></p><svg><text>John Smith</text></svg>`;
+    linkPlayerNames(el, 'nfl', index);
+    const links = [...el.querySelectorAll('a.plink')].map(a => `${a.textContent}>${a.getAttribute('href').split('/').pop()}`);
+    return { links, nested:el.querySelectorAll('a a').length, svg:el.querySelector('svg a') ? 'linked' : 'plain', team:index.has('San Francisco 49ers'), smith:index.has('Smith') };
+  });
+  expect(r.links).toEqual(['C.McCaffrey>1', 'Artur>4', 'Felipe Andrade>6', 'Brock Purdy>7', 'Christian McCaffrey>1']);
+  expect(r).toMatchObject({ nested:0, svg:'plain', team:false, smith:false });
+});
+
 test('local bias: on by default, saved per region, and it gates every bias', async ({ page }) => {
   const r = await page.evaluate(() => {
     const mine = TEAMS.find(t => t.league === 'nfl') || TEAMS[0];
