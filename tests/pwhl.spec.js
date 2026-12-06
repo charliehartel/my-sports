@@ -224,3 +224,26 @@ test('a HockeyTech outage preserves the last box score and final details can arr
   await page.getByRole('tab', { name:'Team Stats' }).click();
   await expect(page.locator('.panel .note')).not.toContainText('Updates delayed');
 });
+
+test('retries the final play feed until it reaches the box score result', async ({ page }) => {
+  let playRequests = 0;
+  const finalGoal = { ...goal, details:{ ...goal.details, game_goal_id:'501', period:{ id:'4' }, time:'2:25' } };
+  const final = providerSummary({ final:true });
+  final.periods = [{ info:{ id:'4' } }];
+  final.homeTeam.stats.goals = 2;
+  final.visitingTeam.stats.goals = 0;
+  await page.route(pwhlSummaryRoute, route => route.fulfill({ json:{ header:{ season, competitions:event('post').competitions } } }));
+  await page.route(HOCKEYTECH, route => {
+    if (new URL(route.request().url()).searchParams.get('view') === 'gameSummary') return hockeyTechResponse(route, final);
+    return hockeyTechResponse(route, ++playRequests === 1 ? [goal] : [goal, finalGoal]);
+  });
+  await page.goto('/?view=bayarea' + gamePath);
+  await page.getByRole('tab', { name:'Play-by-Play' }).click();
+  await expect(page.locator('.panel .plays .scoring')).toHaveCount(1);
+  await expect(page.locator('.panel .note')).toContainText('Updates delayed');
+  await page.clock.fastForward(31_000);
+  await expect(page.locator('.panel .plays .scoring')).toHaveCount(2);
+  await expect(page.locator('.panel .note')).not.toContainText('Updates delayed');
+  await page.clock.fastForward(31_000);
+  expect(playRequests).toBe(2);
+});

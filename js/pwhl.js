@@ -92,7 +92,9 @@ function pwhlBoxScore(raw, id, home, away){
     players.push({ team, statistics:[pwhlBoxGroup('skaters', provider.skaters, PWHL_SKATER_STATS),
       pwhlBoxGroup('goalies', provider.goalies, PWHL_GOALIE_STATS)] });
   }
-  return { teamIds, teams, players, final:pwhlFlag(raw.details.final) };
+  return { teamIds, teams, players, final:pwhlFlag(raw.details.final), shootout:pwhlFlag(raw.hasShootout),
+    period:Math.max(0, ...pwhlList(raw.periods, 30).map(p => periodNumber(p?.info?.id) || 0)),
+    goals:pairs.map(([provider]) => /^\d+$/.test(provider.stats?.goals) ? Number(provider.stats.goals) : null) };
 }
 
 const pwhlClock = value => {
@@ -186,6 +188,12 @@ function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
 const pwhlTeamStatsAvailable = teams => Array.isArray(teams) && teams.some(t => t?.statistics?.length);
 const pwhlPlayerStatsAvailable = players => Array.isArray(players) && players.some(t => t?.statistics?.some(group => group?.athletes?.length));
 const pwhlEspnPlaysAvailable = plays => Array.isArray(plays) && plays.some(play => play?.text);
+function pwhlFinalPlays(plays, box){
+  const last = plays.at(-1);
+  return !!(box?.final && last && last.period.number >= box.period && (box.shootout ||
+    [last.homeScore, last.awayScore].every((score, i) => box.goals[i] == null || score === box.goals[i])));
+}
+
 function pwhlGameData(s, p){
   if (!p?.box) return s;
   const boxscore = { ...s.boxscore };
@@ -236,8 +244,9 @@ async function loadPwhlDetails(game, g){
       const plays = pwhlPlays(events.value, p.box.teamIds, g.home.team.id, g.away.team.id, Number(g.s.header?.season?.type) === 3);
       if (plays.length) p.plays = plays;
       else playsDelayed = !!p.plays?.length;
-      // If HockeyTech was still live, allow another fetch after its final is published.
-      p.finalPlays = !!(final && box?.final && plays.length);
+      // The play feed can trail the final box score. Wait for the reported goals and last period.
+      p.finalPlays = final && pwhlFinalPlays(plays, p.box);
+      if (final && !p.finalPlays) playsDelayed = true;
     }
     p.delayed = summary.status === 'rejected' || playsDelayed || (final && !p.box?.final);
     p.complete = !!(p.box?.final && (!needPlays || p.finalPlays));
