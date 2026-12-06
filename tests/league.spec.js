@@ -13,7 +13,7 @@ test('the ☰ menu opens on the left, lists the leagues, and closes', async ({ p
   await expect(drawer).toBeInViewport();
   const box = await drawer.boundingBox();
   expect(box.x).toBeLessThanOrEqual(1);
-  await expect(page.locator('#league-list a > span:first-child, #league-list a[data-home]')).toHaveText(MENU);
+  await expect(page.locator('#league-list .lname')).toHaveText(MENU);
   await page.keyboard.press('Escape');
   await expect(drawer).not.toBeInViewport();
   await page.click('#menu-btn');

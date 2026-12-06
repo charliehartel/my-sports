@@ -12,6 +12,21 @@ const LEAGUE_MENU = [
   ['nfl', 'NFL', 'Football'], ['nba', 'NBA', 'Basketball'], ['nhl', 'NHL', 'Hockey'], ['mlb', 'MLB', 'Baseball'],
   ['wnba', 'WNBA', 'Basketball'], ['pwhl', 'PWHL', 'Hockey'], ['college-football', 'College Football', 'Football'], ['usa.1', 'MLS', 'Soccer'], ['usa.nwsl', 'NWSL', 'Soccer'],
 ];
+// Each league's colors (main, accent) and ESPN logo, for the ☰ menu and the league page banner.
+const ESPN_LEAGUE_LOGO = path => `https://a.espncdn.com/${path}.png`;
+const LEAGUE_BRAND = {
+  nfl:['#013369', '#D50A0A', 'i/teamlogos/leagues/500/nfl'],
+  nba:['#1D428A', '#C8102E', 'i/teamlogos/leagues/500/nba'],
+  nhl:['#111111', '#A2AAAD', 'i/teamlogos/leagues/500/nhl'],
+  mlb:['#041E42', '#BF0D3E', 'i/teamlogos/leagues/500/mlb'],
+  wnba:['#C2410C', '#111111', 'i/teamlogos/leagues/500/wnba'],
+  pwhl:['#33166B', '#B39DFF', 'i/teamlogos/leagues/500/pwhl'],
+  'college-football':['#0B3B75', '#7FB2E5', 'redesign/assets/img/icons/NCAASports_Football'],
+  'usa.1':['#001F5B', '#E31B23', 'i/leaguelogos/soccer/500/19'],
+  'usa.nwsl':['#0A1F44', '#00A9E0', 'i/leaguelogos/soccer/500/2323'],
+};
+const leagueStyle = league => { const b = LEAGUE_BRAND[league]; return b ? `--lc:${b[0]};--lc2:${b[1]}` : ''; };
+const leagueLogo = (league, cls) => LEAGUE_BRAND[league] ? img(ESPN_LEAGUE_LOGO(LEAGUE_BRAND[league][2]), cls, '') : `<span class="${cls}"></span>`;
 const LEAGUE_TABS = [['schedule', 'Schedule'], ['standings', 'Standings'], ['teams', 'Team Stats', 'Teams'], ['players', 'Player Stats', 'Players']];
 const isStatsTab = tab => tab === 'teams' || tab === 'players';
 const leagueName = league => LEAGUE_MENU.find(x => x[0] === league)?.[1] || leagueLabel(league);
@@ -23,8 +38,8 @@ let lview = {};
 /* ----- Side menu ----- */
 function setupLeagueMenu(){
   const btn = $('#menu-btn'), drawer = $('#drawer'), scrim = $('#scrim');
-  $('#league-list').innerHTML = `<li><a href="#/" data-home>My teams</a></li>` + LEAGUE_MENU.map(([key, name, sport]) =>
-    `<li><a href="#/l/${key}" data-league="${key}"><span>${esc(name)}</span><span class="dsport">${esc(sport)}</span></a></li>`).join('');
+  $('#league-list').innerHTML = `<li><a href="#/" data-home><img class="lbadge" src="icon-180.png" alt=""><span class="lname">My teams</span></a></li>` + LEAGUE_MENU.map(([key, name, sport]) =>
+    `<li><a href="#/l/${key}" data-league="${key}" style="${leagueStyle(key)}">${leagueLogo(key, 'lbadge')}<span class="lname">${esc(name)}</span><span class="dsport">${esc(sport)}</span></a></li>`).join('');
   const setOpen = open => {
     drawer.classList.toggle('open', open);
     scrim.classList.toggle('open', open);
@@ -69,7 +84,7 @@ async function showLeague(league, tab, refresh = false){
 function leagueHead(lv){
   document.title = `${leagueName(lv.league)} · ${APP_NAME}`;
   return `<a class="back" href="#/">← All games</a>
-    <div class="team-hero league-hero"><div><div class="tname">${esc(leagueName(lv.league))}</div>
+    <div class="league-hero" style="${leagueStyle(lv.league)}">${leagueLogo(lv.league, 'lhlogo')}<div><div class="tname">${esc(leagueName(lv.league))}</div>
       <div class="small">${esc(LEAGUE_MENU.find(x => x[0] === lv.league)?.[2] || '')}</div></div></div>
     <div class="tabs fit" role="tablist">${LEAGUE_TABS.filter(([k]) => lv.league !== 'pwhl' || !isStatsTab(k)).map(([k, label, short]) =>
       `<a class="tab" role="tab" href="#/l/${esc(lv.league)}/${k}" aria-selected="${lv.tab === k}">${short ? `<span data-short="${short}">${label}</span>` : label}</a>`).join('')}</div>`;
