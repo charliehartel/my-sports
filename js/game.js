@@ -332,6 +332,7 @@ async function showGame(league, id){
     if (!Array.isArray(hc?.competitors)) throw new Error('Game data unavailable');
     rememberMatchupSeries(league, id, s.seasonseries);
     const rawState = hc.status?.type?.state || 'pre';
+    const previousState = game.s?.header.competitions[0].status?.type?.state;
     const date = new Date(hc.date || 0);
     const ids = playIds(s);
     game.fresh = game.seen ? new Set(ids.filter(x => !game.seen.has(x))) : new Set();
@@ -357,7 +358,9 @@ async function showGame(league, id){
     game.sitKey = sitKey;
     game.lastPlayId = lastPlayId;
     loadGameBay(game, g);
-    if (!game.tab) game.tab = state === 'in' ? 'gamecast' : state === 'post' ? 'box' : 'preview';
+    if (!game.tab || (league === 'pwhl' && game.tab === 'preview' && previousState === 'pre' && state === 'in')) {
+      game.tab = state === 'in' ? 'gamecast' : state === 'post' ? 'box' : 'preview';
+    }
     renderGame();
     loadGamePlayoffRound(game, g);
     loadGameRooting(game, g);
@@ -370,6 +373,7 @@ async function showGame(league, id){
     }
     const extraFail = e => console.warn(`Extra game data didn't load: ${e.message}`);
     if (league === 'nhl') loadNhlExtra(g, state).catch(extraFail);
+    else if (league === 'pwhl') loadPwhlDetails(game, g);
     else if (pxFamily(league)) pxLoad(g).catch(extraFail); // season stats and game logs: streaks on every tab, and the preview
     if ((fam(league) === 'nfl' || fam(league) === 'nba' || league === 'mlb') && state !== 'pre') fbLoadInsights(g).catch(extraFail); // players' earlier games, for the insights
   } catch (e) {
@@ -429,7 +433,7 @@ function teamColors(awayTeam, homeTeam){
 }
 
 function gameCtx(){
-  const s = view.s, comp = s.header.competitions[0];
+  const s = view.league === 'pwhl' ? pwhlGameData(view.s, view.pwhl) : view.s, comp = s.header.competitions[0];
   const cs = comp.competitors || [];
   let home = cs.find(c => c.homeAway === 'home') || cs[0];
   let away = cs.find(c => c.homeAway === 'away') || cs[1];
@@ -489,7 +493,7 @@ function renderGame(){
     ${hero(g)}
     ${renderGameRooting(g)}
     <div class="tabs" role="tablist">${tabs.map(t => `<button class="tab" role="tab" data-tab="${t.key}" aria-selected="${t.key===view.tab}">${esc(t.label)}</button>`).join('')}</div>
-    <div class="panel" role="tabpanel">${panel}</div>${statGlossary(g)}`;
+    <div class="panel" role="tabpanel">${panel}${pwhlSource(g)}</div>${statGlossary(g)}`;
   if (view.html !== html || !$('#app .score-hero')) {
     $('#app').innerHTML = html;
     view.html = html;

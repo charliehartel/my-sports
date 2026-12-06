@@ -9,7 +9,7 @@ function renderGamecast(g){
   if (g.league === 'nhl') parts.push(nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g));
   // the latest plays come right after the live situation; charts follow
   parts.push(recentPlays(g), fam(g.league) === 'nba' ? nbaShots(g) : '', winProb(g), quickCompare(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', leaders(g));
-  return parts.filter(Boolean).join('') || (g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable from ESPN.</div>' : '');
+  return parts.filter(Boolean).join('') || (g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable.</div>' : '');
 }
 function lastPlays(g, n){
   if (fam(g.league) === 'nfl') {

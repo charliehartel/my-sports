@@ -27,6 +27,7 @@ test.beforeEach(async ({ page }) => {
   await page.route(/^https:\/\/(?:site|site\.web|sports\.core)\.api\.espn\.com\//, route => route.fulfill({ json:{ events:[] } }));
   await page.route('https://a.espncdn.com/**', route => route.abort());
   await page.route(/raw\.githubusercontent\.com\/.*news\.json/, route => route.fulfill({ json:{ items:[] } }));
+  await page.route('https://lscluster.hockeytech.com/**', route => route.abort());
 });
 
 test('Bay Area uses the team schedule and daily scoreboard, with live hockey game details', async ({ page }) => {
@@ -59,7 +60,7 @@ test('Bay Area uses the team schedule and daily scoreboard, with live hockey gam
   await card.click();
   await expect(page.getByRole('tab', { name:'Gamecast' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.line th')).toHaveText(['', '1', '2', '3', 'T']);
-  await expect(page.getByText('Live game details are unavailable from ESPN.')).toBeVisible();
+  await expect(page.getByText('Live game details are unavailable.')).toBeVisible();
   await expect(page.getByRole('link', { name:'PWHL broadcast listings' })).toBeVisible();
 
   playsReady = true;
@@ -113,4 +114,113 @@ test('Sea Lions overview, conference standings and empty roster use the availabl
   await expect(page.locator(`.card[href="${gamePath}"]`)).toBeVisible();
   await page.getByRole('button', { name:'Next day' }).click();
   await expect(page.locator('.boardlabel')).toContainText('Dec 6');
+});
+
+const HOCKEYTECH = /^https:\/\/lscluster\.hockeytech\.com\/feed\/index\.php\?/;
+const localGoalie = { firstName:'Tia', lastName:'Chan', position:'G' };
+const localSkater = { id:330, firstName:'Laila', lastName:'Edwards', position:'RW' };
+const awaySkater = { id:21, firstName:'Taylor', lastName:'Fox', position:'C' };
+const period = { id:'2', longName:'2nd' };
+const goal = { event:'goal', details:{ game_goal_id:'500', team:{ id:13 }, period, time:'16:24', scoredBy:localSkater,
+  assists:[{ firstName:'Ava', lastName:'Rinker' }], properties:{ isPowerPlay:'1' } } };
+const goalShot = { event:'shot', details:{ shooter:localSkater, shooterTeamId:'13', period, time:'16:24', isGoal:true } };
+const faceoff = { event:'faceoff', details:{ homePlayer:localSkater, visitingPlayer:awaySkater, homeWin:'0', period, time:'15:00' } };
+function providerSummary({ final = false, shots = 16, id = 367 } = {}){
+  return { details:{ id, final:final ? '1' : '0' },
+    homeTeam:{ info:{ id:13, name:SJ.displayName }, stats:{ shots, faceoffWinPercentage:53.3, powerPlayGoals:1, powerPlayOpportunities:2 },
+      skaters:[{ info:localSkater, stats:{ goals:1, assists:0, shots:5, blockedShots:2, toi:'16:20' } }],
+      goalies:[{ info:localGoalie, stats:{ saves:18, shotsAgainst:19, goalsAgainst:1, timeOnIce:'36:00' } }] },
+    visitingTeam:{ info:{ id:2, name:MIN.displayName }, stats:{ shots:19, faceoffWinPercentage:46.7, powerPlayGoals:0, powerPlayOpportunities:2 },
+      skaters:[{ info:awaySkater, stats:{ goals:0, assists:1, shots:3, faceoffWins:4, faceoffAttempts:10, toi:'16:02' } }], goalies:[] },
+  };
+}
+const pwhlSummaryRoute = /\/hockey\/pwhl\/summary\?event=/;
+const hockeyTechResponse = (route, data) => {
+  const callback = new URL(route.request().url()).searchParams.get('callback');
+  const probeIsolation = 'try{parent.document.body.dataset.vendorCanAccessApp="true"}catch{}';
+  return route.fulfill({ contentType:'application/json', body:`${probeIsolation};${callback}(${JSON.stringify(data)});` });
+};
+
+test('Game Center fills the live tabs, with the vendor code isolated from the app', async ({ page }) => {
+  let state = 'pre';
+  const calls = [];
+  await page.route(pwhlSummaryRoute, route => route.fulfill({ json:{ header:{ season, competitions:event(state).competitions } } }));
+  await page.route(HOCKEYTECH, route => {
+    const q = new URL(route.request().url()).searchParams, view = q.get('view');
+    calls.push([q.get('game_id'), view]);
+    return hockeyTechResponse(route, view === 'gameSummary' ? providerSummary() : [faceoff, goalShot, goal]);
+  });
+  await page.goto('/?view=bayarea' + gamePath);
+  await expect(page.getByRole('tab', { name:'Preview' })).toBeVisible();
+  expect(calls).toEqual([]);
+
+  state = 'in';
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await expect(page.locator('.hteam .ts')).toHaveText(['1', '1']);
+  await expect(page.getByRole('tab', { name:'Gamecast' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name:/Latest plays/ })).toBeVisible();
+  await expect(page.locator('.goal-mine .txt').first()).toContainText('Laila Edwards scores · Assists: Ava Rinker');
+  await expect(page.locator('.goal-mine .scr').first()).toHaveText('0–1');
+  await expect(page.locator('.hteam .ts')).toHaveText(['1', '1']);
+  await expect(page.locator('.sog')).toContainText('19');
+  await expect(page.locator('.sog')).toContainText('16');
+  expect(await page.locator('body').getAttribute('data-vendor-can-access-app')).toBeNull();
+
+  await page.getByRole('tab', { name:'Box Score' }).click();
+  const skater = page.getByRole('row').filter({ hasText:'Laila Edwards' });
+  await expect(skater).toContainText('16:20');
+  await expect(skater.getByRole('link')).toHaveCount(0);
+  await expect(page.getByRole('row').filter({ hasText:'Tia Chan' })).toContainText('94.7%');
+  await expect(page.getByRole('link', { name:'PWHL Game Center' })).toHaveAttribute('href', 'https://www.thepwhl.com/en/stats/game-center/367');
+
+  await page.getByRole('tab', { name:'Team Stats' }).click();
+  await expect(page.getByText('53.3%')).toBeVisible();
+  await expect(page.getByText('Power-play chances')).toBeVisible();
+
+  await page.getByRole('tab', { name:'Play-by-Play' }).click();
+  await expect(page.getByText('Taylor Fox wins the faceoff against Laila Edwards')).toBeVisible();
+  await expect(page.getByText('Laila Edwards shot on goal')).toHaveCount(0);
+  await page.clock.fastForward(6000); // ESPN polls faster than the supplementary source.
+  expect(calls.sort()).toEqual([['367', 'gameCenterPlayByPlay'], ['367', 'gameSummary']]);
+});
+
+test('a HockeyTech outage preserves the last box score and final details can arrive later', async ({ page }) => {
+  let state = 'in', delayed = false, shots = 16, ready = false, mismatched = false, requests = 0;
+  await page.route(pwhlSummaryRoute, route => route.fulfill({ json:{
+    header:{ season, competitions:event(state).competitions },
+    plays:[{ id:'9', period:{ number:2 }, clock:{ displayValue:'12:34' }, text:'Official ESPN play' }],
+  } }));
+  await page.route(HOCKEYTECH, route => {
+    requests++;
+    expect(new URL(route.request().url()).searchParams.get('view')).toBe('gameSummary');
+    return delayed ? route.abort() : hockeyTechResponse(route, providerSummary({ final:ready, shots, id:mismatched ? 99 : 367 }));
+  });
+  await page.goto('/?view=bayarea' + gamePath);
+  await expect(page.getByText('Official ESPN play')).toBeVisible();
+  await expect(page.locator('.sog')).toContainText('16');
+  await expect.poll(() => requests).toBe(1);
+  delayed = true;
+  await page.clock.fastForward(31_000);
+  await expect(page.getByText('Updates delayed', { exact:false }).filter({ has:page.getByRole('link', { name:'PWHL Game Center' }) })).toBeVisible();
+  await expect(page.locator('.sog')).toContainText('16');
+  await expect(page.getByText('Official ESPN play')).toBeVisible();
+
+  delayed = false;
+  mismatched = true;
+  shots = 99;
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => requests).toBe(3);
+  await expect(page.locator('.sog')).toContainText('16');
+  state = 'post';
+  mismatched = false;
+  shots = 26;
+  await page.clock.fastForward(6000);
+  await expect(page.locator('.hmid .st')).toHaveText('Final/OT');
+  await expect(page.locator('.sog')).toContainText('26');
+  ready = true;
+  shots = 29;
+  await page.clock.fastForward(31_000);
+  await expect(page.locator('.sog')).toContainText('29');
+  await page.getByRole('tab', { name:'Team Stats' }).click();
+  await expect(page.locator('.panel .note')).not.toContainText('Updates delayed');
 });
