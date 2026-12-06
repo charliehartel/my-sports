@@ -92,3 +92,21 @@ test('another team (Knicks) opens from a game page header', async ({ page }) => 
   await ready(page, '.team-hero');
   await expect(page.locator('.team-hero')).toContainText('New York Knicks');
 });
+
+test('team banner: the team\'s colors, with a main color dark enough for white text', async ({ page }) => {
+  await page.goto('/#/t/nba/5/standings');
+  await ready(page, '.team-banner .tname');
+  await expect(page.locator('.team-banner .tname')).toHaveText('Cleveland Cavaliers');
+  // wine, with the gold accent from ESPN's core team record once it arrives
+  await expect(page.locator('.team-banner')).toHaveAttribute('style', /--lc:#860038;--lc2:#bc945c/);
+  const r = await page.evaluate(() => ({
+    cavs: bannerColors({ color: '860038', alternateColor: 'bc945c' }),
+    light: bannerColors({ color: 'ffc425', alternateColor: '2f241d' }),     // a light main color: the dark alternate leads
+    both: bannerColors({ color: 'ffffff', alternateColor: 'f0f0f0' }).map(luminance),
+    none: bannerColors({}).length,
+  }));
+  expect(r.cavs).toEqual(['#860038', '#bc945c']);
+  expect(r.light).toEqual(['#2f241d', '#ffc425']);
+  expect(r.both[0]).toBeLessThanOrEqual(.18);
+  expect(r.none).toBe(2);
+});

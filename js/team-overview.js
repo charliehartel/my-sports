@@ -1025,19 +1025,46 @@ async function loadTeamRanks(team, active){
   if (team.rmode === 'last10') loadLast10();
 }
 
+// The team banner's colors: a main color dark enough for white text (the team's color, else its alternate, else the
+// color darkened) and an accent stripe in the other one. Pure.
+function bannerColors(t, altColor = t?.alternateColor){
+  const main = hexColor(t?.color), alt = hexColor(altColor), readable = c => c && luminance(c) <= .18;
+  let base = readable(main) ? main : readable(alt) ? alt : null, stripe = base === main ? alt : main;
+  if (!base) { base = main || alt || '#334155'; for (let k = .2; !readable(base) && k <= 1; k += .1) base = mixHex(main || alt || '#334155', '#000000', k); }
+  if (!stripe || colorDist(stripe, base) < 40) stripe = mixHex(base, '#ffffff', .45);
+  return [base, stripe];
+}
+const bannerStyle = (t, alt) => { const [a, b] = bannerColors(t, alt); return `--lc:${a};--lc2:${b}`; };
+// The schedule feed the team page loads has no alternate color; ESPN's core team record does (and, unlike the site
+// API's team details, lets web pages read it). Fetched once a week per team,
+// then the banner redraws with it.
+const teamColorCache = new Map();
+function loadTeamAltColor(team){
+  if (!team.info || team.altColor !== undefined) return;
+  team.altColor = team.info.alternateColor ?? null; // asked (or already known)
+  if (team.altColor) return;
+  const key = `${team.league}/${team.id}`;
+  snapshotJSON(teamColorCache, `${CORE_API}/${SPORT[team.league]}/leagues/${team.league}/teams/${team.id}`, 7 * 24 * H).then(snap => {
+    const alt = snap.value?.alternateColor;
+    if (!alt || `${tview.league}/${tview.id}` !== key) return;
+    tview.altColor = alt;
+    const r = currentRoute(); // redraw only while this team's page is showing
+    if (r.name === 'team' && `${r.league}/${r.id}` === key && tview.info && $('#app .team-banner')) renderTeam();
+  }).catch(() => {});
+}
 function renderTeam(){
   const t = tview.info, league = tview.league;
+  loadTeamAltColor(tview);
   const local = isLocal(league, tview.id), href = `#/t/${league}/${esc(t.id)}`;
   const row = tview.tab === 'overview' ? tview.overview?.race?.positions[0]?.mine : null;
   const rec = overviewRecord(league, row) || (league === 'pwhl' ? '' : t.recordSummary) || '';
-  const color = hexColor(t.color) || 'var(--accent)';
   document.title = `${t.displayName} · ${APP_NAME}`;
   const body = tview.tab === 'overview' ? renderTeamOverview() : tview.tab === 'schedule' ? renderTeamSchedule() : tview.tab === 'standings' ? renderStandings()
     : tview.tab === 'news' ? newsBlock({ team:myTeamKey(), limit:200 }) : tview.tab === 'roster' ? renderRoster(tview)
     : league === 'pwhl' ? '<div class="empty">Season stats are unavailable.</div>' : renderTeamStatsPage();
   $('#app').innerHTML = `${backLink()}
-    <div class="team-hero" style="--tc:${color}">
-      ${img(logoOf(t), 'tlogo', t.abbreviation)}
+    <div class="team-hero team-banner" style="${bannerStyle(t, tview.altColor)}">
+      ${img(logoOf(t), 'tlogo lhlogo', t.abbreviation)}
       <div><div class="tname">${esc(t.displayName)}</div>
       <div class="small">${esc([rec, row || league === 'pwhl' ? '' : t.standingSummary].filter(Boolean).join(' · '))}</div></div>
     </div>
