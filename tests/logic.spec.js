@@ -1806,3 +1806,26 @@ test('chart colors for teams with similar colors are made distinct', async ({ pa
   expect(colorDistOk(r.same)).toBe(true);
   function colorDistOk(c) { return c.ac !== c.hc; }
 });
+
+test('game preview injury report groups players like the team page', async ({ page }) => {
+  const out = await page.evaluate(() => {
+    const inj = (id, name, status, details) => ({ status, athlete:{ id, displayName:name, position:{ abbreviation:'WR' } }, details });
+    const g = { league:'nfl', away:{ team:{ id:'25', displayName:'49ers' } }, home:{ team:{ id:'19', displayName:'Giants' } },
+      s:{ injuries:[{ team:{ id:'25' }, injuries:[
+        inj('1', 'Mac Jones', 'Questionable', { type:'Ankle', detail:'Not Specified', returnDate:'2026-12-06' }),
+        inj('2', 'Deebo Samuel Sr.', 'Out', { type:'Shoulder', detail:'Soreness' }),
+        inj('3', 'Kyle Juszczyk', 'Doubtful', { type:'Knee' }),
+        inj('4', 'Nick Bosa', 'Injured Reserve', { type:'Knee' }),
+        inj('5', 'Healthy Guy', 'Active', {})] }] } };
+    view = { px:{ players:{}, playerErrors:new Set(), ranks:{} } };
+    const el = document.createElement('div'); el.innerHTML = pxOut(g);
+    const sf = el.querySelector('.two > div');
+    return { groups:[...sf.querySelectorAll('.outgrp')].map(x => x.textContent),
+      rows:[...sf.querySelectorAll('.outblock')].map(b => [...b.querySelectorAll('li')].map(li => li.querySelector('.nm').textContent + (li.querySelector('.tagx') ? `[${li.querySelector('.tagx').textContent}]` : '')).join(',')),
+      text:sf.textContent };
+  });
+  expect(out.groups).toEqual(['Injured reserve', 'Out', 'Day-to-day']);
+  expect(out.rows).toEqual(['Nick Bosa', 'Deebo Samuel Sr.', 'Mac Jones[Questionable],Kyle Juszczyk[Doubtful]']);
+  expect(out.text).not.toContain('Not Specified');
+  expect(out.text).not.toContain('Healthy Guy');
+});
