@@ -556,15 +556,18 @@ function pxOut(g){
       px && Object.hasOwn(px.players, t.id) ? 'No stats this season' : 'Loading stats…';
     const list = ((inj.find(x => String(x.team?.id) === t.id)?.injuries) || []).filter(i => !injuryActive(i.status)).map(i => {
       const f = pxPlayer(g, t.id, i.athlete?.id);
-      return { i, f, w:f ? (pxBall(g) ? pxN(f.p, 'avgPoints') : 100 - f.rank) : -1 };
-    }).sort((a, b) => b.w - a.w);
+      const status = i.status || i.type?.description || 'Injured';
+      return { i, f, status, grp:injuryGroup(status), w:f ? (pxBall(g) ? pxN(f.p, 'avgPoints') : 100 - f.rank) : -1 };
+    }).sort((a, b) => b.w - a.w); // the biggest contributors first within each group
     if (!list.length) return `<div class="empty">Nobody listed.</div>`;
-    return `<ul class="pvl">${list.map(({ i, f }) => {
+    // grouped like the team page's injury report: injured reserve, out, day-to-day, other
+    return injuryBlocks(list, ({ i, f, status, grp }) => {
       const back = i.details?.returnDate ? new Date(i.details.returnDate + 'T12:00:00') : null;
-      const meta = [[i.details?.type, i.details?.detail].filter(Boolean).join(', '), back && !isNaN(back) ? `expected back ${shortDate(back)}` : ''].filter(Boolean).join(' · ');
-      return `<li><div class="top"><span class="nm">${playerLink(g.league, i.athlete?.id, esc(i.athlete?.displayName))}</span><span class="small">${esc(i.athlete?.position?.abbreviation || '')}</span><span class="tagx ${/questionable|day-to-day|probable/i.test(i.status || '') ? '' : 'out'}">${esc(i.status || 'Injured')}</span></div>
+      const meta = [injuryWhat(i.details), back && !isNaN(back) ? `expected back ${shortDate(back)}` : ''].filter(Boolean).join(' · ');
+      const tag = injuryTag(grp, status);
+      return `<li><div class="top"><span class="nm">${playerLink(g.league, i.athlete?.id, esc(i.athlete?.displayName))}</span><span class="small">${esc(i.athlete?.position?.abbreviation || '')}</span>${tag ? `<span class="tagx">${esc(tag)}</span>` : ''}</div>
         ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}<div class="meta">${esc(f ? f.line : statsStatus)}</div></li>`;
-    }).join('')}</ul>`;
+    });
   };
   return `<div class="box"><h3>Injury report <span class="sub">with season stats</span></h3>${pxCols(g, body)}</div>`;
 }

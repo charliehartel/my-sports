@@ -452,6 +452,15 @@ const INJURY_GROUPS = [['ir', 'Injured reserve'], ['out', 'Out'], ['dtd', 'Day-t
 const injuryCache = new Map(), INJURY_MS = 10*60e3;
 const injuryGroup = status => /injured reserve|^ir\b|^il\b|injured list|^\d+-day/i.test(status) ? 'ir'
   : /^out|suspen/i.test(status) ? 'out' : /day.to.day|questionable|doubtful|probable|game.time/i.test(status) ? 'dtd' : 'other';
+// The status tag, where the group heading doesn't already say it: "Doubtful" under Day-to-day, "Suspension" under Out
+const injuryTag = (k, status) => k === 'ir' ? '' : k === 'out' && /^out$/i.test(status) ? ''
+  : k === 'dtd' && /^day.to.day$/i.test(status) ? '' : status;
+const injuryWhat = d => [d?.type, d?.detail, d?.side].filter(x => x && !/^not specified$/i.test(x)).join(', ');
+// Grouped injury list: rows carry grp and come in display order; item(row) draws one <li>
+const injuryBlocks = (rows, item) => INJURY_GROUPS.map(([k, label]) => {
+  const list = rows.filter(r => r.grp === k);
+  return list.length ? `<div class="outblock ${k}"><div class="outgrp ${k}">${esc(label)}</div><ul class="pvl">${list.map(item).join('')}</ul></div>` : '';
+}).join('');
 const injuryLeague = league => !isSoccer(league) && league !== 'college-football' && league !== 'pwhl';
 function teamInjuries(league, id, refresh){
   return cachedResponse(injuryCache, `${league}:${id}`, refresh ? 0 : INJURY_MS, async () => {
@@ -471,7 +480,7 @@ function teamInjuries(league, id, refresh){
       const a = people.get(aid) || (d.athlete?.$ref ? await getJSON(String(d.athlete.$ref).replace(/^http:/, 'https:')) : null);
       if (!(a?.displayName || a?.fullName)) throw new Error('Injured player unavailable');
       rows.push({ id:aid, name:a.displayName || a.fullName, pos:a.position?.abbreviation || '', status, grp:injuryGroup(status),
-        injury:[d.details?.type, d.details?.detail, d.details?.side].filter(x => x && !/^not specified$/i.test(x)).join(', '), back:d.details?.returnDate || '',
+        injury:injuryWhat(d.details), back:d.details?.returnDate || '',
         note:d.shortComment || '', date:d.date || '' });
     } catch (e) { failed++; throw e; } });
     if (failed) throw new Error('Injury details unavailable');
@@ -492,17 +501,13 @@ function renderInjuryReport(o){
   const rows = o.injuries;
   const body = !rows ? `<div class="small">${o.injuriesError ? 'The injury report is temporarily unavailable.' : 'Loading the injury report…'}</div>`
     : !rows.length ? '<div class="small">No injuries reported.</div>'
-    : INJURY_GROUPS.map(([k, label]) => {
-      const list = rows.filter(r => r.grp === k).sort((a, b) => (a.back || '9') .localeCompare(b.back || '9') || a.name.localeCompare(b.name));
-      if (!list.length) return '';
-      return `<div class="outblock ${k}"><div class="outgrp ${k}">${esc(label)}</div><ul class="pvl">${list.map(r => {
+    : injuryBlocks([...rows].sort((a, b) => (a.back || '9').localeCompare(b.back || '9') || a.name.localeCompare(b.name)), r => {
         const back = r.back ? new Date(r.back + 'T12:00:00') : null;
         const meta = [r.injury, back && !isNaN(back) ? `expected back ${shortDate(back)}` : ''].filter(Boolean).join(' · ');
-        const odd = (k === 'out' && !/^out$/i.test(r.status)) || (k === 'other');
-        return `<li><div class="top"><span class="nm">${playerLink(tview.league, r.id, esc(r.name))}</span><span class="small">${esc(r.pos)}</span>${odd ? `<span class="tagx">${esc(r.status)}</span>` : ''}</div>
+        const tag = injuryTag(r.grp, r.status);
+        return `<li><div class="top"><span class="nm">${playerLink(tview.league, r.id, esc(r.name))}</span><span class="small">${esc(r.pos)}</span>${tag ? `<span class="tagx">${esc(tag)}</span>` : ''}</div>
           ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${r.note ? `<div class="meta inj-note">${esc(r.note)}</div>` : ''}</li>`;
-      }).join('')}</ul></div>`;
-    }).join('');
+      });
   return `<section class="ov-sec" aria-labelledby="ov-injuries"><h2 class="sec" id="ov-injuries">Injury report${rows?.length ? ` <span class="count">${rows.length}</span>` : ''}</h2>
     <div class="box ov-card injury-report">${body}${o.injuries && o.injuriesError ? '<div class="ov-sub">Showing the last available report.</div>' : ''}</div></section>`;
 }
