@@ -373,17 +373,39 @@ function nhlStreaks(g){
   const thru = latest ? `, through ${shortDate(latest)}` : '';
   return `<div class="box"><h3>Streaks <span class="sub">${pre ? `top scorers and goalies, games played${thru}` : 'coming into tonight, and what this game has done to them'}</span></h3>${twoCols(g, body)}</div>`;
 }
-function nhlSeries(g){
+function seriesResult(league, away, home){
+  const sides = [away, home];
+  const winnerId = playoffWinner(sides);
+  const winner = winnerId && sides.find(side => playoffTeamId(side) === winnerId);
+  if (!winner) {
+    return num(scoreOf(away.score)) === num(scoreOf(home.score))
+      ? `<span class="tagx">${isSoccer(league) ? 'Draw' : 'Tie'}</span>` : '';
+  }
+  const mine = sides.filter(side => isMine(league, playoffTeamId(side)));
+  const abbr = side => side.team?.abbreviation || side.team?.shortDisplayName || side.team?.displayName || '';
+  if (mine.length !== 1) return `<span class="tagx">${esc(abbr(winner))} wins</span>`;
+  const won = winner === mine[0];
+  return `<span class="tagx ${won ? 'ok' : 'out'}">${esc(abbr(mine[0]))} ${won ? 'win' : 'loss'}</span>`;
+}
+function previewSeries(g){
   const series = g.s.seasonseries || [];
   const ser = (g.playoff && series.find(x => x.type === 'playoff')) || series.find(x => x.type === 'season') || series[0];
   if (!ser) return '';
   const rows = (ser.events || []).map(e => {
-    const cs = e.competitors || [], h = cs.find(c => c.homeAway === 'home'), a = cs.find(c => c.homeAway === 'away');
-    const d = new Date(e.date), st = e.statusType || {}, done = st.completed || e.status === 'post', here = String(e.id) === String(view.id);
-    const extra = /SO/.test(st.detail || '') ? ' SO' : /OT/.test(st.detail || '') ? ' OT' : '';
-    const score = done ? `${a?.team?.abbreviation} ${a?.score} – ${h?.team?.abbreviation} ${h?.score}${extra}` : `${a?.team?.abbreviation} @ ${h?.team?.abbreviation}`;
+    const here = String(e.id) === String(g.id), cs = e.competitors || [];
+    const h = here ? g.home : cs.find(c => c.homeAway === 'home'), a = here ? g.away : cs.find(c => c.homeAway === 'away');
+    const d = new Date(e.date), st = (here ? g.st : e.statusType) || {};
+    const state = st.state || e.status || (st.completed ? 'post' : '');
+    const done = here ? g.officialFinal : isConfirmedFinal({ ...st, state, completed:st.completed ?? state === 'post' }, h, a);
+    const detail = st.shortDetail || st.detail || '';
+    const extra = detail.match(/\b(?:SO|\d*OT)\b/)?.[0];
+    const matchup = `${a?.team?.abbreviation || 'TBD'} @ ${h?.team?.abbreviation || 'TBD'}`;
+    const score = done ? `${a.team?.abbreviation || 'TBD'} ${scoreOf(a.score)} – ${h.team?.abbreviation || 'TBD'} ${scoreOf(h.score)}${extra ? ' ' + extra : ''}` : matchup;
     const when = done ? fmtDay(d) : `${fmtDay(d)}, ${fmtTime(d)}`;
-    const inner = `<div class="top"><span class="nm">${esc(score)}</span>${here ? '<span class="tagx hot">This game</span>' : done ? '' : '<span class="tagx">Upcoming</span>'}</div><div class="meta">${esc(when)}</div>`;
+    const result = done ? seriesResult(g.league, a, h) : '';
+    const status = here ? '<span class="tagx hot">This game</span>'
+      : done ? '' : `<span class="tagx">${esc(state === 'in' ? 'Live' : state === 'post' ? st.description || 'Final' : 'Upcoming')}</span>`;
+    const inner = `<div class="top"><span class="nm">${esc(score)}</span>${result}${status}</div><div class="meta">${esc(when)}</div>`;
     return `<li>${here || !done ? inner : `<a href="#/g/${esc(g.league)}/${esc(e.id)}">${inner}</a>`}</li>`;
   }).join('');
   const summary = ser.type === 'playoff' ? playoffSeriesStatus(g, g.playoff) : ser.summary || '';
@@ -405,7 +427,7 @@ function nhlPreview(g){
     ${s.gameInfo?.venue?.fullName ? `<dt>Venue</dt><dd>${esc(s.gameInfo.venue.fullName)}${s.gameInfo.venue.address?.city ? ', ' + esc(s.gameInfo.venue.address.city) : ''}</dd>` : ''}
     ${bcOf(g.comp) ? `<dt>TV</dt><dd>${esc(bcOf(g.comp))}</dd>` : ''}
     ${odds?.details ? `<dt>Line</dt><dd>${esc(odds.details)}${odds.overUnder ? ` · O/U ${esc(odds.overUnder)}` : ''}</dd>` : ''}
-  </dl></div>`, g.state === 'pre' ? nhlGoalies(g) : '', nhlOutTonight(g), nhlLeaders(g), nhlStreaks(g), nhlMilestones(g), nhlSeries(g), // goalie guesses only before the game; after that the starters are in the box score
+  </dl></div>`, g.state === 'pre' ? nhlGoalies(g) : '', nhlOutTonight(g), nhlLeaders(g), nhlStreaks(g), nhlMilestones(g), previewSeries(g), // goalie guesses only before the game; after that the starters are in the box score
   g.state === 'pre' ? `<div class="note">Box score, gamecast and play-by-play appear once the game starts.</div>` : ''].join('');
 }
 // Box score footer: each team's scratches, once ESPN lists them.
@@ -798,6 +820,6 @@ function pxMilestones(g){
     `<li><div class="top">${img(logoOf(m.t.team), 'logo', '')}<span class="nm">${esc(m.p.name)}</span><span class="small">${esc(m.p.pos || '')}</span>${m.now ? '<span class="tagx hot">This game</span>' : ''}</div><div class="meta">${esc(m.text)}</div></li>`).join('')}</ul></div>`;
 }
 function pxPreview(g){
-  return [previewInfo(g), pxOut(g), pxLeaders(g), pxStreaks(g), pxMilestones(g), nhlSeries(g),
+  return [previewInfo(g), pxOut(g), pxLeaders(g), pxStreaks(g), pxMilestones(g), previewSeries(g),
     g.state === 'pre' ? `<div class="note">Box score, gamecast and play-by-play appear here once the game starts. This page checks for the start every minute in the last hour before the game.</div>` : ''].join('');
 }
