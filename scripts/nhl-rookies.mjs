@@ -15,14 +15,25 @@ const day = (now, daysAgo) => {
 };
 const clubCode = /^[A-Z]{3}$/;
 
-async function requestStats(cayenneExp, params){
-  const url = new URL(STATS_URL);
-  url.search = new URLSearchParams({ cayenneExp, isAggregate:'false', ...params });
-  const response = await fetch(url, { signal:AbortSignal.timeout(20_000) });
-  if (!response.ok) throw new Error(`NHL Stats HTTP ${response.status}`);
-  const data = await response.json();
-  if (!Array.isArray(data?.data)) throw new Error('Invalid NHL Stats response');
-  return data;
+// NHL Stats returns at most 100 rows per request whatever `limit` asks for, so page with `start`
+// until `limit` rows (or every row) have arrived. Its default order is not stable between
+// requests, so pages are sorted by player unless the caller sorts.
+const BY_PLAYER = JSON.stringify([{ property:'playerId', direction:'ASC' }]);
+export async function requestStats(cayenneExp, params){
+  const want = Number(params.limit);
+  let total, data = [];
+  do {
+    const url = new URL(STATS_URL);
+    url.search = new URLSearchParams({ cayenneExp, isAggregate:'false', sort:BY_PLAYER, ...params, start:String(data.length) });
+    const response = await fetch(url, { signal:AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error(`NHL Stats HTTP ${response.status}`);
+    const page = await response.json();
+    if (!Array.isArray(page?.data)) throw new Error('Invalid NHL Stats response');
+    total = page.total;
+    if (!page.data.length) break;
+    data = data.concat(page.data);
+  } while (data.length < Math.min(total, want));
+  return { data, total };
 }
 
 async function requestGame(path){
