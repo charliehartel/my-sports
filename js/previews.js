@@ -474,9 +474,15 @@ async function pxLoadDetails(game, g, x, redraw){
   const cands = [...new Set(sides.flatMap(t => pxCandidates(g, t.id).map(c => String(c.p.id))))];
   await Promise.all([
     runPool(leaderIds.filter(aid => !Object.hasOwn(x.ranks, aid)), 6, async aid => {
-      const d = await getJSON(`${pxCore(g)}/seasons/${season}/types/${stype}/athletes/${aid}/statistics`);
-      const r = {};
-      for (const c of d.splits?.categories || []) for (const st of c.stats || []) if (st.rankDisplayValue && !(st.name in r)) r[st.name] = st.rankDisplayValue;
+      const ranksFor = async type => {
+        const d = await getJSON(`${pxCore(g)}/seasons/${season}/types/${type}/athletes/${aid}/statistics`);
+        const r = {};
+        for (const c of d.splits?.categories || []) for (const st of c.stats || []) if (st.rankDisplayValue && !(st.name in r)) r[st.name] = st.rankDisplayValue;
+        return r;
+      };
+      // ESPN doesn't rank postseason stats (a bowl game's leaders carry no ranks), so fall back to the regular season.
+      let r = await ranksFor(stype);
+      if (!Object.keys(r).length && stype !== 2) r = await ranksFor(2);
       x.ranks[aid] = r;
     }),
     runPool(cands.filter(aid => !Object.hasOwn(x.logs, aid)), 8, async aid => {

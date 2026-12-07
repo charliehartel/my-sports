@@ -165,3 +165,29 @@ test('an open team overview refreshes evening rookie ranks and keeps the newest 
   await page.getByRole('button', { name:'Refresh now' }).click();
   await expect(panel).toContainText('Through Nov 29 · Rank change vs Nov 28');
 });
+
+test('NHL Stats requests page past the API cap of 100 rows', async () => {
+  const { requestStats } = await import('../scripts/nhl-rookies.mjs');
+  const rows = Array.from({ length:101 }, (_, i) => ({ playerId:i + 1 }));
+  const realFetch = globalThis.fetch;
+  const starts = [];
+  globalThis.fetch = async url => {
+    const params = new URL(url).searchParams;
+    const start = Number(params.get('start'));
+    starts.push(start);
+    if (params.get('limit') !== '1') expect(JSON.parse(params.get('sort'))).toEqual([{ property:'playerId', direction:'ASC' }]);
+    const size = Math.min(100, Number(params.get('limit')));
+    return { ok:true, json:async () => ({ data:rows.slice(start, start + size), total:rows.length }) };
+  };
+  try {
+    const all = await requestStats('isRookie=1', { isGame:'false', limit:'500' });
+    expect(all.total).toBe(101);
+    expect(all.data.map(r => r.playerId)).toEqual(rows.map(r => r.playerId));
+    expect(starts).toEqual([0, 100]);
+    starts.length = 0;
+    expect((await requestStats('playerId=1', { isGame:'true', limit:'1' })).data).toHaveLength(1);
+    expect(starts).toEqual([0]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
