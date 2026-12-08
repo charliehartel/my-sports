@@ -372,9 +372,8 @@ const nbaPer = value => {
 };
 /* NHL periods: 1–3, then OT; in the regular season period 5 is the shootout, in the playoffs it's 2OT and so on.
    ESPN's NHL clock is time elapsed in the period. */
-const nhlPlayoffs = () => view.s?.header?.season?.type === 3;
-const nhlPerLabel = n => n <= 3 ? String(n) : n === 4 ? 'OT' : nhlPlayoffs() ? `${n-3}OT` : 'SO';
-const nhlPerName = n => n <= 3 ? ordinal(n) : nhlPerLabel(n);
+// Line score columns past regulation (the game page's season type decides shootout or more overtime)
+const nhlPerLabel = n => n <= 3 ? String(n) : n === 4 ? 'OT' : view.s?.header?.season?.type === 3 ? `${n-3}OT` : 'SO';
 /* ---------- Hockey plays, from the model ---------- */
 const HOCKEY_GOAL_STR = { pp:'Power-play goal', sh:'Shorthanded goal', en:'Empty-net goal' };
 const hockeyGoalTag = p => { const label = p.kind === 'goal' ? HOCKEY_GOAL_STR[p.strength] : null; return label ? `<span class="gstr">${esc(label)}</span>` : ''; };
@@ -449,7 +448,7 @@ function renderPlays(g){
     const periods = all.map(p => p.period);
     let list = view.period === 'all' ? all : all.filter(p => p.period === Number(view.period));
     if (live) list = [...list].reverse();
-    return `<div class="box">${periodChips(periods, nhlPerName)}<ul class="plays">${list.map(p => hockeyPlayRow(g, p)).join('')}</ul></div>`;
+    return `<div class="box">${periodChips(periods, n => hockeyPerName(m, n))}<ul class="plays">${list.map(p => hockeyPlayRow(g, p)).join('')}</ul></div>`;
   }
   // MLB: grouped by half-inning, each at-bat expandable to its pitches
   const all = g.s.plays || [];
