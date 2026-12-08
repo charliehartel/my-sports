@@ -17,7 +17,8 @@
    HockeyPlay {
      id, seq, kind,                        kind: goal shot miss block faceoff hit giveaway takeaway penalty stoppage
                                            period-start period-end shootout-end game-end other
-     period, periodType:'reg'|'ot'|'so', clock ('m:ss' elapsed in the period), t (game minutes elapsed),
+     period, periodType:'reg'|'ot'|'so'|null, clock ('m:ss' elapsed in the period), t (game minutes elapsed),
+                                           period and clock are null when the feed omits them or gives invalid values
      team,                                 the team that made the play: the shooter's on every attempt (a blocked shot
                                            too), the penalized team, the faceoff winner's, the hitter's
      blockedBy,                            a blocked shot: the blocking team
@@ -27,7 +28,8 @@
      strength:'ev'|'pp'|'sh'|'en'|null,    as the source labels the play (for goals, from the scorer's side)
      emptyNet:bool, shotType:'wrist'|'snap'|'slap'|'backhand'|'tip'|'wrap'|'deflection'|null,
      penalty:{ min, kind, name }|null,     kind: Minor, Major, Misconduct, Bench...
-     scoring:bool, score:{ away, home },   running score after the play (shootout plays keep the game score)
+     scoring:bool, score:{ away, home },   running score after the play, null for an unknown score on either side
+                                           (shootout plays keep the game score)
      shootout:bool, text
    } */
 
@@ -56,7 +58,9 @@ function espnHockeyKind(p){
   return ESPN_HOCKEY_KIND[p.type?.abbreviation] || ESPN_HOCKEY_TEXT[p.type?.text] || 'other';
 }
 function espnHockeyPlay(p, i, ctx){
-  const kind = espnHockeyKind(p), period = Number(p.period?.number) || 1;
+  const kind = espnHockeyKind(p), period = periodNumber(p.period?.number);
+  const clockValue = String(p.clock?.displayValue ?? '').trim();
+  const clock = /^\d+:[0-5]\d$/.test(clockValue) ? clockValue : null;
   const credited = p.team?.id != null ? String(p.team.id) : '';
   let untyped = 0;
   const players = (p.participants || []).filter(x => x.athlete?.id != null).map(x => {
@@ -74,13 +78,13 @@ function espnHockeyPlay(p, i, ctx){
   const shootout = !ctx.postseason && period >= 5;
   const text = String(p.text || '');
   return {
-    id:String(p.id ?? i), seq:Number(p.sequenceNumber) || i, kind, period, periodType:shootout ? 'so' : period >= 4 ? 'ot' : 'reg',
-    clock:p.clock?.displayValue || '0:00', t:hockeyElapsed(period, p.clock?.displayValue, shootout), team, blockedBy:kind === 'block' ? teamOf('blocker') || credited : '',
+    id:String(p.id ?? i), seq:Number(p.sequenceNumber) || i, kind, period, periodType:period == null ? null : shootout ? 'so' : period >= 4 ? 'ot' : 'reg',
+    clock, t:hockeyElapsed(period, clock, shootout), team, blockedBy:kind === 'block' ? teamOf('blocker') || credited : '',
     players, x, y, located:x != null && y != null && Math.abs(x) <= 100 && Math.abs(y) <= 43,
     strength, emptyNet:strength === 'en' || /empty net/i.test(`${p.strength?.text || ''} ${text}`),
     shotType:['goal', 'shot', 'miss', 'block'].includes(kind) ? hockeyShotType(`${p.shotInfo?.text || ''} ${text}`) : null,
     penalty:kind === 'penalty' ? { min:Number(p.type.penaltyMinutes) || 0, kind:String(p.type.penaltyType || ''), name:String(p.type.text || '') } : null,
-    scoring:!!p.scoringPlay && !shootout, score:{ away:Number(p.awayScore) || 0, home:Number(p.homeScore) || 0 }, shootout, text,
+    scoring:!!p.scoringPlay && !shootout, score:{ away:hockeyNum(p.awayScore), home:hockeyNum(p.homeScore) }, shootout, text,
   };
 }
 const ESPN_SKATER_KEYS = { goals:'g', assists:'a', shotsTotal:'sog', plusMinus:'pm', timeOnIce:'toi', powerPlayTimeOnIce:'ppToi',
@@ -127,7 +131,7 @@ function hockeyFromEspn(s){
     return who && { n:i + 1, ...who, team:String(f.team?.id ?? f.athlete?.team?.id ?? '') }; }).filter(Boolean);
   const plays = (s.plays || []).map((p, i) => espnHockeyPlay(p, i, ctx));
   // ESPN's running score counts shootout goals during the shootout: shootout plays keep the game score instead
-  let last = { away:0, home:0 };
+  let last = { away:null, home:null };
   for (const p of plays) { if (p.shootout) p.score = { ...last }; else last = p.score; }
   return {
     source:'espn', postseason, teams, plays, skaters, goalies, onIce, stars,
