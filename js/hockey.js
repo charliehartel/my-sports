@@ -31,9 +31,10 @@
      shootout:bool, text
    } */
 
-// Game minutes elapsed when a play happened: periods are 20 minutes and the clock counts up within each.
+// Game minutes elapsed when a play happened: periods are 20 minutes and the clock counts up within each. A
+// regular-season shootout comes after 5 minutes of overtime and takes no game time: its plays are at 65:00.
 const hockeyClockMins = v => { const [m, s] = String(v || '0:00').split(':').map(Number); return (m || 0) + (s || 0) / 60; };
-const hockeyElapsed = (period, clock) => (Math.max(1, period || 1) - 1) * 20 + hockeyClockMins(clock);
+const hockeyElapsed = (period, clock, shootout = false) => shootout ? 65 : (Math.max(1, period || 1) - 1) * 20 + hockeyClockMins(clock);
 const HOCKEY_SHOT_TYPES = [['tip', /tip-in|tipped/i], ['deflection', /deflect/i], ['wrap', /wrap-?around/i], ['backhand', /backhand/i],
   ['slap', /slap shot/i], ['snap', /snap shot/i], ['wrist', /wrist shot/i]];
 const hockeyShotType = text => HOCKEY_SHOT_TYPES.find(([, re]) => re.test(text || ''))?.[0] || null;
@@ -74,7 +75,7 @@ function espnHockeyPlay(p, i, ctx){
   const text = String(p.text || '');
   return {
     id:String(p.id ?? i), seq:Number(p.sequenceNumber) || i, kind, period, periodType:shootout ? 'so' : period >= 4 ? 'ot' : 'reg',
-    clock:p.clock?.displayValue || '0:00', t:hockeyElapsed(period, p.clock?.displayValue), team, blockedBy:kind === 'block' ? teamOf('blocker') || credited : '',
+    clock:p.clock?.displayValue || '0:00', t:hockeyElapsed(period, p.clock?.displayValue, shootout), team, blockedBy:kind === 'block' ? teamOf('blocker') || credited : '',
     players, x, y, located:x != null && y != null && Math.abs(x) <= 100 && Math.abs(y) <= 43,
     strength, emptyNet:strength === 'en' || /empty net/i.test(`${p.strength?.text || ''} ${text}`),
     shotType:['goal', 'shot', 'miss', 'block'].includes(kind) ? hockeyShotType(`${p.shotInfo?.text || ''} ${text}`) : null,

@@ -98,7 +98,9 @@ test('ESPN adapter: a shootout is marked, scores nothing and keeps the game scor
     return { teams:m.teams.map(t => [t.abbr, t.score]), goals, so:so.length, soGoals:so.filter(p => p.kind === 'goal').length,
       soTypes:[...new Set(so.map(p => p.periodType))], soScore:[...new Set(so.map(p => `${p.score.away}-${p.score.home}`))],
       soScoring:so.some(p => p.scoring), shotTypes:so.filter(p => p.kind === 'goal').map(p => p.shotType),
-      ppGoals:m.plays.filter(p => p.scoring && p.strength === 'pp').length, majors:m.plays.filter(p => p.penalty?.kind === 'Major').length };
+      ppGoals:m.plays.filter(p => p.scoring && p.strength === 'pp').length, majors:m.plays.filter(p => p.penalty?.kind === 'Major').length,
+      // overtime runs 60–65 in the regular season, and the shootout takes no game time
+      otMax:Math.max(...m.plays.filter(p => p.periodType === 'ot').map(p => p.t)), soT:[...new Set(so.map(p => p.t))], lastT:m.plays.at(-1).t };
   }, shootout);
   expect(r.teams).toEqual([['SJ', 6], ['UTA', 5]]); // 5–5 after overtime, the shootout winner gets the extra goal
   expect(r.goals).toEqual({ SJ:5, UTA:5 });
@@ -110,6 +112,9 @@ test('ESPN adapter: a shootout is marked, scores nothing and keeps the game scor
   expect(r.shotTypes).toEqual(['wrist', 'backhand', 'wrist']);
   expect(r.ppGoals).toBe(4);
   expect(r.majors).toBe(4);
+  expect(r.otMax).toBeLessThanOrEqual(65);
+  expect(r.soT).toEqual([65]);
+  expect(r.lastT).toBe(65);
 });
 
 test('the model agrees with what hockey features compute from ESPN today', async ({ page }) => {
