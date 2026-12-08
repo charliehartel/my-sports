@@ -453,7 +453,7 @@ function gameCtx(){
   const playoff = mergePlayoffs(playoffDetails.get(gameKey(view.league, view.id))?.value, view.playoff);
   const officialFinal = !!final || isConfirmedFinal(comp.status?.type, home, away);
   return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, id:view.id, ac, hc, rooting, playoff,
-    officialFinal, byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
+    officialFinal, hockeyPlays:view.league === 'pwhl' ? pwhlModelPlays(view.s, view.pwhl) : null, byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
 }
 
 /* Stat definitions, at the very bottom of every game page, for the abbreviations and derived stats this app shows */

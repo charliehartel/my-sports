@@ -102,6 +102,9 @@ const pwhlClock = value => {
   return match ? +match[1] + ':' + match[2] : '';
 };
 
+/* HockeyTech's play feed as the hockey model's plays (js/hockey.js). Game Center provides xLocation and yLocation in
+   its own coordinate system. Leave model coordinates unset until the conversion to feet from center ice is verified.
+   Player ids belong to HockeyTech, so plays name players without linking to ESPN player pages. */
 function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
   if (!Array.isArray(raw)) throw new Error('Invalid PWHL plays');
   const events = pwhlList(raw, 1200);
@@ -115,10 +118,12 @@ function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
     const period = periodNumber(d.period?.id), clock = pwhlClock(d.time);
     if (!period || !clock) continue;
     const skater = pwhlName(d.player), shooter = pwhlName(d.shooter);
-    let type, text, team, strength, scoringPlay = false;
+    let type, kind, text, team, strength = null, scoringPlay = false, blockedBy = '', penalty = null;
+    const players = [];
+    const who = (name, role) => { if (name) players.push({ id:'', name, short:name, role }); };
     switch (event) {
       case 'goal': {
-        type = 'Goal';
+        type = 'Goal'; kind = 'goal';
         team = teamIds.get(String(d.team?.id));
         if (team == null) continue;
         const goalId = d.game_goal_id ? String(d.game_goal_id) : shotKey(d, d.team?.id, d.scoredBy);
@@ -128,44 +133,54 @@ function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
         const assists = pwhlList(d.assists, 2).map(pwhlName).filter(Boolean);
         text = [pwhlName(d.scoredBy), scoringPlay ? 'scores' : 'scores in the shootout'].filter(Boolean).join(' ');
         if (assists.length && scoringPlay) text += ' · Assists: ' + assists.join(', ');
-        if (pwhlFlag(d.properties?.isEmptyNet)) strength = 'empty-net';
-        else if (pwhlFlag(d.properties?.isPowerPlay)) strength = 'power-play';
-        else if (pwhlFlag(d.properties?.isShortHanded)) strength = 'short-handed';
+        who(pwhlName(d.scoredBy), 'scorer');
+        if (scoringPlay) assists.forEach(a => who(a, 'assist'));
+        if (pwhlFlag(d.properties?.isEmptyNet)) strength = 'en';
+        else if (pwhlFlag(d.properties?.isPowerPlay)) strength = 'pp';
+        else if (pwhlFlag(d.properties?.isShortHanded)) strength = 'sh';
         break;
       }
       case 'shot':
       case 'blocked_shot': {
         if (event === 'shot' && pwhlFlag(d.isGoal) && goalShots.has(shotKey(d, d.shooterTeamId, d.shooter))) continue;
         const blocked = event === 'blocked_shot', blocker = pwhlName(d.blocker);
-        type = blocked ? 'Blocked Shot' : 'Shot On Goal';
+        type = blocked ? 'Blocked Shot' : 'Shot On Goal'; kind = blocked ? 'block' : 'shot';
         team = teamIds.get(String(d.shooterTeamId));
+        // HockeyTech credits a block to the shooter's team; ESPN, and so the model's blockedBy, to the other one
+        if (blocked && team != null) blockedBy = String(team) === home ? away : home;
         text = [shooter, blocked ? 'shot blocked' + (blocker ? ' by ' + blocker : '') : 'shot on goal'].filter(Boolean).join(' ');
+        who(shooter, 'shooter');
+        if (blocked) who(blocker, 'blocker');
         break;
       }
       case 'faceoff': {
-        type = 'Faceoff';
+        type = 'Faceoff'; kind = 'faceoff';
         if (![true, false, 0, 1, '0', '1'].includes(d.homeWin)) continue;
         const won = pwhlFlag(d.homeWin);
         team = won ? home : away;
         const winner = pwhlName(won ? d.homePlayer : d.visitingPlayer), opponent = pwhlName(won ? d.visitingPlayer : d.homePlayer);
         text = [winner, 'wins the faceoff' + (opponent ? ' against ' + opponent : '')].filter(Boolean).join(' ');
+        who(winner, 'winner'); who(opponent, 'loser');
         break;
       }
       case 'penalty': {
-        type = 'Penalty';
+        type = 'Penalty'; kind = 'penalty';
         team = teamIds.get(String(d.againstTeam?.id));
         const reason = typeof d.description === 'string' ? d.description.slice(0, 100) : '';
         const minutes = Number(d.minutes);
         text = [pwhlName(d.takenBy), reason || 'Penalty', minutes > 0 && minutes <= 60 ? minutes + ' min' : ''].filter(Boolean).join(' · ');
+        penalty = { min:minutes > 0 && minutes <= 60 ? minutes : 0, kind:'', name:reason || 'Penalty' };
+        who(pwhlName(d.takenBy), 'penalized');
         break;
       }
       case 'hit':
-        type = 'Hit';
+        type = 'Hit'; kind = 'hit';
         team = teamIds.get(String(d.teamId));
         text = [skater, 'hits', pwhlName(d.onPlayer)].filter(Boolean).join(' ');
+        who(skater, 'hitter'); who(pwhlName(d.onPlayer), 'hit');
         break;
       case 'goalie_change': {
-        type = 'Goalie Change';
+        type = 'Goalie Change'; kind = 'other';
         team = teamIds.get(String(d.team_id));
         const incoming = pwhlName(d.goalieComingIn), outgoing = pwhlName(d.goalieGoingOut);
         if (!incoming && !outgoing) continue;
@@ -178,9 +193,11 @@ function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
     const key = [event, period, clock, team, text].join(':');
     const count = (keys.get(key) || 0) + 1;
     keys.set(key, count);
-    plays.push({ id:`pwhl:${key}:${count}`, type:{ text:type }, text, period:{ number:period }, clock:{ displayValue:clock },
-      team:team == null ? undefined : { id:team }, scoringPlay, strength:strength ? { abbreviation:strength } : undefined,
-      homeScore:scores[home], awayScore:scores[away] });
+    const shootout = !postseason && period >= 5;
+    plays.push({ id:`pwhl:${key}:${count}`, seq:plays.length, kind, period, periodType:shootout ? 'so' : period >= 4 ? 'ot' : 'reg', clock,
+      t:hockeyElapsed(period, clock, shootout), team:team == null ? '' : String(team), blockedBy, players, x:null, y:null, located:false,
+      strength, emptyNet:strength === 'en', shotType:null, penalty, scoring:scoringPlay, score:{ away:scores[away], home:scores[home] },
+      shootout, text, label:type });
   }
   return plays;
 }
@@ -190,8 +207,8 @@ const pwhlPlayerStatsAvailable = players => Array.isArray(players) && players.so
 const pwhlEspnPlaysAvailable = plays => Array.isArray(plays) && plays.some(play => play?.text);
 function pwhlFinalPlays(plays, box){
   const last = plays.at(-1);
-  return !!(box?.final && last && last.period.number >= box.period && (box.shootout ||
-    [last.homeScore, last.awayScore].every((score, i) => box.goals[i] == null || score === box.goals[i])));
+  return !!(box?.final && last && last.period >= box.period && (box.shootout ||
+    [last.score.home, last.score.away].every((score, i) => box.goals[i] == null || score === box.goals[i])));
 }
 
 function pwhlGameData(s, p){
@@ -199,14 +216,16 @@ function pwhlGameData(s, p){
   const boxscore = { ...s.boxscore };
   if (!pwhlTeamStatsAvailable(boxscore.teams)) boxscore.teams = p.box.teams;
   if (!pwhlPlayerStatsAvailable(boxscore.players)) boxscore.players = p.box.players;
-  return { ...s, boxscore, plays:pwhlEspnPlaysAvailable(s.plays) ? s.plays : p.plays };
+  return { ...s, boxscore };
 }
+// Game Center's plays for the hockey model, when ESPN has none with text
+const pwhlModelPlays = (s, p) => !pwhlEspnPlaysAvailable(s?.plays) && p?.plays?.length ? p.plays : null;
 
 function pwhlSource(g){
   const p = view.pwhl;
   if (g.league !== 'pwhl' || !p?.id || view.tab === 'preview') return '';
   const box = g.s.boxscore || {};
-  const plays = ['gamecast', 'plays', 'summary'].includes(view.tab) && g.s.plays === p.plays && p.plays?.length;
+  const plays = ['gamecast', 'plays', 'summary'].includes(view.tab) && !!g.hockeyPlays?.length;
   const supplied = plays || (view.tab === 'box' && box.players === p.box?.players && pwhlPlayerStatsAvailable(box.players)) ||
     (['gamecast', 'team'].includes(view.tab) && box.teams === p.box?.teams && pwhlTeamStatsAvailable(box.teams));
   return `<div class="note">${supplied ? 'Game details from ' : ''}<a class="plink" href="https://www.thepwhl.com/en/stats/game-center/${esc(p.id)}">PWHL Game Center</a>${supplied && p.delayed ? ' · Updates delayed' : ''}${plays ? ' · Play times are elapsed in each period' : ''}</div>`;
