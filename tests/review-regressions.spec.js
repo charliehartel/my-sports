@@ -748,6 +748,49 @@ test('preview refresh retries unavailable player stats and keeps successful resp
   }
 });
 
+test('postseason leader ranks fall back for missing records and missing categories', async ({ page }) => {
+  const summary = nbaSummary('pre');
+  summary.header.season.type = 3;
+  const leader = (name, displayName, id) => ({ name, displayName,
+    leaders:[{ athlete:{ id, displayName:`Player ${id}` }, displayValue:'10' }] });
+  summary.leaders = [
+    { team:TEAM_A, leaders:[leader('pointsPerGame', 'Points', '55'), leader('assistsPerGame', 'Assists', '55')] },
+    { team:TEAM_B, leaders:[leader('pointsPerGame', 'Points', '56')] },
+  ];
+  const requested = [];
+  let regularSeasonAttempts = 0;
+  const stats = ranks => ({ splits:{ categories:[{ stats:Object.entries(ranks).map(([name, rankDisplayValue]) => ({ name, rankDisplayValue })) }] } });
+  await page.route(/\/summary\?event=/, route => route.fulfill({ json:summary }));
+  await page.route(/\/types\/[23]\/athletes\/5[56]\/statistics$/, route => {
+    const [, type, id] = route.request().url().match(/\/types\/(\d)\/athletes\/(\d+)\/statistics$/);
+    requested.push(`${type}/${id}`);
+    if (type === '3' && id === '56') return route.fulfill({ status:404 });
+    if (type === '3') return route.fulfill({ json:stats({ avgPoints:'1st' }) });
+    if (id === '55' && ++regularSeasonAttempts === 1) return route.fulfill({ status:503 });
+    return route.fulfill({ json:stats(id === '55' ? { avgPoints:'2nd', avgAssists:'Tied-4th' } : { avgPoints:'9th' }) });
+  });
+  await page.goto(`/#/g/nba/${EVENT}`);
+  const box = page.locator('.panel .box').filter({ has:page.getByRole('heading', { name:/^Season leaders/ }) });
+  await expect(box.locator('.lrk')).toHaveText(['1st in NBA', '9th in NBA']);
+  expect(requested.sort()).toEqual(['2/55', '2/56', '3/55', '3/56']);
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await expect(box.locator('.lrk')).toHaveText(['1st in NBA', 'T-4th in NBA', '9th in NBA']);
+  expect(requested.sort()).toEqual(['2/55', '2/55', '2/56', '3/55', '3/56']);
+});
+
+test('preview injury report uses the same status field for filtering and display', async ({ page }) => {
+  const summary = nbaSummary('pre');
+  summary.injuries = [{ team:TEAM_B, injuries:[
+    { athlete:{ id:'55', displayName:'Cleared Player' }, type:{ description:'Active' } },
+    { athlete:{ id:'56', displayName:'Unavailable Player' }, type:{ description:'Out' } },
+  ] }];
+  await page.route(/\/summary\?event=/, route => route.fulfill({ json:summary }));
+  await page.goto(`/#/g/nba/${EVENT}`);
+  const box = page.locator('.panel .box').filter({ has:page.getByRole('heading', { name:/^Injury report/ }) });
+  await expect(box).toContainText('Unavailable Player');
+  await expect(box).not.toContainText('Cleared Player');
+});
+
 test('an incomplete successful response reports an error and the game can recover', async ({ page }) => {
   await page.clock.install();
   let polls = 0;

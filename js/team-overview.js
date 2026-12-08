@@ -474,7 +474,7 @@ function teamInjuries(league, id, refresh){
     await runPool(refs, 4, async ref => { try {
       const d = await getJSON(ref);
       const aid = String(d.athlete?.$ref || '').match(/athletes\/(\d+)/)?.[1] || '';
-      const status = d.status || d.type?.description || 'Injured';
+      const status = injuryStatus(d) || 'Injured';
       if (injuryActive(status)) return; // cleared to play: not on the report
       // someone not on the current roster (long-term injured, sent down): their own athlete record has the name
       const a = people.get(aid) || (d.athlete?.$ref ? await getJSON(String(d.athlete.$ref).replace(/^http:/, 'https:')) : null);
