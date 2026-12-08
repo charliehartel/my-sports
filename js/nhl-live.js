@@ -146,7 +146,7 @@ function nhlShotPeriodRows(g, a, h){
   const sp = nhlShotsByPeriod(g);
   if (!sp) return '';
   const [A, H] = String(a?.team?.id) === String(g.away?.team?.id) ? [sp.away, sp.home] : [sp.home, sp.away];
-  return sp.periods.map((n, i) => A.by[i] == null ? '' : cmpRow(`Shots, ${nhlPerName(n)}${n <= 3 ? ' period' : ''}`, A.by[i], H.by[i], { sub:true })).join('');
+  return sp.periods.map((n, i) => A.by[i] == null ? '' : cmpRow(`Shots, ${hockeyPerName(hockeyGame(g), n)}${n <= 3 ? ' period' : ''}`, A.by[i], H.by[i], { sub:true })).join('');
 }
 /* Penalties and power plays, worked out from the play-by-play. ESPN marks each penalty play with its length and
    type (Minor, Major, Misconduct...) and credits it to the penalized team. Minors end early on a power-play goal;
@@ -154,7 +154,7 @@ function nhlShotPeriodRows(g, a, h){
 function nhlGameNow(g){
   if (g.state !== 'in') return g.state === 'post' ? Infinity : 0;
   const per = g.comp.status?.period || 1, left = mins(g.comp.status?.displayClock) ?? 0;
-  const len = per >= 4 && !nhlPlayoffs() ? 5 : 20;
+  const len = per >= 4 && !hockeyGame(g)?.postseason ? 5 : 20;
   return (per >= 4 ? 60 + (per - 4) * len : (per - 1) * 20) + (len - left);
 }
 function nhlPenaltyState(g){
@@ -194,7 +194,7 @@ function nhlPowerPlay(g){
   const [a, b] = sides;
   if (!a || !b || cnt[a.id] === cnt[b.id]) return null;
   const pp = cnt[a.id] < cnt[b.id] ? a : b, sh = pp === a ? b : a;
-  const ot = (g.comp.status?.period || 1) >= 4 && !nhlPlayoffs();
+  const ot = (g.comp.status?.period || 1) >= 4 && !hockeyGame(g)?.postseason;
   const base = ot ? 3 : 5, diff = Math.min(2, cnt[sh.id] - cnt[pp.id]);
   const ppN = ot ? base + diff : base - Math.min(2, cnt[pp.id]), shN = ot ? base : base - Math.min(2, cnt[sh.id]);
   const ends = st.active.filter(x => x.team === sh.id).map(x => x.end).sort((x, y) => x - y);

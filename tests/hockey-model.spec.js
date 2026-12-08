@@ -228,3 +228,14 @@ test('PWHL Game Center plays come out in the model\'s shape', async ({ page }) =
   expect(r.scores).toEqual(['0–0', '0–1', '0–1', '0–1', '']);
   expect(r.final).toBe(true);
 });
+
+// Hockey features read the model, never ESPN's summary: keep it that way
+test('NHL feature code reads the hockey model, not ESPN\'s summary', () => {
+  const fs = require('fs'), path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'nhl-live.js'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  // the lines loader reads ESPN's separate core play feed (d.items), which is its own data source
+  const espn = [/\bg\.s\./, /\.type\?\.text/, /\.participants\b/, /\.coordinate\b/, /\.scoringPlay\b/, /\.boxscore\b/, /\.featuredAthletes\b/, /\bperiod\?\.number\b/];
+  const hits = espn.filter(re => src.split('\n').some(line => re.test(line) && !/\bd\.items\b|\bp\.personnel\b/.test(line)));
+  expect(hits.map(String)).toEqual([]);
+});
