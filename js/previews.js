@@ -473,7 +473,8 @@ const pxRankStat = c => PX_RANK_STAT[c.name] || c.name;
 
 async function pxLoad(g){
   const game = view, season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
-  const x = game.px ||= { players:{}, playerErrors:new Set(), ranks:{}, logs:{}, career:{}, playersDone:false, done:false, careerDone:false };
+  const x = game.px ||= { players:{}, playerErrors:new Set(), ranks:{}, rankFallbackErrors:new Set(), logs:{}, career:{},
+    playersDone:false, done:false, careerDone:false };
   const redraw = () => { if (isCurrentGame(game)) renderGame(); };
 
   x.playerRequest ||= Promise.all(pxSides(g).filter(t => !Object.hasOwn(x.players, t.id)).map(async t => {
@@ -507,7 +508,7 @@ async function pxLoadDetails(game, g, x, redraw){
   }
   const cands = [...new Set(sides.flatMap(t => pxCandidates(g, t.id).map(c => String(c.p.id))))];
   await Promise.all([
-    runPool([...leaderStats.keys()].filter(aid => !Object.hasOwn(x.ranks, aid)), 6, async aid => {
+    runPool([...leaderStats.keys()].filter(aid => !Object.hasOwn(x.ranks, aid) || x.rankFallbackErrors.has(aid)), 6, async aid => {
       const ranksFor = async type => {
         const d = await getJSON(`${pxCore(g)}/seasons/${season}/types/${type}/athletes/${aid}/statistics`);
         const r = {};
@@ -515,12 +516,17 @@ async function pxLoadDetails(game, g, x, redraw){
         return r;
       };
       // ESPN can omit a rank or the entire statistics record outside the regular season.
-      let r = await ranksFor(stype).catch(error => {
+      const r = x.ranks[aid] ?? await ranksFor(stype).catch(error => {
         if (stype !== 2 && error.message === 'HTTP 404') return {};
         throw error;
       });
-      if (stype !== 2 && [...leaderStats.get(aid)].some(stat => !r[stat])) r = { ...await ranksFor(2), ...r };
       x.ranks[aid] = r;
+      if (stype !== 2 && [...leaderStats.get(aid)].some(stat => !r[stat])) {
+        // Keep the known ranks and retry only the fallback if it fails.
+        x.rankFallbackErrors.add(aid);
+        x.ranks[aid] = { ...await ranksFor(2), ...r };
+        x.rankFallbackErrors.delete(aid);
+      }
     }),
     runPool(cands.filter(aid => !Object.hasOwn(x.logs, aid)), 8, async aid => {
       x.logs[aid] = await playerGameLog(g, aid);
