@@ -1037,7 +1037,7 @@ function bannerColors(t, altColor = t?.alternateColor){
 const bannerStyle = (t, alt) => { const [a, b] = bannerColors(t, alt); return `--lc:${a};--lc2:${b}`; };
 // The schedule feed the team page loads has no alternate color; ESPN's core team record does (and, unlike the site
 // API's team details, lets web pages read it). Fetched once a week per team,
-// then the banner redraws with it.
+// then the banner gets its updated colors.
 const teamColorCache = new Map();
 function loadTeamAltColor(team){
   if (!team.info || team.altColor !== undefined) return;
@@ -1048,8 +1048,13 @@ function loadTeamAltColor(team){
     const alt = snap.value?.alternateColor;
     if (!alt || `${tview.league}/${tview.id}` !== key) return;
     tview.altColor = alt;
-    const r = currentRoute(); // redraw only while this team's page is showing
-    if (r.name === 'team' && `${r.league}/${r.id}` === key && tview.info && $('#app .team-banner')) renderTeam();
+    const r = currentRoute();
+    if (r.name !== 'team' || `${r.league}/${r.id}` !== key || !tview.info) return;
+    const banner = $('#app .team-banner');
+    if (!banner) return;
+    const [main, accent] = bannerColors(tview.info, alt);
+    banner.style.setProperty('--lc', main);
+    banner.style.setProperty('--lc2', accent);
   }).catch(() => {});
 }
 function renderTeam(){
