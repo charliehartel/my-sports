@@ -139,15 +139,17 @@ function hockeyFromEspn(s, fallback = {}){
 }
 
 // The model for a game page's game, built once per summary (a refresh brings a new summary, so a new model) and again
-// if the summary's plays, box score or on-ice list are replaced or grow in place
+// if the summary's plays, box score or on-ice list are replaced or grow in place. g.hockeyPlays: plays from another
+// source, already in the model's shape (the PWHL's Game Center), used in place of the summary's.
 const hockeyModels = new WeakMap();
 function hockeyGame(g){
   if (!g?.s || !isHockey(g.league)) return null;
-  const s = g.s, key = [s.plays, s.plays?.length, s.boxscore, s.onIce, s.header];
+  const s = g.s, key = [s.plays, s.plays?.length, s.boxscore, s.onIce, s.header, g.hockeyPlays];
   const hit = hockeyModels.get(s);
   if (hit && hit.key.every((v, i) => v === key[i])) return hit.m;
   const m = hockeyFromEspn(s, { status:g.comp?.status,
     sides:[g.away && { homeAway:'away', ...g.away }, g.home && { homeAway:'home', ...g.home }].filter(Boolean) });
+  if (g.hockeyPlays) m.plays = g.hockeyPlays;
   hockeyModels.set(s, { key, m });
   return m;
 }

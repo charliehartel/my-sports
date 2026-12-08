@@ -183,3 +183,35 @@ test('NHL features on the model: a recorded final, as the game page draws it', a
   expect(r.byPeriod.away).toEqual({ by:[12, 9, 9, 1], total:31 });
   expect(r.byPeriod.home).toEqual({ by:[10, 12, 9, 2], total:33 });
 });
+
+test('PWHL Game Center plays come out in the model\'s shape', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const period = n => ({ id:String(n) }), skater = (id, first, last) => ({ id, firstName:first, lastName:last });
+    const edwards = skater(330, 'Laila', 'Edwards'), fox = skater(21, 'Taylor', 'Fox');
+    const raw = [
+      { event:'faceoff', details:{ homePlayer:edwards, visitingPlayer:fox, homeWin:'0', period:period(2), time:'15:00' } },
+      { event:'shot', details:{ shooter:edwards, shooterTeamId:'13', period:period(2), time:'16:24', isGoal:true } },
+      { event:'goal', details:{ game_goal_id:'500', team:{ id:13 }, period:period(2), time:'16:24', scoredBy:edwards, assists:[skater(9, 'Ava', 'Rinker')], properties:{ isPowerPlay:'1' } } },
+      { event:'blocked_shot', details:{ shooter:fox, blocker:edwards, shooterTeamId:'2', period:period(3), time:'2:00' } },
+      { event:'penalty', details:{ takenBy:fox, againstTeam:{ id:2 }, description:'Tripping', minutes:'2', period:period(3), time:'4:10' } },
+      { event:'goal', details:{ game_goal_id:'501', team:{ id:2 }, period:period(5), time:'0:00', scoredBy:fox, assists:[] } },
+    ];
+    const plays = pwhlPlays(raw, new Map([['13', '135286'], ['2', '135284']]), '135286', '135284', false);
+    const pick = p => ({ kind:p.kind, label:p.label, team:p.team, blockedBy:p.blockedBy, roles:p.players.map(x => `${x.role}:${x.name}`), period:p.period,
+      periodType:p.periodType, t:+p.t.toFixed(2), strength:p.strength, penalty:p.penalty, scoring:p.scoring, score:p.score, shootout:p.shootout, text:p.text });
+    // the model's helpers read them like ESPN's
+    const m = { postseason:false };
+    return { plays:plays.map(pick), clocks:plays.map(p => hockeyClk(m, p)), tag:hockeyGoalTag(plays[1]), scores:plays.map(hockeyPlayScore),
+      final:pwhlFinalPlays(plays, { final:true, period:5, shootout:true, goals:[1, 0] }) };
+  });
+  expect(r.plays.map(p => p.kind)).toEqual(['faceoff', 'goal', 'block', 'penalty', 'goal']); // the goal's own shot isn't a second play
+  expect(r.plays[0]).toMatchObject({ team:'135284', roles:['winner:Taylor Fox', 'loser:Laila Edwards'], label:'Faceoff', t:35 });
+  expect(r.plays[1]).toMatchObject({ team:'135286', roles:['scorer:Laila Edwards', 'assist:Ava Rinker'], strength:'pp', scoring:true, score:{ away:0, home:1 } });
+  expect(r.plays[2]).toMatchObject({ team:'135284', blockedBy:'135286', roles:['shooter:Taylor Fox', 'blocker:Laila Edwards'] });
+  expect(r.plays[3]).toMatchObject({ team:'135284', penalty:{ min:2, kind:'', name:'Tripping' }, roles:['penalized:Taylor Fox'] });
+  expect(r.plays[4]).toMatchObject({ periodType:'so', shootout:true, scoring:false, t:65, score:{ away:0, home:1 }, roles:['scorer:Taylor Fox'] });
+  expect(r.clocks).toEqual(['2nd 15:00', '2nd 16:24', '3rd 2:00', '3rd 4:10', 'SO']);
+  expect(r.tag).toContain('Power-play goal');
+  expect(r.scores).toEqual(['0–0', '0–1', '0–1', '0–1', '']);
+  expect(r.final).toBe(true);
+});
