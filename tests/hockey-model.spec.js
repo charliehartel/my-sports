@@ -153,3 +153,33 @@ test('hockeyGame is only for hockey, and an empty summary gives an empty model',
   expect(r.none).toBeNull();
   expect(r.empty).toEqual([0, 0, 0, { win:null, loss:null }]);
 });
+
+test('NHL features on the model: a recorded final, as the game page draws it', async ({ page }) => {
+  const r = await page.evaluate(([s, mk]) => {
+    const g = { ...eval(mk)(s), ac:'#111', hc:'#222' };
+    g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
+    view.nx = null; view.period = 'all'; view.shotTeam = 'all';
+    const text = h => { const el = document.createElement('div'); el.innerHTML = h; return el; };
+    const chances = text(nhlChancesBox(g)), stars = text(nhlThreeStars(g)), pens = text(nhlPenaltySummary(g)), chart = text(nhlShots(g));
+    const out = {
+      chances:[...chances.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent).join(' ')),
+      gsax:chances.querySelector('.gsax').textContent,
+      stars:[...stars.querySelectorAll('li')].map(li => `${li.querySelector('.nm').textContent}: ${li.querySelector('.meta').textContent}`),
+      decision:stars.querySelector('.note').textContent,
+      pens:[pens.querySelector('h3 .sub').textContent, ...[...pens.querySelectorAll('li')].map(li => `${li.querySelector('.clk').textContent} ${li.querySelector('.penl').textContent}`)],
+      chart:chart.querySelector('h3 .sub').textContent, dots:chart.querySelectorAll('svg g').length,
+      byPeriod:nhlShotsByPeriod(g),
+    };
+    view.s = null;
+    return out;
+  }, [final, asGame()]);
+  expect(r.chances).toEqual(['SJ 2 2.9 10 60', 'PIT 3 3.2 10 64']);
+  expect(r.gsax).toBe('Goaltending: Yaroslav Askarov +0.2 GSAx (3 GA on 3.2 xG) · Sergei Murashov +0.9 GSAx (2 GA on 2.9 xG)');
+  expect(r.stars).toEqual(['Sidney Crosby: 2 G, 4 shots, 1 +/-, 17:26 TOI', 'Evgeni Malkin: 2 A, 3 shots, 1 +/-, 17:02 TOI', 'Sergei Murashov: 29 saves on 31 shots (.935)']);
+  expect(r.decision).toBe('Win: Sergei Murashov · Loss: Yaroslav Askarov');
+  expect(r.pens).toEqual(['SJ 4 PIM · PIT 2 PIM', '2nd 7:57 2 min · high-sticking', '2nd 8:58 2 min bench · delay game - unsucc chlg', '3rd 7:18 2 min · cross checking']);
+  expect(r.chart).toMatch(/^5 goals · 6\.1 xG · \d+ on net · \d+ attempts$/);
+  expect(r.dots).toBeGreaterThan(50);
+  expect(r.byPeriod.away).toEqual({ by:[12, 9, 9, 1], total:31 });
+  expect(r.byPeriod.home).toEqual({ by:[10, 12, 9, 2], total:33 });
+});
