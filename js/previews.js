@@ -1,4 +1,8 @@
 /* ---------- Preview (upcoming) ---------- */
+const previewInjuries = injuries => (injuries || []).map(t => ({ ...t,
+  injuries:(t.injuries || []).filter(i => !injuryActive(injuryStatus(i))),
+})).filter(t => t.injuries.length);
+
 function renderPreview(g){
   if (g.league === 'nhl') return nhlPreview(g);
   if (pxFamily(g.league)) return pxPreview(g);
@@ -12,9 +16,9 @@ function renderPreview(g){
     ${odds?.details ? `<dt>Line</dt><dd>${esc(odds.details)}${odds.overUnder ? ` · O/U ${esc(odds.overUnder)}` : ''}</dd>` : ''}
   </dl></div>`);
   const ld = leaders(g); if (ld) out.push(ld.replace('Top performers', 'Season leaders'));
-  const inj = (s.injuries || []).map(t => ({ ...t, injuries:(t.injuries || []).filter(i => !injuryActive(i.status)) })).filter(t => t.injuries.length);
+  const inj = previewInjuries(s.injuries);
   if (inj.length) out.push(`<div class="box"><h3>Injury report</h3><div class="two">${inj.map(t => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.team?.displayName)}</div>
-    <ul class="plays">${t.injuries.slice(0, 12).map(i => `<li style="grid-template-columns:1fr auto"><span>${playerLink(g.league, i.athlete?.id, esc(i.athlete?.displayName))} <span class="small">${esc(i.athlete?.position?.abbreviation || '')}</span></span><span class="small">${esc(i.status || i.type?.description || '')}</span></li>`).join('')}</ul></div>`).join('')}</div></div>`);
+    <ul class="plays">${t.injuries.slice(0, 12).map(i => `<li style="grid-template-columns:1fr auto"><span>${playerLink(g.league, i.athlete?.id, esc(i.athlete?.displayName))} <span class="small">${esc(i.athlete?.position?.abbreviation || '')}</span></span><span class="small">${esc(injuryStatus(i))}</span></li>`).join('')}</ul></div>`).join('')}</div></div>`);
   const ser = s.seasonseries?.find(series => series.type === 'head-to-head' || series.type === 'season');
   if (ser?.summary) out.push(`<div class="box"><h3>${ser.type === 'head-to-head' ? 'Head-to-head' : 'Regular season series'}</h3><div>${esc(ser.summary)}</div></div>`);
   if (g.state === 'pre') out.push(`<div class="note">Box score, gamecast and play-by-play appear here once the game starts. This page checks for the start every minute in the last hour before the game.</div>`);
@@ -160,7 +164,7 @@ function nhlStatLine(tid, aid){
   return `${sv(p, 'games')} GP · ${sv(p, 'goals')} G, ${sv(p, 'assists')} A, ${pts} PTS${pts ? ` · ${ordinal(f.teamRank)} on team in points` : ''}${sv(p, 'timeOnIcePerGame') ? ` · ${sv(p, 'timeOnIcePerGame')} TOI` : ''}`;
 }
 const rankText = r => r ? r.replace(/^Tied-/, 'T-') + ' in NHL' : '';
-const nhlInjuries = tid => ((view.s.injuries || []).find(t => String(t.team?.id) === tid)?.injuries || []);
+const nhlInjuries = tid => previewInjuries(view.s.injuries).find(t => String(t.team?.id) === tid)?.injuries || [];
 const nhlScratches = tid => (view.nx?.roster[tid] || []).filter(e => e.scratched);
 const NHL_POS_ID = { 1:'C', 2:'LW', 3:'RW', 4:'D', 5:'G', 8:'W' };
 // A roster entry's position: from season stats, else ESPN's position id ("…/positions/4" is D)
@@ -170,7 +174,7 @@ const nhlRosterPos = (tid, e) => nhlPos(tid, e.playerId) || NHL_POS_ID[String(e.
 const NHL_OUT_GROUPS = [['ir', 'Injured reserve'], ['out', 'Out'], ['scr', 'Scratched']];
 function nhlOutList(tid){
   const inj = nhlInjuries(tid).map(i => ({ id:String(i.athlete?.id), name:i.athlete?.displayName, short:i.athlete?.shortName || i.athlete?.displayName,
-    pos:i.athlete?.position?.abbreviation, tag:i.status || 'Injured', grp:/injured reserve|^ir\b/i.test(i.status || '') ? 'ir' : 'out',
+    pos:i.athlete?.position?.abbreviation, tag:injuryStatus(i) || 'Injured', grp:/injured reserve|^ir\b/i.test(injuryStatus(i)) ? 'ir' : 'out',
     why:[i.details?.type, i.details?.detail].filter(Boolean).join(', '), back:i.details?.returnDate }));
   const injIds = new Set(inj.map(i => i.id));
   const scr = nhlScratches(tid).filter(e => !injIds.has(String(e.playerId))).map(e => ({ id:String(e.playerId), name:nhlName(tid, e.playerId, e.displayName),
@@ -465,6 +469,7 @@ const PX_FB = [['passing', 'passingYards', 'passing yards'], ['rushing', 'rushin
                ['defensive', 'totalTackles', 'tackles'], ['kicking', 'totalKickingPoints', 'kicking points']];
 // Leader categories in the game summary → the stat name ESPN ranks
 const PX_RANK_STAT = { pointsPerGame:'avgPoints', assistsPerGame:'avgAssists', reboundsPerGame:'avgRebounds' };
+const pxRankStat = c => PX_RANK_STAT[c.name] || c.name;
 
 async function pxLoad(g){
   const game = view, season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
@@ -491,20 +496,30 @@ async function pxLoad(g){
 }
 
 async function pxLoadDetails(game, g, x, redraw){
-  const sides = pxSides(g), season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
-  const leaderIds = [...new Set((g.s.leaders || []).flatMap(t => (t.leaders || []).map(c => c.leaders?.[0]?.athlete?.id)).filter(Boolean))];
+  const sides = pxSides(g), season = g.s.header?.season?.year, stype = Number(g.s.header?.season?.type) || 2;
+  const leaderStats = new Map();
+  for (const t of g.s.leaders || []) for (const c of t.leaders || []) {
+    const id = c.leaders?.[0]?.athlete?.id;
+    if (id == null) continue;
+    const aid = String(id);
+    if (!leaderStats.has(aid)) leaderStats.set(aid, new Set());
+    leaderStats.get(aid).add(pxRankStat(c));
+  }
   const cands = [...new Set(sides.flatMap(t => pxCandidates(g, t.id).map(c => String(c.p.id))))];
   await Promise.all([
-    runPool(leaderIds.filter(aid => !Object.hasOwn(x.ranks, aid)), 6, async aid => {
+    runPool([...leaderStats.keys()].filter(aid => !Object.hasOwn(x.ranks, aid)), 6, async aid => {
       const ranksFor = async type => {
         const d = await getJSON(`${pxCore(g)}/seasons/${season}/types/${type}/athletes/${aid}/statistics`);
         const r = {};
         for (const c of d.splits?.categories || []) for (const st of c.stats || []) if (st.rankDisplayValue && !(st.name in r)) r[st.name] = st.rankDisplayValue;
         return r;
       };
-      // ESPN doesn't rank postseason stats (a bowl game's leaders carry no ranks), so fall back to the regular season.
-      let r = await ranksFor(stype);
-      if (!Object.keys(r).length && stype !== 2) r = await ranksFor(2);
+      // ESPN can omit a rank or the entire statistics record outside the regular season.
+      let r = await ranksFor(stype).catch(error => {
+        if (stype !== 2 && error.message === 'HTTP 404') return {};
+        throw error;
+      });
+      if (stype !== 2 && [...leaderStats.get(aid)].some(stat => !r[stat])) r = { ...await ranksFor(2), ...r };
       x.ranks[aid] = r;
     }),
     runPool(cands.filter(aid => !Object.hasOwn(x.logs, aid)), 8, async aid => {
@@ -576,15 +591,15 @@ function pxPlayer(g, tid, aid){
   return { p, rank:best.rank, line:`${line} · ${ordinal(best.rank)} on team in ${best.label}` };
 }
 function pxOut(g){
-  const inj = g.s.injuries || [];
-  if (!inj.some(t => (t.injuries || []).length)) return '';
+  const inj = previewInjuries(g.s.injuries);
+  if (!inj.length) return '';
   const body = t => {
     const px = view.px;
     const statsStatus = px?.playerErrors.has(t.id) ? 'Season stats unavailable' :
       px && Object.hasOwn(px.players, t.id) ? 'No stats this season' : 'Loading stats…';
-    const list = ((inj.find(x => String(x.team?.id) === t.id)?.injuries) || []).filter(i => !injuryActive(i.status)).map(i => {
+    const list = (inj.find(x => String(x.team?.id) === t.id)?.injuries || []).map(i => {
       const f = pxPlayer(g, t.id, i.athlete?.id);
-      const status = i.status || i.type?.description || 'Injured';
+      const status = injuryStatus(i) || 'Injured';
       return { i, f, status, grp:injuryGroup(status), w:f ? (pxBall(g) ? pxN(f.p, 'avgPoints') : 100 - f.rank) : -1 };
     }).sort((a, b) => b.w - a.w); // the biggest contributors first within each group
     if (!list.length) return `<div class="empty">Nobody listed.</div>`;
@@ -599,7 +614,8 @@ function pxOut(g){
   };
   return `<div class="box"><h3>Injury report <span class="sub">with season stats</span></h3>${pxCols(g, body)}</div>`;
 }
-const pxOutIds = (g, tid) => new Set(((g.s.injuries || []).find(x => String(x.team?.id) === tid)?.injuries || []).filter(i => /out|reserve|doubtful/i.test(i.status || '')).map(i => String(i.athlete?.id)));
+const pxOutIds = (g, tid) => new Set((previewInjuries(g.s.injuries).find(x => String(x.team?.id) === tid)?.injuries || [])
+  .filter(i => /out|reserve|doubtful/i.test(injuryStatus(i))).map(i => String(i.athlete?.id)));
 function pxLeaders(g){
   const L = g.s.leaders || [];
   if (!L.length) return '';
@@ -608,7 +624,7 @@ function pxLeaders(g){
     const tl = L.find(z => String(z.team?.id) === t.id), out = pxOutIds(g, t.id);
     return `<ul class="pvl">${(tl?.leaders || []).map(c => {
       const top = c.leaders?.[0]; if (!top) return '';
-      const aid = String(top.athlete?.id), rk = x?.ranks[aid]?.[PX_RANK_STAT[c.name] || c.name];
+      const aid = String(top.athlete?.id), rk = x?.ranks[aid]?.[pxRankStat(c)];
       const rank = rk ? `${rk.replace(/^Tied-/, 'T-')} in ${lg}` : x?.done ? '' : '…';
       return seasonLeaderRow(c.displayName, top.athlete?.displayName, top.displayValue, rank, out.has(aid));
     }).join('')}</ul>`;
