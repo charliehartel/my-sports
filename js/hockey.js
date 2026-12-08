@@ -59,10 +59,10 @@ function espnHockeyPlay(p, i, ctx){
   const kind = espnHockeyKind(p), period = Number(p.period?.number) || 1;
   const credited = p.team?.id != null ? String(p.team.id) : '';
   let untyped = 0;
-  const players = (p.participants || []).filter(x => x.athlete?.id != null).map(x => {
+  const players = (p.participants || []).filter(x => x.athlete).map(x => {
     const fill = ESPN_HOCKEY_UNTYPED[kind];
     const role = ESPN_HOCKEY_ROLE[x.type] || (Array.isArray(fill) ? fill[untyped++] : fill) || 'other';
-    return { id:String(x.athlete.id), name:x.athlete.displayName || x.athlete.fullName || '', short:x.athlete.shortName || x.athlete.displayName || '', role };
+    return { id:String(x.athlete.id ?? ''), name:x.athlete.displayName || x.athlete.fullName || '', short:x.athlete.shortName || x.athlete.displayName || '', role };
   });
   // ESPN credits a blocked shot to the blocking team. The model credits the shooter's team, like every other attempt,
   // from the shooter's own team when the box score has them: a teammate sometimes blocks the shot ("Nurse shot blocked
@@ -95,12 +95,13 @@ function espnHockeyLine(a, keys, map){
   keys.forEach((k, i) => { const m = map[k]; if (m) row[m] = HOCKEY_TOI.has(m) ? String(a.stats?.[i] ?? '') : hockeyNum(a.stats?.[i]); });
   return row;
 }
-function hockeyFromEspn(s){
+// fallback: the game's competitors ({ homeAway, team, score }) and status, for a summary without a header (a test's)
+function hockeyFromEspn(s, fallback = {}){
   s = s || {};
   const comp = s.header?.competitions?.[0] || {};
   const postseason = Number(s.header?.season?.type) === 3;
   const box = s.boxscore || {};
-  const sides = (comp.competitors || []).length ? comp.competitors : (box.teams || []);
+  const sides = [comp.competitors, box.teams, fallback.sides].find(x => (x || []).some(c => c?.homeAway)) || [];
   const teams = ['away', 'home'].map(side => {
     const c = sides.find(x => x.homeAway === side) || {};
     const bt = (box.teams || []).find(x => String(x.team?.id) === String(c.team?.id)) || {};
@@ -121,7 +122,7 @@ function hockeyFromEspn(s){
   const rosterTeam = new Map([skaters, goalies].flatMap(by => Object.entries(by).flatMap(([tid, list]) => list.map(x => [x.id, tid]))));
   const ctx = { postseason, other:id => ids.find(x => x !== id) || '', teamOf:id => rosterTeam.get(id) || '' };
   const onIce = Object.fromEntries((s.onIce || []).map(o => [String(o.teamId), (o.entries || []).map(e => String(e.athleteid))]));
-  const fa = comp.status?.featuredAthletes || [];
+  const fa = comp.status?.featuredAthletes || fallback.status?.featuredAthletes || [];
   const person = f => f?.athlete?.id != null ? { id:String(f.athlete.id), name:f.athlete.displayName || f.athlete.fullName || '' } : null;
   const stars = ['firstStar', 'secondStar', 'thirdStar'].map((k, i) => { const f = fa.find(x => x.name === k), who = person(f);
     return who && { n:i + 1, ...who, team:String(f.team?.id ?? f.athlete?.team?.id ?? '') }; }).filter(Boolean);
@@ -140,6 +141,29 @@ const hockeyModels = new WeakMap();
 function hockeyGame(g){
   if (!g?.s || !isHockey(g.league)) return null;
   let m = hockeyModels.get(g.s);
-  if (!m) hockeyModels.set(g.s, m = hockeyFromEspn(g.s));
+  if (!m) hockeyModels.set(g.s, m = hockeyFromEspn(g.s, { status:g.comp?.status,
+    sides:[g.away && { homeAway:'away', ...g.away }, g.home && { homeAway:'home', ...g.home }].filter(Boolean) }));
   return m;
+}
+
+/* ---------- Labels from the model ---------- */
+// Periods 1–3, then OT; in the regular season period 5 is the shootout, in the playoffs it's 2OT and so on
+const hockeyPerName = (m, n) => n <= 3 ? ordinal(n) : n === 4 ? 'OT' : m?.postseason ? `${n - 3}OT` : 'SO';
+const hockeyClk = (m, p) => p.shootout ? 'SO' : `${hockeyPerName(m, p.period)} ${p.clock || ''}`.trim();
+// "2 min · tripping", "5 min major · fighting"
+const hockeyPenLabel = pen => `${pen.min} min${pen.kind && !/^minor$/i.test(pen.kind) ? ' ' + pen.kind.toLowerCase() : ''} · ${String(pen.name || '').toLowerCase()}`;
+const hockeyTeam = (m, id) => m?.teams.find(t => t.id === String(id)) || null;
+const hockeyOther = (m, id) => m?.teams.find(t => t.id !== String(id)) || null;
+const hockeyAttempt = p => !p.shootout && (p.kind === 'goal' || p.kind === 'shot' || p.kind === 'miss' || p.kind === 'block');
+const hockeyOnGoal = p => !p.shootout && (p.kind === 'goal' || p.kind === 'shot');
+// A box score line by athlete id, skater or goalie
+function hockeyLine(m, id){
+  id = String(id);
+  for (const t of m?.teams || []) {
+    const sk = (m.skaters[t.id] || []).find(x => x.id === id);
+    if (sk) return { ...sk, team:t.id, goalie:false };
+    const gk = (m.goalies[t.id] || []).find(x => x.id === id);
+    if (gk) return { ...gk, team:t.id, goalie:true };
+  }
+  return null;
 }

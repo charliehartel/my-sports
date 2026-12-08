@@ -1,6 +1,5 @@
 // The hockey game model, built from recorded ESPN games (tests/fixtures/nhl-*.json, from scripts/record-fixture.mjs).
-// The parity checks hold the model to what today's hockey features compute from ESPN's raw reply, so moving a feature
-// onto the model can't quietly change what it shows.
+// The parity checks hold the model to what hockey features show (shots by period, penalties, shot attempts).
 const { test, expect } = require('./helpers');
 const final = require('./fixtures/nhl-final.json');       // SJ at PIT, decided in overtime
 const shootout = require('./fixtures/nhl-shootout.json'); // SJ at Utah, decided in a shootout
@@ -117,7 +116,7 @@ test('ESPN adapter: a shootout is marked, scores nothing and keeps the game scor
   expect(r.lastT).toBe(65);
 });
 
-test('the model agrees with what hockey features compute from ESPN today', async ({ page }) => {
+test('the model agrees with what hockey features show', async ({ page }) => {
   for (const fx of [final, shootout]) {
     const r = await page.evaluate(([s, mk]) => {
       const g = eval(mk)(s), m = hockeyGame(g);
@@ -129,12 +128,9 @@ test('the model agrees with what hockey features compute from ESPN today', async
       // penalties (penalty summary, power play, penalty box)
       const pens = nhlPenaltyState(g).pens.map(x => [x.id, x.team, x.m, x.kind, +x.t.toFixed(3)]);
       const mpens = m.plays.filter(p => p.kind === 'penalty' && !p.shootout).map(p => [p.id, p.team, p.penalty.min, p.penalty.kind, +p.t.toFixed(3)]);
-      // shot attempts (chances, insights). Today's code gives every blocked shot to the team ESPN didn't credit, which
-      // is wrong when a teammate blocked it; the model counts those for the shooter's team. Same totals otherwise.
-      const ch = nhlChances(g), attempt = p => !p.shootout && ['goal', 'shot', 'miss', 'block'].includes(p.kind);
-      const own = m.plays.filter(p => attempt(p) && p.kind === 'block' && p.team === p.blockedBy);
-      const att = Object.fromEntries(m.teams.map(t => [t.id, m.plays.filter(p => attempt(p) && p.team === t.id).length
-        - own.filter(p => p.team === t.id).length + own.filter(p => p.team !== t.id).length]));
+      // shot attempts (chances, insights), a teammate's block counted for the shooter's team
+      const ch = nhlChances(g);
+      const att = Object.fromEntries(m.teams.map(t => [t.id, m.plays.filter(p => hockeyAttempt(p) && p.team === t.id).length]));
       const same = m.teams.every(t => ch.by[t.id].att === att[t.id]);
       // the same model object for the same summary
       const once = hockeyGame(g) === m;

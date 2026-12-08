@@ -525,23 +525,22 @@ function nhlLive(g){
 // ESPN rink coordinates are feet from center ice (x −100…100, goal lines at ±89; y −42.5…42.5).
 // Every attempt is flipped onto one half so both teams shoot at the same net.
 function nhlShots(g){
-  const kinds = /^(Shot|Goal|Missed)$/;
-  const all = (g.s.plays || []).filter(p => kinds.test(p.type?.text || '') && p.coordinate && Math.abs(p.coordinate.x) <= 100 && Math.abs(p.coordinate.y) <= 43 && !isShootout(p));
+  const all = nhlRegPlays(g).filter(p => (p.kind === 'goal' || p.kind === 'shot' || p.kind === 'miss') && p.located);
   if (!all.length) return '';
-  const periods = all.map(p => p.period?.number);
-  const shots = all.filter(p => (view.period === 'all' || periodNumber(p.period?.number) === Number(view.period)) && (view.shotTeam === 'all' || String(p.team?.id) === view.shotTeam));
+  const periods = all.map(p => p.period);
+  const shots = all.filter(p => (view.period === 'all' || p.period === Number(view.period)) && (view.shotTeam === 'all' || p.team === view.shotTeam));
   const S = 6, X = x => (x - 25) * S, Y = y => (42.5 - y) * S; // shows x 25…100 (blue line to end boards)
   const by = [g.away, g.home].map(c => ({ id:String(c?.team?.id), abbr:c?.team?.abbreviation, col:c === g.home ? g.hc : g.ac }));
   const colOf = id => by.find(b => b.id === String(id))?.col || 'var(--muted)';
-  const goals = shots.filter(p => p.type?.text === 'Goal').length, onNet = shots.filter(p => p.type?.text !== 'Missed').length;
-  const chances = nhlChances(g), shownXg = shots.reduce((t, p) => t + (chances.shot.get(p)?.xg || 0), 0);
+  const goals = shots.filter(p => p.kind === 'goal').length, onNet = shots.filter(p => p.kind !== 'miss').length;
+  const chances = nhlChances(g), shownXg = shots.reduce((t, p) => t + (chances.shot.get(p.id)?.xg || 0), 0);
   const dots = shots.map(p => {
-    const flip = p.coordinate.x < 0 ? -1 : 1, x = p.coordinate.x * flip, y = p.coordinate.y * flip;
-    const c = colOf(p.team?.id), kind = p.type?.text;
-    const mark = kind === 'Goal' ? `<circle cx="${X(x)}" cy="${Y(y)}" r="7" fill="${c}" stroke="var(--text)" stroke-width="1.5"/>`
-      : kind === 'Missed' ? `<path d="M${X(x)-4},${Y(y)-4}l8,8m0,-8l-8,8" stroke="${c}" stroke-width="2" fill="none"/>`
+    const flip = p.x < 0 ? -1 : 1, x = p.x * flip, y = p.y * flip;
+    const c = colOf(p.team), kind = p.kind;
+    const mark = kind === 'goal' ? `<circle cx="${X(x)}" cy="${Y(y)}" r="7" fill="${c}" stroke="var(--text)" stroke-width="1.5"/>`
+      : kind === 'miss' ? `<path d="M${X(x)-4},${Y(y)-4}l8,8m0,-8l-8,8" stroke="${c}" stroke-width="2" fill="none"/>`
       : `<circle cx="${X(x)}" cy="${Y(y)}" r="5" fill="none" stroke="${c}" stroke-width="2"/>`;
-    const q = chances.shot.get(p);
+    const q = chances.shot.get(p.id);
     return `<g><title>${esc(p.text)}${q ? ` · ${q.xg.toFixed(2)} xG${q.hd ? ' · high danger' : ''}` : ''}</title>${mark}</g>`;
   }).join('');
   const rink = `<path d="M0,0 H${X(72)} A${28*S},${28*S} 0 0 1 ${X(100)},${Y(14.5)} V${Y(-14.5)} A${28*S},${28*S} 0 0 1 ${X(72)},${Y(-42.5)} H0" fill="none" stroke="var(--border)" stroke-width="2"/>
