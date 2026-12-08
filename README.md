@@ -9,7 +9,7 @@ Open it at **https://charliehartel.github.io/my-sports/**.
 - **Roster tab (team pages):** every player with a photo, the sport's key stats, age, birthplace, college, draft position and, where ESPN lists one, the current contract.
 - **Game page:** full box scores and team stats for both teams, play-by-play, win probability, and a live Gamecast (field position for football, shot chart for basketball, count, bases and strike zone for baseball).
 
-It's a static page that reads ESPN's public scoreboard data in the browser. No server, build step or API key. `index.html` loads `css/app.css` and the scripts in `js/` in order: `config.js` (regions and teams), `core.js` (helpers and the data layer), then one file per area (`home.js`, `game.js`, `nhl-live.js`, `team-overview.js`, …), with `router.js` last to start the app. They're classic scripts sharing one global scope, so the order matters; issue #90 has the plan for where the architecture goes next. Hosted with GitHub Pages; add it to your phone's home screen from Safari's Share menu.
+It's a static page that reads ESPN's public scoreboard data in the browser. No server, build step or API key. `index.html` loads `css/app.css` and the scripts in `js/` in order: `config.js` (regions and teams), `core.js` (helpers and the data layer), then one file per area (`home.js`, `game.js`, `nhl-live.js`, `team-overview.js`, …). `hockey.js` turns a hockey game into the app's own model (`hockeyGame(g)`): plays, box score lines, stars, whatever the source, with `router.js` last to start the app. They're classic scripts sharing one global scope, so the order matters; issue #90 has the plan for where the architecture goes next. Hosted with GitHub Pages; add it to your phone's home screen from Safari's Share menu.
 
 The Bay Area view has the Sharks and Sea Lions. NHL pages include the wild-card race and live shot charts. PWHL pages use ESPN for schedules, scores and the clock. For games matched in `data/pwhl-games.json`, the league's Game Center fills in missing box scores, team stats and plays. The map covers the 2026–27 regular season. Run `node scripts/pwhl-games.mjs` to rebuild it from the published schedules.
 
@@ -17,6 +17,6 @@ The Bay Area view has the Sharks and Sea Lions. NHL pages include the wild-card 
 
 **News:** a scheduled GitHub Actions job (`.github/workflows/news.yml`, `scripts/news.mjs`) collects team news every 20 minutes from a fixed list of trusted outlets (ESPN, The Athletic, cleveland.com, NBC Sports Bay Area, team sites, local TV and more) into the `news-data` branch, which the app reads.
 
-**Tests:** browser tests (`npm test`, Playwright) run on every push and pull request.
+**Tests:** browser tests (`npm test`, Playwright) run on every push and pull request. Some run on recorded ESPN games in `tests/fixtures/`; `node scripts/record-fixture.mjs <league> <eventId> <name>` records another (it needs network access to ESPN).
 
 To change teams, edit the `VIEWS` list in `js/config.js`: each region has a name and its `teams`. For news, add the same team keys to `TEAMS` in `scripts/news.mjs`. Supported leagues: `nba`, `wnba`, `nfl`, `college-football`, `mlb`, hockey's `nhl` and `pwhl`, and soccer's `usa.1` (MLS) and `usa.nwsl` (NWSL).
