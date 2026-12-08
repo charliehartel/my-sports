@@ -102,8 +102,9 @@ const pwhlClock = value => {
   return match ? +match[1] + ':' + match[2] : '';
 };
 
-/* HockeyTech's play feed as the hockey model's plays (js/hockey.js). HockeyTech has no rink coordinates here, and its
-   player ids aren't ESPN's (whose player pages the app links), so plays name players without ids. */
+/* HockeyTech's play feed as the hockey model's plays (js/hockey.js). Game Center provides xLocation and yLocation in
+   its own coordinate system. Leave model coordinates unset until the conversion to feet from center ice is verified.
+   Player ids belong to HockeyTech, so plays name players without linking to ESPN player pages. */
 function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
   if (!Array.isArray(raw)) throw new Error('Invalid PWHL plays');
   const events = pwhlList(raw, 1200);
