@@ -379,7 +379,7 @@ const nhlPerName = n => n <= 3 ? ordinal(n) : nhlPerLabel(n);
 const HOCKEY_GOAL_STR = { pp:'Power-play goal', sh:'Shorthanded goal', en:'Empty-net goal' };
 const hockeyGoalTag = p => { const label = p.kind === 'goal' ? HOCKEY_GOAL_STR[p.strength] : null; return label ? `<span class="gstr">${esc(label)}</span>` : ''; };
 // The running score after a play; the shootout's plays carry none
-const hockeyPlayScore = p => p.shootout ? '' : `${p.score.away}–${p.score.home}`;
+const hockeyPlayScore = p => p.shootout || p.score.away == null || p.score.home == null ? '' : `${p.score.away}–${p.score.home}`;
 // Period starts and ends, the end of the game, official and TV timeouts: no team
 const hockeyNeutral = p => p.kind !== 'goal' && isNeutralPlay({ type:{ text:p.label }, text:p.text });
 // A goal: 'mine' when my team scores, 'opp' when the team I'm up against does, null otherwise

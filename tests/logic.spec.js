@@ -1380,9 +1380,9 @@ test('NHL goalies against expected, even-strength share adjusted for score, and 
       play('Missed', '18', 60, 20, { strength: { abbreviation: 'power-play' }, participants: [{ type: 'shooter' }, { athlete: { id: 'g17', displayName: 'Wedge Goalie' } }] }),
       play('Stoppage', '', 30, 30, { text: 'Off-side' }),
       play('Face Off', '18', 0, 0, { coordinate: null }),                                    // offside: neutral zone, even past the blue line
-      play('Stoppage', '', -10, 20, { text: 'Icing' }),
+      play('Icing', '', -10, 20, { text: '' }),
       play('Face Off', '18', 0, 0, { coordinate: null }),                                    // SJ iced it from its own half: SJ's end
-      play('Stoppage', '', -80, 3, { text: 'Goalie Stopped' }), play('Stoppage', '', 0, -39, { text: 'TV Timeout' }),
+      play('Stoppage', '', -80, 3, { text: 'Goalie Stopped' }), play('TV Timeout', '', 0, -39, { text: '' }),
       play('Face Off', '18', 0, 0, { coordinate: null }),                                    // the TV timeout's spot doesn't count
     ];
     const g = { league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 1 } }, s: { plays, boxscore: { players: [] } } };
