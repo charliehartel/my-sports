@@ -62,7 +62,7 @@ async function loadNhlExtra(g, state){
     redraw();
   }
   // Lines: who was on the ice at even-strength faceoffs (live: new faceoffs every 30 seconds)
-  if (nhlLinesDue(x, state, (g.s.plays || []).filter(p => p.scoringPlay && !isShootout(p)).length)) {
+  if (nhlLinesDue(x, state, hockeyGoals(hockeyGame(g)))) {
     x.linesBusy = true;
     nhlLoadLines(id).catch(() => {}).finally(() => { x.linesBusy = false; redraw(); });
   }

@@ -158,19 +158,21 @@ function timeoutLength(g, plays, play, fallback){
    after an icing or during a power play (it waits for the next even-strength stoppage), and a team timeout or one
    ESPN did log at that mark counts as it. */
 const NHL_TV_MARKS = [6, 10, 14];
-function nhlLikelyTvTimeout(g, plays, last){
-  if (g.league !== 'nhl' || last?.type?.text !== 'Stoppage' || /icing|timeout/i.test(last.text || '')) return false;
-  const per = last.period?.number;
-  if (!per || isShootout(last) || (per >= 4 && !nhlPlayoffs())) return false;
-  const at = p => nhlElapsed(p) - (per - 1) * 20; // minutes into the period
-  const now = at(last), mark = [...NHL_TV_MARKS].reverse().find(m => now >= m);
+function nhlLikelyTvTimeout(g, rawLast){
+  if (g.league !== 'nhl' || !rawLast) return false;
+  const m = hockeyGame(g), plays = m?.plays || [], last = plays.find(p => p.id === String(rawLast.id));
+  if (!last || last.kind !== 'stoppage' || /icing|timeout/i.test(last.text)) return false;
+  const per = last.period;
+  if (!per || last.shootout || (per >= 4 && !m.postseason)) return false;
+  const at = p => p.t - (per - 1) * 20; // minutes into the period
+  const now = at(last), mark = [...NHL_TV_MARKS].reverse().find(x => now >= x);
   if (mark == null) return false;
   // A power play at that moment (uneven numbers on the ice) puts the TV timeout off to a later stoppage
   const pen = nhlPenaltyState(g);
-  const uneven = p => { const on = pen.activeAt(nhlElapsed(p)), teams = nhlSides(g).map(t => on.filter(x => x.team === t.id).length); return teams[0] !== teams[1]; };
+  const uneven = p => { const on = pen.activeAt(p.t), teams = nhlSides(g).map(t => on.filter(x => x.team === t.id).length); return teams[0] !== teams[1]; };
   // an earlier eligible stoppage past this mark already was the TV timeout, as is a timeout logged there
-  const earlier = plays.filter(p => p !== last && p.period?.number === per && at(p) >= mark && at(p) <= now &&
-    (/timeout/i.test(p.text || '') || p.type?.text === 'Stoppage' && !/icing/i.test(p.text || '') && !uneven(p)));
+  const earlier = plays.filter(p => p !== last && p.period === per && at(p) >= mark && at(p) <= now &&
+    (/timeout/i.test(p.text) || p.kind === 'stoppage' && !/icing/i.test(p.text) && !uneven(p)));
   if (earlier.length) return false;
   return !uneven(last);
 }
@@ -230,7 +232,7 @@ function breakInfo(g){
       secs = timeoutLength(g, plays, last, L.timeout);
       const caller = secs ? timeoutCaller(g, last)?.team?.abbreviation : '';
       if (secs) kind = caller ? `${caller} timeout` : 'Timeout';
-      else if (nhlLikelyTvTimeout(g, plays, last)) [kind, secs] = ['TV timeout', L.timeout];
+      else if (nhlLikelyTvTimeout(g, last)) [kind, secs] = ['TV timeout', L.timeout];
     }
   }
   if (!kind) return null;

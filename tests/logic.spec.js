@@ -374,7 +374,9 @@ test('NHL three stars render from ESPN featured athletes', async ({ page }) => {
 
 test('football scoring tags and hockey goal tags', async ({ page }) => {
   const r = await page.evaluate(() => {
-    const tag = (league, p) => { const el = document.createElement('div'); el.innerHTML = fbScoreTag({ league }, p) + nhlGoalTag({ league }, p); return el.textContent; };
+    // hockey plays come from the model (js/hockey.js): ESPN's play in, hockeyGoalTag on the model's play
+    const hockey = p => hockeyFromEspn({ plays:[{ type:{ text:'Goal' }, ...p }] }).plays[0];
+    const tag = (league, p) => { const el = document.createElement('div'); el.innerHTML = isHockey(league) ? hockeyGoalTag(hockey(p)) : fbScoreTag({ league }, p); return el.textContent; };
     return {
       td: tag('nfl', { scoringType: { name: 'touchdown' } }), fg: tag('college-football', { scoringType: { name: 'field-goal' } }), safety: tag('nfl', { scoringType: { name: 'safety' } }),
       nbaNone: tag('nba', { scoringType: { name: 'touchdown' } }),

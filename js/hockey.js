@@ -142,13 +142,17 @@ function hockeyFromEspn(s, fallback = {}){
   };
 }
 
-// The model for a game page's game, built once per summary (a refresh brings a new summary, so a new model)
+// The model for a game page's game, built once per summary (a refresh brings a new summary, so a new model) and again
+// if the summary's plays, box score or on-ice list are replaced or grow in place
 const hockeyModels = new WeakMap();
 function hockeyGame(g){
   if (!g?.s || !isHockey(g.league)) return null;
-  let m = hockeyModels.get(g.s);
-  if (!m) hockeyModels.set(g.s, m = hockeyFromEspn(g.s, { status:g.comp?.status,
-    sides:[g.away && { homeAway:'away', ...g.away }, g.home && { homeAway:'home', ...g.home }].filter(Boolean) }));
+  const s = g.s, key = [s.plays, s.plays?.length, s.boxscore, s.onIce, s.header];
+  const hit = hockeyModels.get(s);
+  if (hit && hit.key.every((v, i) => v === key[i])) return hit.m;
+  const m = hockeyFromEspn(s, { status:g.comp?.status,
+    sides:[g.away && { homeAway:'away', ...g.away }, g.home && { homeAway:'home', ...g.home }].filter(Boolean) });
+  hockeyModels.set(s, { key, m });
   return m;
 }
 
@@ -162,6 +166,10 @@ const hockeyTeam = (m, id) => m?.teams.find(t => t.id === String(id)) || null;
 const hockeyOther = (m, id) => m?.teams.find(t => t.id !== String(id)) || null;
 const hockeyAttempt = p => !p.shootout && (p.kind === 'goal' || p.kind === 'shot' || p.kind === 'miss' || p.kind === 'block');
 const hockeyOnGoal = p => !p.shootout && (p.kind === 'goal' || p.kind === 'shot');
+// The team a play's team stat goes to: ESPN's credit, so a block counts for the blocking team
+const hockeyStatTeam = p => p.kind === 'block' ? p.blockedBy : p.team;
+// Goals in the game score so far (the shootout's don't count)
+const hockeyGoals = m => (m?.plays || []).filter(p => p.scoring).length;
 // A box score line by athlete id, skater or goalie
 function hockeyLine(m, id){
   id = String(id);

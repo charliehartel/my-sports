@@ -487,31 +487,31 @@ function nbaShots(g){
 
 /* NHL live + shot chart */
 // The team stat each kind of play adds to, for the line under the last play
-const NHL_PLAY_STAT = { 'Shot':['shotsTotal', 'SOG'], 'Goal':['shotsTotal', 'SOG'], 'Face Off':['faceoffsWon', 'FO won'], 'Hit':['hits', 'Hits'],
-  'Blocked':['blockedShots', 'Blocks'], 'Giveaway':['giveaways', 'Giveaways'], 'Takeaway':['takeaways', 'Takeaways'] };
+const NHL_PLAY_STAT = { shot:['shotsTotal', 'SOG'], goal:['shotsTotal', 'SOG'], faceoff:['faceoffsWon', 'FO won'], hit:['hits', 'Hits'],
+  block:['blockedShots', 'Blocks'], giveaway:['giveaways', 'Giveaways'], takeaway:['takeaways', 'Takeaways'] };
 function nhlPenaltyTeams(plays, index){
-  const clock = plays[index].clock?.displayValue, period = periodNumber(plays[index].period?.number);
+  const { clock, period } = plays[index];
   const teams = new Set();
   // ESPN records separate penalties at the same stoppage. A faceoff can share the clock but starts a new play.
   for (let i = index; i >= 0; i--) {
-    const p = plays[i], minutes = p.type?.penaltyMinutes;
-    if (i !== index && (!clock || !period || p.clock?.displayValue !== clock || periodNumber(p.period?.number) !== period)) break;
-    if (minutes == null && !/^(Stoppage|(?:.+ )?Time[ -]?out)$/i.test(p.type?.text || '')) break;
-    if (Number(minutes) > 0 && p.team?.id != null) teams.add(String(p.team.id));
+    const p = plays[i];
+    if (i !== index && (!clock || period == null || p.clock !== clock || p.period !== period)) break;
+    if (!p.penalty && !/^(Stoppage|(?:.+ )?Time[ -]?out)$/i.test(p.label)) break;
+    if (p.penalty?.min > 0 && p.team) teams.add(p.team);
   }
   return teams;
 }
 function nhlLive(g){
-  const plays = g.s.plays || [];
-  const index = plays.findLastIndex(p => !NHL_SKIP.test(p.type?.text || '') && p.text), last = plays[index];
+  const m = hockeyGame(g), plays = m?.plays || [];
+  const index = plays.findLastIndex(p => !NHL_SKIP.test(p.label) && p.text), last = plays[index];
   if (!last) return '';
-  const statOf = (c, k) => (orderedTeams(g).find(t => String(t?.team?.id) === String(c?.team?.id))?.statistics || []).find(s => s.name === k)?.displayValue;
-  const logo = isNeutralPlay(last) ? '' : teamLogoById(g, last.team?.id);
-  const gk = goalKind(g, last);
+  const statOf = (c, k) => hockeyTeam(m, c?.team?.id)?.stats[k];
+  const logo = hockeyNeutral(last) ? '' : teamLogoById(g, hockeyStatTeam(last) || undefined);
+  const gk = hockeyGoalKind(g, last);
   // The header keeps the running SOG count. Here, underline the teams whose last-play stat changed.
-  const penalty = last.type?.penaltyMinutes != null;
-  const hit = penalty ? ['penaltyMinutes', 'PIM'] : NHL_PLAY_STAT[last.type?.text];
-  const teams = penalty ? nhlPenaltyTeams(plays, index) : new Set([String(last.team?.id ?? '')]);
+  const penalty = !!last.penalty;
+  const hit = penalty ? ['penaltyMinutes', 'PIM'] : NHL_PLAY_STAT[last.kind];
+  const teams = penalty ? nhlPenaltyTeams(plays, index) : new Set([hockeyStatTeam(last)]);
   const line = ([k, label]) => {
     const vals = [g.away, g.home].map(c => [c, statOf(c, k)]);
     if (vals.some(([, v]) => v == null)) return '';
@@ -519,7 +519,8 @@ function nhlLive(g){
       ? `<span class="stathit">${esc(v)}</span>` : esc(v)}</b>`).join(' · ')}`;
   };
   const stats = hit ? line(hit) : '';
-  return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(nhlClk(g, last))}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, last) : ''}${nhlGoalTag(g, last)}${esc(last.text)}</div></div>` : esc(last.text)}</div>
+  const clock = hockeyClk(m, last);
+  return `<div class="box"><div class="lastplay"><span class="lbl">Last play${clock ? ' · ' + esc(clock) : ''}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, { team:{ id:last.team } }) : ''}${hockeyGoalTag(last)}${esc(last.text)}</div></div>` : esc(last.text)}</div>
     ${stats ? `<div class="small" style="margin-top:8px">${stats}</div>` : ''}</div>`;
 }
 // ESPN rink coordinates are feet from center ice (x −100…100, goal lines at ±89; y −42.5…42.5).
