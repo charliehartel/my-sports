@@ -30,7 +30,8 @@
      penalty:{ min, kind, name }|null,     kind: Minor, Major, Misconduct, Bench...
      scoring:bool, score:{ away, home },   running score after the play, null for an unknown score on either side
                                            (shootout plays keep the game score)
-     shootout:bool, text
+     shootout:bool, text,
+     label                                 the source's own name for the play type ("Face Off", "Tripping"), for display
    } */
 
 // Game minutes elapsed when a play happened: periods are 20 minutes and the clock counts up within each. A
@@ -85,6 +86,7 @@ function espnHockeyPlay(p, i, ctx){
     shotType:['goal', 'shot', 'miss', 'block'].includes(kind) ? hockeyShotType(`${p.shotInfo?.text || ''} ${text}`) : null,
     penalty:kind === 'penalty' ? { min:Number(p.type.penaltyMinutes) || 0, kind:String(p.type.penaltyType || ''), name:String(p.type.text || '') } : null,
     scoring:!!p.scoringPlay && !shootout, score:{ away:hockeyNum(p.awayScore), home:hockeyNum(p.homeScore) }, shootout, text,
+    label:String(p.type?.text || ''),
   };
 }
 const ESPN_SKATER_KEYS = { goals:'g', assists:'a', shotsTotal:'sog', plusMinus:'pm', timeOnIce:'toi', powerPlayTimeOnIce:'ppToi',
@@ -153,7 +155,7 @@ function hockeyGame(g){
 /* ---------- Labels from the model ---------- */
 // Periods 1–3, then OT; in the regular season period 5 is the shootout, in the playoffs it's 2OT and so on
 const hockeyPerName = (m, n) => n <= 3 ? ordinal(n) : n === 4 ? 'OT' : m?.postseason ? `${n - 3}OT` : 'SO';
-const hockeyClk = (m, p) => p.shootout ? 'SO' : `${hockeyPerName(m, p.period)} ${p.clock || ''}`.trim();
+const hockeyClk = (m, p) => p.shootout ? 'SO' : [p.period == null ? '' : hockeyPerName(m, p.period), p.clock].filter(Boolean).join(' ');
 // "2 min · tripping", "5 min major · fighting"
 const hockeyPenLabel = pen => `${pen.min} min${pen.kind && !/^minor$/i.test(pen.kind) ? ' ' + pen.kind.toLowerCase() : ''} · ${String(pen.name || '').toLowerCase()}`;
 const hockeyTeam = (m, id) => m?.teams.find(t => t.id === String(id)) || null;

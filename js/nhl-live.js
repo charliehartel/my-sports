@@ -465,7 +465,7 @@ function nhlFaceoffZonesFrom(g){
       loc = null; center = false; offside = false; penalized = null; icing = false;
       continue;
     }
-    const why = p.text;
+    const why = `${p.label} ${p.text}`;
     if (p.kind === 'goal' || p.kind === 'period-start') center = true;
     if (/off-?side/i.test(why)) offside = true;
     if (/icing/i.test(why)) icing = true;
