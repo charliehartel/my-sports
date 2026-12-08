@@ -495,7 +495,7 @@ function nhlPenaltyTeams(plays, index){
   // ESPN records separate penalties at the same stoppage. A faceoff can share the clock but starts a new play.
   for (let i = index; i >= 0; i--) {
     const p = plays[i];
-    if (i !== index && (p.clock !== clock || p.period !== period)) break;
+    if (i !== index && (!clock || period == null || p.clock !== clock || p.period !== period)) break;
     if (!p.penalty && !/^(Stoppage|(?:.+ )?Time[ -]?out)$/i.test(p.label)) break;
     if (p.penalty?.min > 0 && p.team) teams.add(p.team);
   }
@@ -519,7 +519,8 @@ function nhlLive(g){
       ? `<span class="stathit">${esc(v)}</span>` : esc(v)}</b>`).join(' · ')}`;
   };
   const stats = hit ? line(hit) : '';
-  return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(hockeyClk(m, last))}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, { team:{ id:last.team } }) : ''}${hockeyGoalTag(last)}${esc(last.text)}</div></div>` : esc(last.text)}</div>
+  const clock = hockeyClk(m, last);
+  return `<div class="box"><div class="lastplay"><span class="lbl">Last play${clock ? ' · ' + esc(clock) : ''}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, { team:{ id:last.team } }) : ''}${hockeyGoalTag(last)}${esc(last.text)}</div></div>` : esc(last.text)}</div>
     ${stats ? `<div class="small" style="margin-top:8px">${stats}</div>` : ''}</div>`;
 }
 // ESPN rink coordinates are feet from center ice (x −100…100, goal lines at ±89; y −42.5…42.5).

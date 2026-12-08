@@ -64,6 +64,19 @@ test('ESPN adapter: teams, plays and their kinds, from a recorded overtime final
   expect(r.noRaw).toBe(true);
 });
 
+test('ESPN adapter preserves unknown period, clock, and score fields', async ({ page }) => {
+  const plays = await page.evaluate(() => hockeyFromEspn({ plays:[
+    { id:'1', period:{ number:'2' }, clock:{ displayValue:'0:00' }, awayScore:0, homeScore:'2' },
+    { id:'2', period:{ number:'unknown' }, homeScore:2 },
+    { id:'3', period:{ number:-1 }, clock:{ displayValue:'5:37' } },
+    { id:'4', period:{ number:2 }, clock:{ displayValue:'--' } },
+  ] }).plays);
+  expect(plays[0]).toMatchObject({ period:2, periodType:'reg', clock:'0:00', t:20, score:{ away:0, home:2 } });
+  expect(plays[1]).toMatchObject({ period:null, periodType:null, clock:null, score:{ away:null, home:2 } });
+  expect(plays[2]).toMatchObject({ period:null, clock:'5:37', score:{ away:null, home:null } });
+  expect(plays[3]).toMatchObject({ period:2, clock:null, score:{ away:null, home:null } });
+});
+
 test('ESPN adapter: box score lines, three stars and the decision', async ({ page }) => {
   const r = await page.evaluate(s => {
     const m = hockeyFromEspn(s), [A, H] = m.teams;

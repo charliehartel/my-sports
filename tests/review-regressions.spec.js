@@ -80,9 +80,9 @@ for (const [league, first, second] of [['nba', 'Q1', 'Q2'], ['wnba', 'Q1', 'Q2']
   test(`${league} play-by-play only offers filters for valid period numbers`, async ({ page }) => {
     const summary = nbaSummary();
     summary.plays = [
-      { id:'1', period:{ number:1 }, text:'Opening shot' },
-      { id:'2', period:{ number:'2' }, text:'Second-quarter shot' },
-      { id:'3', period:{ number:'unknown' }, text:'Play with unknown period' },
+      { id:'1', period:{ number:1 }, clock:{ displayValue:'0:00' }, awayScore:0, homeScore:0, text:'Opening shot' },
+      { id:'2', period:{ number:'2' }, homeScore:2, text:'Second-period shot' },
+      { id:'3', period:{ number:'unknown' }, clock:{ displayValue:'5:37' }, text:'Play with unknown period' },
       { id:'4', period:{ number:-1 }, text:'Play with invalid period' },
     ];
     await page.route(/\/summary\?event=/, route => route.fulfill({ json:summary }));
@@ -90,8 +90,19 @@ for (const [league, first, second] of [['nba', 'Q1', 'Q2'], ['wnba', 'Q1', 'Q2']
     await page.getByRole('tab', { name:'Play-by-Play' }).click();
     await expect(page.locator('[data-period]')).toHaveText(['All', first, second]);
     await expect(page.getByText('Play with unknown period')).toBeVisible();
+    if (league === 'nhl') {
+      const plays = page.locator('.panel .plays li');
+      await expect(plays.filter({ hasText:'Play with unknown period' }).locator('.clk')).toHaveText('5:37');
+      await expect(plays.filter({ hasText:'Play with invalid period' }).locator('.clk')).toBeEmpty();
+      await expect(plays.filter({ hasText:'Opening shot' }).locator('.scr')).toHaveText('0–0');
+      const partial = plays.filter({ hasText:'Second-period shot' });
+      await expect(partial.locator('.clk')).toHaveText('2nd');
+      await expect(partial.locator('.scr')).toBeEmpty();
+    }
+    await page.getByRole('button', { name:first, exact:true }).click();
+    await expect(page.locator('.panel .plays .txt')).toHaveText(['Opening shot']);
     await page.getByRole('button', { name:second, exact:true }).click();
-    await expect(page.locator('.panel .plays .txt')).toHaveText(['Second-quarter shot']);
+    await expect(page.locator('.panel .plays .txt')).toHaveText(['Second-period shot']);
   });
 }
 
