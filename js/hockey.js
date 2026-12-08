@@ -1,0 +1,175 @@
+/* ---------- Hockey game model ----------
+   One shape for a hockey game, whatever the source. Adapters turn a provider's reply into it (ESPN's game summary
+   for the NHL here; HockeyTech's feeds for the PWHL to follow), and hockey features read the model instead of the
+   provider's structures. Plain data, no HTML, no globals: the same input always gives the same model.
+
+   HockeyGame {
+     source:'espn', postseason:bool,
+     teams:[{ id, abbr, name, side:'away'|'home', score, stats:{ shotsTotal, hits, powerPlayGoals, ... } }]  (away first)
+     plays:[HockeyPlay]                    in game order
+     skaters:{ [teamId]:[{ id, name, short, pos, jersey, g, a, pts, sog, pm, toi, ppToi, shToi, evToi, shifts,
+                            hits, blocks, fow, fol, pim, giveaways, takeaways }] }
+     goalies:{ [teamId]:[{ id, name, short, jersey, ga, sa, sv, svPct, toi, ppSv, shSv, evSv }] }
+     onIce:{ [teamId]:[athleteId] }        who's on the ice now (live games; empty when the source doesn't say)
+     stars:[{ n:1|2|3, id, name, team }]   three stars, when named
+     decision:{ win:{ id, name }|null, loss:{ id, name }|null }
+   }
+   HockeyPlay {
+     id, seq, kind,                        kind: goal shot miss block faceoff hit giveaway takeaway penalty stoppage
+                                           period-start period-end shootout-end game-end other
+     period, periodType:'reg'|'ot'|'so'|null, clock ('m:ss' elapsed in the period), t (game minutes elapsed),
+                                           period and clock are null when the feed omits them or gives invalid values
+     team,                                 the team that made the play: the shooter's on every attempt (a blocked shot
+                                           too), the penalized team, the faceoff winner's, the hitter's
+     blockedBy,                            a blocked shot: the blocking team
+     players:[{ id, name, short, role }]   roles: scorer assist shooter goalie blocker winner loser hitter hit giver
+                                           taker penalized drawnBy
+     x, y, located,                        rink feet from center ice (goal lines at x = ±89); located: usable for shot maps
+     strength:'ev'|'pp'|'sh'|'en'|null,    as the source labels the play (for goals, from the scorer's side)
+     emptyNet:bool, shotType:'wrist'|'snap'|'slap'|'backhand'|'tip'|'wrap'|'deflection'|null,
+     penalty:{ min, kind, name }|null,     kind: Minor, Major, Misconduct, Bench...
+     scoring:bool, score:{ away, home },   running score after the play, null for an unknown score on either side
+                                           (shootout plays keep the game score)
+     shootout:bool, text,
+     label                                 the source's own name for the play type ("Face Off", "Tripping"), for display
+   } */
+
+// Game minutes elapsed when a play happened: periods are 20 minutes and the clock counts up within each. A
+// regular-season shootout comes after 5 minutes of overtime and takes no game time: its plays are at 65:00.
+const hockeyClockMins = v => { const [m, s] = String(v || '0:00').split(':').map(Number); return (m || 0) + (s || 0) / 60; };
+const hockeyElapsed = (period, clock, shootout = false) => shootout ? 65 : (Math.max(1, period || 1) - 1) * 20 + hockeyClockMins(clock);
+const HOCKEY_SHOT_TYPES = [['tip', /tip-in|tipped/i], ['deflection', /deflect/i], ['wrap', /wrap-?around/i], ['backhand', /backhand/i],
+  ['slap', /slap shot/i], ['snap', /snap shot/i], ['wrist', /wrist shot/i]];
+const hockeyShotType = text => HOCKEY_SHOT_TYPES.find(([, re]) => re.test(text || ''))?.[0] || null;
+const HOCKEY_STRENGTH = { 'even-strength':'ev', 'power-play':'pp', 'short-handed':'sh', 'empty-net':'en' };
+const hockeyNum = v => v == null || v === '' || v === '--' || isNaN(Number(v)) ? null : Number(v);
+
+/* ---------- ESPN adapter ---------- */
+const ESPN_HOCKEY_KIND = { goal:'goal', 'shot-on-goal':'shot', 'shot-missed':'miss', 'shot-blocked':'block', faceoff:'faceoff', hit:'hit',
+  giveaway:'giveaway', takeaway:'takeaway', stoppage:'stoppage', 'period-start':'period-start', 'period-end':'period-end', 'shootout-end':'shootout-end' };
+const ESPN_HOCKEY_TEXT = { Goal:'goal', Shot:'shot', Missed:'miss', Blocked:'block', 'Face Off':'faceoff', Hit:'hit', Giveaway:'giveaway',
+  Takeaway:'takeaway', Stoppage:'stoppage', 'Period Start':'period-start', 'Period End':'period-end', 'Shootout End':'shootout-end', 'End of Game':'game-end' };
+// ESPN's participant types by play kind; untyped entries are filled by position (the second on a penalty drew it, and
+// so on)
+const ESPN_HOCKEY_ROLE = { scorer:'scorer', assister:'assist', shooter:'shooter', saver:'goalie', defender:'blocker', 'face-off-winner':'winner',
+  'hit-credited':'hitter', hitted:'hit', giver:'giver', taker:'taker' };
+const ESPN_HOCKEY_UNTYPED = { miss:'goalie', faceoff:'loser', penalty:['penalized', 'drawnBy'] };
+function espnHockeyKind(p){
+  if (p.type?.penaltyMinutes != null) return 'penalty';
+  return ESPN_HOCKEY_KIND[p.type?.abbreviation] || ESPN_HOCKEY_TEXT[p.type?.text] || 'other';
+}
+function espnHockeyPlay(p, i, ctx){
+  const kind = espnHockeyKind(p), period = periodNumber(p.period?.number);
+  const clockValue = String(p.clock?.displayValue ?? '').trim();
+  const clock = /^\d+:[0-5]\d$/.test(clockValue) ? clockValue : null;
+  const credited = p.team?.id != null ? String(p.team.id) : '';
+  let untyped = 0;
+  const players = (p.participants || []).filter(x => x.athlete).map(x => {
+    const fill = ESPN_HOCKEY_UNTYPED[kind];
+    const role = ESPN_HOCKEY_ROLE[x.type] || (Array.isArray(fill) ? fill[untyped++] : fill) || 'other';
+    return { id:String(x.athlete.id ?? ''), name:x.athlete.displayName || x.athlete.fullName || '', short:x.athlete.shortName || x.athlete.displayName || '', role };
+  });
+  // ESPN credits a blocked shot to the blocking team. The model credits the shooter's team, like every other attempt,
+  // from the shooter's own team when the box score has them: a teammate sometimes blocks the shot ("Nurse shot blocked
+  // by Lund", both Sharks), and then both are one team.
+  const teamOf = role => ctx.teamOf(players.find(x => x.role === role)?.id);
+  const team = kind === 'block' ? teamOf('shooter') || (credited && ctx.other(credited)) : credited;
+  const x = hockeyNum(p.coordinate?.x), y = hockeyNum(p.coordinate?.y);
+  const strength = HOCKEY_STRENGTH[p.strength?.abbreviation] || null;
+  const shootout = !ctx.postseason && period >= 5;
+  const text = String(p.text || '');
+  return {
+    id:String(p.id ?? i), seq:Number(p.sequenceNumber) || i, kind, period, periodType:period == null ? null : shootout ? 'so' : period >= 4 ? 'ot' : 'reg',
+    clock, t:hockeyElapsed(period, clock, shootout), team, blockedBy:kind === 'block' ? teamOf('blocker') || credited : '',
+    players, x, y, located:x != null && y != null && Math.abs(x) <= 100 && Math.abs(y) <= 43,
+    strength, emptyNet:strength === 'en' || /empty net/i.test(`${p.strength?.text || ''} ${text}`),
+    shotType:['goal', 'shot', 'miss', 'block'].includes(kind) ? hockeyShotType(`${p.shotInfo?.text || ''} ${text}`) : null,
+    penalty:kind === 'penalty' ? { min:Number(p.type.penaltyMinutes) || 0, kind:String(p.type.penaltyType || ''), name:String(p.type.text || '') } : null,
+    scoring:!!p.scoringPlay && !shootout, score:{ away:hockeyNum(p.awayScore), home:hockeyNum(p.homeScore) }, shootout, text,
+    label:String(p.type?.text || ''),
+  };
+}
+const ESPN_SKATER_KEYS = { goals:'g', assists:'a', shotsTotal:'sog', plusMinus:'pm', timeOnIce:'toi', powerPlayTimeOnIce:'ppToi',
+  shortHandedTimeOnIce:'shToi', evenStrengthTimeOnIce:'evToi', shifts:'shifts', hits:'hits', blockedShots:'blocks', faceoffsWon:'fow',
+  faceoffsLost:'fol', penaltyMinutes:'pim', giveaways:'giveaways', takeaways:'takeaways' };
+const ESPN_GOALIE_KEYS = { goalsAgainst:'ga', shotsAgainst:'sa', saves:'sv', savePct:'svPct', timeOnIce:'toi', powerPlaySaves:'ppSv',
+  shortHandedSaves:'shSv', evenStrengthSaves:'evSv' };
+const HOCKEY_TOI = new Set(['toi', 'ppToi', 'shToi', 'evToi']);
+function espnHockeyLine(a, keys, map){
+  const row = { id:String(a.athlete?.id), name:a.athlete?.displayName || '', short:a.athlete?.shortName || a.athlete?.displayName || '',
+    pos:a.athlete?.position?.abbreviation || '', jersey:a.athlete?.jersey || '' };
+  keys.forEach((k, i) => { const m = map[k]; if (m) row[m] = HOCKEY_TOI.has(m) ? String(a.stats?.[i] ?? '') : hockeyNum(a.stats?.[i]); });
+  return row;
+}
+// fallback: the game's competitors ({ homeAway, team, score }) and status, for a summary without a header (a test's)
+function hockeyFromEspn(s, fallback = {}){
+  s = s || {};
+  const comp = s.header?.competitions?.[0] || {};
+  const postseason = Number(s.header?.season?.type) === 3;
+  const box = s.boxscore || {};
+  const sides = [comp.competitors, box.teams, fallback.sides].find(x => (x || []).some(c => c?.homeAway)) || [];
+  const teams = ['away', 'home'].map(side => {
+    const c = sides.find(x => x.homeAway === side) || {};
+    const bt = (box.teams || []).find(x => String(x.team?.id) === String(c.team?.id)) || {};
+    const stats = Object.fromEntries((bt.statistics || []).map(x => [x.name, hockeyNum(x.displayValue) ?? x.displayValue]));
+    return { id:String(c.team?.id ?? ''), abbr:c.team?.abbreviation || '', name:c.team?.displayName || '', side, score:hockeyNum(scoreOf(c.score)), stats };
+  }).filter(t => t.id);
+  const ids = teams.map(t => t.id);
+  const skaters = {}, goalies = {};
+  for (const p of box.players || []) {
+    const tid = String(p.team?.id);
+    for (const grp of p.statistics || []) {
+      const keys = grp.keys || [], goalie = /goalie/i.test(grp.name || '');
+      const list = (grp.athletes || []).filter(a => a.athlete?.id != null).map(a => espnHockeyLine(a, keys, goalie ? ESPN_GOALIE_KEYS : ESPN_SKATER_KEYS));
+      if (goalie) (goalies[tid] ||= []).push(...list);
+      else (skaters[tid] ||= []).push(...list.map(r => ({ ...r, pts:(r.g || 0) + (r.a || 0) })));
+    }
+  }
+  const rosterTeam = new Map([skaters, goalies].flatMap(by => Object.entries(by).flatMap(([tid, list]) => list.map(x => [x.id, tid]))));
+  const ctx = { postseason, other:id => ids.find(x => x !== id) || '', teamOf:id => rosterTeam.get(id) || '' };
+  const onIce = Object.fromEntries((s.onIce || []).map(o => [String(o.teamId), (o.entries || []).map(e => String(e.athleteid))]));
+  const fa = comp.status?.featuredAthletes || fallback.status?.featuredAthletes || [];
+  const person = f => f?.athlete?.id != null ? { id:String(f.athlete.id), name:f.athlete.displayName || f.athlete.fullName || '' } : null;
+  const stars = ['firstStar', 'secondStar', 'thirdStar'].map((k, i) => { const f = fa.find(x => x.name === k), who = person(f);
+    return who && { n:i + 1, ...who, team:String(f.team?.id ?? f.athlete?.team?.id ?? '') }; }).filter(Boolean);
+  const plays = (s.plays || []).map((p, i) => espnHockeyPlay(p, i, ctx));
+  // ESPN's running score counts shootout goals during the shootout: shootout plays keep the game score instead
+  let last = { away:null, home:null };
+  for (const p of plays) { if (p.shootout) p.score = { ...last }; else last = p.score; }
+  return {
+    source:'espn', postseason, teams, plays, skaters, goalies, onIce, stars,
+    decision:{ win:person(fa.find(x => x.name === 'winningGoalie')), loss:person(fa.find(x => x.name === 'losingGoalie')) },
+  };
+}
+
+// The model for a game page's game, built once per summary (a refresh brings a new summary, so a new model)
+const hockeyModels = new WeakMap();
+function hockeyGame(g){
+  if (!g?.s || !isHockey(g.league)) return null;
+  let m = hockeyModels.get(g.s);
+  if (!m) hockeyModels.set(g.s, m = hockeyFromEspn(g.s, { status:g.comp?.status,
+    sides:[g.away && { homeAway:'away', ...g.away }, g.home && { homeAway:'home', ...g.home }].filter(Boolean) }));
+  return m;
+}
+
+/* ---------- Labels from the model ---------- */
+// Periods 1–3, then OT; in the regular season period 5 is the shootout, in the playoffs it's 2OT and so on
+const hockeyPerName = (m, n) => n <= 3 ? ordinal(n) : n === 4 ? 'OT' : m?.postseason ? `${n - 3}OT` : 'SO';
+const hockeyClk = (m, p) => p.shootout ? 'SO' : [p.period == null ? '' : hockeyPerName(m, p.period), p.clock].filter(Boolean).join(' ');
+// "2 min · tripping", "5 min major · fighting"
+const hockeyPenLabel = pen => `${pen.min} min${pen.kind && !/^minor$/i.test(pen.kind) ? ' ' + pen.kind.toLowerCase() : ''} · ${String(pen.name || '').toLowerCase()}`;
+const hockeyTeam = (m, id) => m?.teams.find(t => t.id === String(id)) || null;
+const hockeyOther = (m, id) => m?.teams.find(t => t.id !== String(id)) || null;
+const hockeyAttempt = p => !p.shootout && (p.kind === 'goal' || p.kind === 'shot' || p.kind === 'miss' || p.kind === 'block');
+const hockeyOnGoal = p => !p.shootout && (p.kind === 'goal' || p.kind === 'shot');
+// A box score line by athlete id, skater or goalie
+function hockeyLine(m, id){
+  id = String(id);
+  for (const t of m?.teams || []) {
+    const sk = (m.skaters[t.id] || []).find(x => x.id === id);
+    if (sk) return { ...sk, team:t.id, goalie:false };
+    const gk = (m.goalies[t.id] || []).find(x => x.id === id);
+    if (gk) return { ...gk, team:t.id, goalie:true };
+  }
+  return null;
+}

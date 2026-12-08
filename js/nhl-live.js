@@ -3,12 +3,25 @@ async function runPool(items, n, fn){
   const q = [...items];
   await Promise.all(Array.from({ length:Math.min(n, q.length) }, async () => { while (q.length) { const it = q.shift(); try { await fn(it); } catch {} } }));
 }
-// Game time elapsed (minutes) when a play happened. ESPN's NHL play clock counts up within each period.
+// Game time elapsed (minutes) when one of ESPN's plays happened (the model's plays carry it as p.t)
 function nhlElapsed(p){
   const [m, sec] = String(p.clock?.displayValue || '0:00').split(':').map(Number);
   return ((p.period?.number || 1) - 1) * 20 + (m || 0) + (sec || 0) / 60;
 }
-const nhlRegPlays = g => (g.s.plays || []).filter(p => !isShootout(p));
+// The game's plays from the hockey model (js/hockey.js), shootout left out
+const nhlRegPlays = g => (hockeyGame(g)?.plays || []).filter(p => !p.shootout);
+// Work worth keeping between redraws, per model (a refresh brings a new summary, so a new model)
+const nhlMemos = new WeakMap();
+function nhlMemo(g, key, fresh, fn){
+  const m = hockeyGame(g);
+  if (!m) return fn();
+  const memos = nhlMemos.get(m) || (nhlMemos.set(m, {}), nhlMemos.get(m));
+  const hit = memos[key];
+  if (hit && hit.fresh === fresh) return hit.value;
+  const value = fn();
+  memos[key] = { fresh, value };
+  return value;
+}
 /* ---------- Expected goals and high-danger chances ----------
    Each unblocked attempt (shot on goal, goal or miss) gets the chance it goes in, from ESPN's shot coordinates (feet
    from center ice; goal lines at x = ±89) and the shot type in the play text. A logistic model fitted on 12,504
@@ -33,58 +46,60 @@ function NHL_SCORE_WEIGHT(diff){
   const share = NHL_SCORE_SHARE[Math.min(Math.abs(diff), 3)];
   return diff > 0 ? .5 / share : .5 / (1 - share);
 }
-const nhlShotKind = text => ({ tip:/tip-in|deflect/i.test(text), wrap:/wrap-around|wraparound/i.test(text), backhand:/backhand/i.test(text), slap:/slap shot/i.test(text) });
+const nhlShotKind = type => ({ tip:type === 'tip' || type === 'deflection', wrap:type === 'wrap', backhand:type === 'backhand', slap:type === 'slap' });
+// Expected goals, high-danger chances, shot attempts and goaltending, from the model's plays. shot: each unblocked
+// attempt's numbers by play id.
 function nhlChances(g){
-  const plays = nhlRegPlays(g), sides = nhlSides(g);
-  const memo = g.s._chances, goalsKnown = Object.keys(view.nx?.lines?.goals || {}).length; // goal personnel can arrive later
-  if (memo && memo.n === plays.length && memo.goalsKnown === goalsKnown) return memo;
-  const team = p => String(p.team?.id), other = tid => sides.find(t => t.id !== tid)?.id;
-  const unblocked = p => /^(Shot|Goal|Missed)$/.test(p.type?.text || '');
-  const shooter = p => unblocked(p) ? team(p) : p.type?.text === 'Blocked' ? other(team(p)) : null; // ESPN credits a block to the blocking team
-  const located = p => p.coordinate && Math.abs(p.coordinate.x) <= 100 && Math.abs(p.coordinate.y) <= 43;
+  const goalsKnown = Object.keys(view.nx?.lines?.goals || {}).length; // goal personnel can arrive later
+  return nhlMemo(g, 'chances', goalsKnown, () => nhlChancesFrom(g));
+}
+function nhlChancesFrom(g){
+  const m = hockeyGame(g), plays = nhlRegPlays(g), sides = nhlSides(g);
+  const other = tid => sides.find(t => t.id !== tid)?.id;
+  const unblocked = p => p.kind === 'goal' || p.kind === 'shot' || p.kind === 'miss';
+  // every attempt is the shooter's team's, a blocked shot too (the model credits it so, a teammate's block included)
+  const shooter = p => unblocked(p) || p.kind === 'block' ? p.team : null;
   // which net each team attacked in each period: the side most of its attempts came from
   const side = {};
-  for (const p of plays) if (unblocked(p) && located(p)) { const k = `${team(p)}|${p.period?.number}`; side[k] = (side[k] || 0) + p.coordinate.x; }
+  for (const p of plays) if (unblocked(p) && p.located) { const k = `${p.team}|${p.period}`; side[k] = (side[k] || 0) + p.x; }
   const by = Object.fromEntries(sides.map(t => [t.id, { xg:0, hd:0, att:0, shots:0, goals:0, evAtt:0, evAdj:0 }])); // goals: those the xG counts (no empty-net goals)
   const shot = new Map();
   // Goalies: the one in net is named on saves (the "saver") and misses; a goal goes to whoever was last in net
   const goalies = {}, inNet = {};
-  const boxGoalie = tid => { const t = (g.s.boxscore?.players || []).find(x => String(x.team?.id) === tid);
-    const a = (t?.statistics || []).find(x => /goalie/i.test(x.name || ''))?.athletes?.[0]?.athlete; return a ? { id:String(a.id), name:a.displayName } : null; };
+  const boxGoalie = tid => { const a = m?.goalies[tid]?.[0]; return a ? { id:a.id, name:a.name } : null; };
   const score = Object.fromEntries(sides.map(t => [t.id, 0]));
   for (const p of plays) {
     const tid = shooter(p);
     if (!tid || !by[tid]) continue;
     const def = other(tid);
-    const gp = (p.participants || []).find(x => x.type === 'saver' || (x.type !== 'shooter' && x.type !== 'scorer' && x.type !== 'assister' && x.type !== 'blocker' && unblocked(p) && p.type?.text !== 'Goal'));
-    if (gp?.athlete?.id) inNet[def] = { id:String(gp.athlete.id), name:gp.athlete.displayName };
+    const gp = p.players.find(x => x.role === 'goalie');
+    if (gp?.id) inNet[def] = { id:gp.id, name:gp.name };
     by[tid].att++;
     // even strength, adjusted for score: a leading team's attempts count a little more, a trailing team's a little less
-    if (p.strength?.abbreviation === 'even-strength') { by[tid].evAtt++; by[tid].evAdj += NHL_SCORE_WEIGHT(score[tid] - score[def]); }
-    if (p.type?.text === 'Goal') score[tid]++;
-    // empty net: ESPN says so in the strength (its abbreviation 'empty-net', or text) or in the play text
-    if (!unblocked(p) || !located(p) || p.strength?.abbreviation === 'empty-net' || /empty net/i.test(`${p.strength?.text || ''} ${p.text || ''}`)) continue;
-    const dir = (side[`${tid}|${p.period?.number}`] ?? p.coordinate.x) < 0 ? -1 : 1;
-    const x = p.coordinate.x * dir, y = p.coordinate.y * dir;
+    if (p.strength === 'ev') { by[tid].evAtt++; by[tid].evAdj += NHL_SCORE_WEIGHT(score[tid] - score[def]); }
+    if (p.kind === 'goal') score[tid]++;
+    if (!unblocked(p) || !p.located || p.emptyNet) continue;
+    const dir = (side[`${tid}|${p.period}`] ?? p.x) < 0 ? -1 : 1;
+    const x = p.x * dir, y = p.y * dir;
     const dist = Math.hypot(89 - x, y), angle = Math.atan2(Math.abs(y), Math.max(89 - x, 0.1)) * 180 / Math.PI;
-    const xg = nhlXgOf(dist, angle, nhlShotKind(String(p.text || '')));
+    const xg = nhlXgOf(dist, angle, nhlShotKind(p.shotType));
     const hd = dist <= 25 && angle <= 45;
     by[tid].xg += xg; by[tid].shots++;
-    if (p.type?.text === 'Goal') by[tid].goals++;
+    if (p.kind === 'goal') by[tid].goals++;
     if (hd) by[tid].hd++;
-    shot.set(p, { xg, hd, dist, angle });
+    shot.set(p.id, { xg, hd, dist, angle });
     // a goal: the goalie on the ice for it (from the goal's personnel, loaded for Lines tonight) if we have it, so a
     // relief goalie who concedes before making a save isn't missed; otherwise whoever was last in net
-    const onIce = p.type?.text === 'Goal' ? nhlGoalieOnIce(p.id, def) : null;
+    const onIce = p.kind === 'goal' ? nhlGoalieOnIce(p.id, def) : null;
     if (onIce) inNet[def] = onIce;
     const gk = inNet[def] || boxGoalie(def);
-    if (gk) { const r = goalies[gk.id] ||= { ...gk, team:def, xga:0, ga:0, faced:0 }; r.xga += xg; r.faced++; if (p.type?.text === 'Goal') r.ga++; }
+    if (gk) { const r = goalies[gk.id] ||= { ...gk, team:def, xga:0, ga:0, faced:0 }; r.xga += xg; r.faced++; if (p.kind === 'goal') r.ga++; }
   }
   // attack direction by team and period (+1: toward x = +89), for faceoff zones; teams switch ends together, so one
   // team's direction gives the other's
   const dir = Object.fromEntries(Object.entries(side).map(([k, v]) => [k, v < 0 ? -1 : 1]));
   for (const k of Object.keys(dir)) { const [tid, per] = k.split('|'), o = other(tid); if (o && dir[`${o}|${per}`] == null) dir[`${o}|${per}`] = -dir[k]; }
-  return (g.s._chances = { n:plays.length, goalsKnown, by, shot, goalies:Object.values(goalies), dir });
+  return { by, shot, goalies:Object.values(goalies), dir };
 }
 // The goalie on the ice for a goal, from its personnel (Lines tonight loads every goal's), or null
 function nhlGoalieOnIce(playId, tid){
@@ -121,13 +136,13 @@ function nhlChancesBox(g){
 // played, like the line score), then overtime only if it happened
 function nhlShotsByPeriod(g){
   if (g.state === 'pre') return null;
-  const plays = nhlRegPlays(g).filter(p => /^(Shot|Goal)$/.test(p.type?.text || ''));
+  const plays = nhlRegPlays(g).filter(hockeyOnGoal);
   if (!plays.length) return null;
-  const played = Math.max(g.away?.linescores?.length || 0, g.home?.linescores?.length || 0, ...plays.map(p => p.period?.number || 0));
+  const played = Math.max(g.away?.linescores?.length || 0, g.home?.linescores?.length || 0, ...plays.map(p => p.period));
   const periods = Array.from({ length:Math.max(3, played) }, (_, i) => i + 1);
   const side = c => {
-    const mine = plays.filter(p => String(p.team?.id) === String(c?.team?.id));
-    return { by:periods.map(n => n <= played ? mine.filter(p => p.period?.number === n).length : null), total:mine.length };
+    const mine = plays.filter(p => p.team === String(c?.team?.id));
+    return { by:periods.map(n => n <= played ? mine.filter(p => p.period === n).length : null), total:mine.length };
   };
   return { periods, away:side(g.away), home:side(g.home) };
 }
@@ -141,7 +156,8 @@ function nhlShotPeriodRows(g, a, h){
 /* Penalties and power plays, worked out from the play-by-play. ESPN marks each penalty play with its length and
    type (Minor, Major, Misconduct...) and credits it to the penalized team. Minors end early on a power-play goal;
    penalties to both teams at the same moment cancel out for strength; misconducts don't affect strength. */
-const nhlPenLabel = p => `${p.type.penaltyMinutes} min${p.type.penaltyType && !/^minor$/i.test(p.type.penaltyType) ? ' ' + p.type.penaltyType.toLowerCase() : ''} · ${String(p.type.text || '').toLowerCase()}`;
+// For one of ESPN's plays (the play-by-play tab); penalties from the model use hockeyPenLabel
+const nhlPenLabel = p => hockeyPenLabel({ min:p.type.penaltyMinutes, kind:p.type.penaltyType, name:p.type.text });
 function nhlGameNow(g){
   if (g.state !== 'in') return g.state === 'post' ? Infinity : 0;
   const per = g.comp.status?.period || 1, left = mins(g.comp.status?.displayClock) ?? 0;
@@ -150,11 +166,10 @@ function nhlGameNow(g){
 }
 function nhlPenaltyState(g){
   const plays = nhlRegPlays(g);
-  const pens = plays.filter(p => p.type?.penaltyMinutes != null).map(p => {
-    const m = Number(p.type.penaltyMinutes) || 0, kind = String(p.type.penaltyType || '');
-    const t = nhlElapsed(p);
-    return { p, id:p.id, team:String(p.team?.id), t, m, kind, end:t + m, strength:!/misconduct/i.test(kind) && m > 0, coincident:false,
-             who:p.participants?.[0]?.athlete?.displayName || p.participants?.[0]?.athlete?.shortName || '' };
+  const pens = plays.filter(p => p.penalty).map(p => {
+    const { min:m, kind } = p.penalty, t = p.t;
+    return { p, id:p.id, team:p.team, t, m, kind, end:t + m, strength:!/misconduct/i.test(kind) && m > 0, coincident:false,
+             who:p.players[0]?.name || p.players[0]?.short || '' };
   });
   // same-moment penalties of equal length to both teams cancel out (no power play)
   const byT = {};
@@ -169,8 +184,8 @@ function nhlPenaltyState(g){
   }
   const active = (t, list = pens) => list.filter(x => x.strength && !x.coincident && x.t <= t && t < x.end);
   // a power-play goal releases the shorthanded team's earliest-ending minor (half of a double minor)
-  for (const goal of plays.filter(p => p.scoringPlay)) {
-    const t = nhlElapsed(goal), scorer = String(goal.team?.id);
+  for (const goal of plays.filter(p => p.scoring)) {
+    const t = goal.t, scorer = goal.team;
     const on = active(t), mine = on.filter(x => x.team === scorer).length, theirs = on.filter(x => x.team !== scorer);
     if (theirs.length <= mine) continue;
     const minor = theirs.filter(x => x.m === 2 || x.m === 4).sort((a, b) => a.end - b.end)[0];
@@ -196,10 +211,9 @@ function nhlPowerPlay(g){
 function nhlEmptyNets(g){
   if (g.state !== 'in') return [];
   return nhlSides(g).filter(t => {
-    const ids = ((g.s.onIce || []).find(o => String(o.teamId) === t.id)?.entries || []).map(e => String(e.athleteid));
+    const m = hockeyGame(g), ids = m?.onIce[t.id] || [];
     if (ids.length < 3) return false; // no on-ice data for this team
-    const goalies = new Set((g.s.boxscore?.players || []).filter(p => String(p.team?.id) === t.id)
-      .flatMap(p => (p.statistics || []).filter(gp => gp.name === 'goalies').flatMap(gp => (gp.athletes || []).map(a => String(a.athlete?.id)))));
+    const goalies = new Set((m.goalies[t.id] || []).map(x => x.id));
     return goalies.size > 0 && !ids.some(id => goalies.has(id));
   });
 }
@@ -220,7 +234,7 @@ function nhlPenaltyBox(g){
   // Only who's in the box, soonest out first, each with the team's logo (a team with nobody in the box isn't listed)
   const list = [...st.inBox].sort((a, b) => a.end - b.end);
   const team = id => nhlSides(g).find(t => t.id === id);
-  const rows = list.map(x => `<li><div class="top">${img(logoOf(team(x.team)?.team), 'logo', team(x.team)?.abbr)}<span class="nm">${esc(x.who)}</span><span class="small">${esc(nhlPenLabel(x.p))}</span><span class="num" style="margin-left:auto"><b>${esc(mmss(x.end - st.now))}</b></span></div>
+  const rows = list.map(x => `<li><div class="top">${img(logoOf(team(x.team)?.team), 'logo', team(x.team)?.abbr)}<span class="nm">${esc(x.who)}</span><span class="small">${esc(hockeyPenLabel(x.p.penalty))}</span><span class="num" style="margin-left:auto"><b>${esc(mmss(x.end - st.now))}</b></span></div>
       ${x.coincident ? '<div class="meta">Matching penalties, no power play</div>' : !x.strength ? '<div class="meta">Misconduct, team not shorthanded</div>' : ''}</li>`).join('');
   return `<div class="box"><h3>Penalty box <span class="sub">${pp ? `${esc(pp.pp.abbr)} PP · ${esc(pp.strength)} · ${esc(mmss(pp.left))} left` : 'even strength'}</span></h3>${pp ? nhlSpecialTeams(g, pp) : ''}<ul class="pvl penbox">${rows}</ul>
     <div class="note">Times are estimated from the play-by-play.</div></div>`;
@@ -243,37 +257,30 @@ function nhlSpecialTeams(g, pp){
 }
 const NHL_STARS = [['firstStar', '1st'], ['secondStar', '2nd'], ['thirdStar', '3rd']];
 function nhlStarMap(g){
-  const fa = g.comp.status?.featuredAthletes || [];
-  return Object.fromEntries(NHL_STARS.map(([k, label], i) => [String(fa.find(f => f.name === k)?.athlete?.id || ''), { n:i + 1, label }]).filter(([id]) => id));
+  return Object.fromEntries((hockeyGame(g)?.stars || []).map(x => [x.id, { n:x.n, label:NHL_STARS[x.n - 1][1] }]));
 }
 // Tonight's line for a player, from the box score
 function nhlBoxLine(g, aid){
-  for (const p of g.s.boxscore?.players || []) for (const gp of p.statistics || []) {
-    const a = (gp.athletes || []).find(x => String(x.athlete?.id) === String(aid));
-    if (!a) continue;
-    const k = gp.keys || [], v = n => a.stats?.[k.indexOf(n)];
-    if (gp.name === 'goalies') return `${v('saves')} saves on ${v('shotsAgainst')} shots (${v('savePct')})`;
-    const gl = Number(v('goals')) || 0, as = Number(v('assists')) || 0;
-    return [gl ? `${gl} G` : '', as ? `${as} A` : '', `${v('shotsTotal') || 0} shots`, v('plusMinus') ? `${v('plusMinus')} +/-` : '', `${v('timeOnIce')} TOI`].filter(Boolean).join(', ');
-  }
-  return '';
+  const r = hockeyLine(hockeyGame(g), aid);
+  if (!r) return '';
+  if (r.goalie) return `${r.sv ?? ''} saves on ${r.sa ?? ''} shots (${r.svPct == null ? '' : r.svPct.toFixed(3).replace(/^0/, '')})`;
+  return [r.g ? `${r.g} G` : '', r.a ? `${r.a} A` : '', `${r.sog || 0} shots`, r.pm != null ? `${r.pm} +/-` : '', `${r.toi} TOI`].filter(Boolean).join(', ');
 }
 function nhlThreeStars(g){
   if (g.state !== 'post') return '';
-  const fa = g.comp.status?.featuredAthletes || [];
-  const stars = NHL_STARS.map(([k, label]) => ({ label, f:fa.find(f => f.name === k) })).filter(x => x.f?.athlete);
+  const m = hockeyGame(g), stars = m?.stars || [];
   if (!stars.length) return '';
-  const goalie = n => fa.find(f => f.name === n)?.athlete;
-  const w = goalie('winningGoalie'), l = goalie('losingGoalie');
-  return `<div class="box"><h3>Three stars</h3><ul class="pvl">${stars.map(({ label, f }) => `<li><div class="top"><span class="star star3">${'★'.repeat(label === '1st' ? 1 : label === '2nd' ? 2 : 3)}</span>
-      <span class="small" style="display:inline-block;flex:none;width:4.2em">${esc(label)} star</span>${img(teamLogoById(g, f.team?.id || f.athlete?.team?.id), 'logo', '')}<span class="nm">${playerLink('nhl', f.athlete.id, esc(f.athlete.displayName))}</span></div>
-      <div class="meta">${esc(nhlBoxLine(g, f.athlete.id))}</div></li>`).join('')}</ul>
-    ${w || l ? `<div class="note">${w ? `Win: ${esc(w.displayName)}` : ''}${w && l ? ' · ' : ''}${l ? `Loss: ${esc(l.displayName)}` : ''}</div>` : ''}</div>`;
+  const { win:w, loss:l } = m.decision;
+  return `<div class="box"><h3>Three stars</h3><ul class="pvl">${stars.map(x => `<li><div class="top"><span class="star star3">${'★'.repeat(x.n)}</span>
+      <span class="small" style="display:inline-block;flex:none;width:4.2em">${esc(NHL_STARS[x.n - 1][1])} star</span>${img(teamLogoById(g, x.team), 'logo', '')}<span class="nm">${playerLink('nhl', x.id, esc(x.name))}</span></div>
+      <div class="meta">${esc(nhlBoxLine(g, x.id))}</div></li>`).join('')}</ul>
+    ${w || l ? `<div class="note">${w ? `Win: ${esc(w.name)}` : ''}${w && l ? ' · ' : ''}${l ? `Loss: ${esc(l.name)}` : ''}</div>` : ''}</div>`;
 }
 function nhlPenaltySummary(g){
   const { pens } = nhlPenaltyState(g);
   if (!pens.length) return '';
-  const items = pens.map(x => `<li><span class="clk">${esc(nhlClk(g, x.p))}</span>${img(teamLogoById(g, x.team), '', '')}<span class="txt"><span class="penl">${esc(nhlPenLabel(x.p))}</span>${esc(x.p.text)}</span><span class="scr"></span></li>`).join('');
+  const m = hockeyGame(g);
+  const items = pens.map(x => `<li><span class="clk">${esc(hockeyClk(m, x.p))}</span>${img(teamLogoById(g, x.team), '', '')}<span class="txt"><span class="penl">${esc(hockeyPenLabel(x.p.penalty))}</span>${esc(x.p.text)}</span><span class="scr"></span></li>`).join('');
   const tot = nhlSides(g).map(t => `${t.abbr} ${pens.filter(x => x.team === t.id).reduce((s2, x) => s2 + x.m, 0)} PIM`).join(' · ');
   return `<div class="box"><h3>Penalties <span class="sub">${esc(tot)}</span></h3><ul class="plays">${items}</ul></div>`;
 }
@@ -284,15 +291,13 @@ function nhlInsights(g){
   if (g.state === 'pre') return '';
   const plays = nhlRegPlays(g), sides = nhlSides(g);
   if (!plays.length) return '';
-  const other = tid => sides.find(t => t.id !== tid);
-  const team = p => String(p.team?.id);
-  // shot attempts: shots, goals and misses by the shooting team; blocked shots are credited to the blocking team by ESPN
-  const attemptBy = p => /^(Shot|Goal|Missed)$/.test(p.type?.text || '') ? team(p) : p.type?.text === 'Blocked' ? other(team(p))?.id : null;
+  // shot attempts (blocked ones too) and shots on goal, by the shooting team
+  const attemptBy = p => hockeyAttempt(p) ? p.team : null;
   const count = (list, f) => Object.fromEntries(sides.map(t => [t.id, list.filter(p => f(p) === t.id).length]));
   const att = count(plays, attemptBy);
-  const sog = count(plays, p => /^(Shot|Goal)$/.test(p.type?.text || '') ? team(p) : null);
-  const now = Math.max(...plays.map(nhlElapsed));
-  const recent = plays.filter(p => nhlElapsed(p) >= now - 10);
+  const sog = count(plays, p => hockeyOnGoal(p) ? p.team : null);
+  const now = Math.max(...plays.map(p => p.t));
+  const recent = plays.filter(p => p.t >= now - 10);
   const att10 = count(recent, attemptBy);
   const [A, H] = sides, ab = t => t.abbr;
   const lead = (m, label, min = 0) => {
@@ -336,7 +341,7 @@ function nhlInsights(g){
   const r10 = lead(att10, 'recent', 5);
   if (g.state === 'in' && r10 && r10.share >= .65) add(r10.w.id, 3 + (r10.share - .65) * 10, 'momentum', `Momentum: ${ab(r10.w)} has ${r10.wv} of the ${r10.wv + r10.lv} shot attempts in the last 10 minutes of play.`);
   // power play, faceoffs, hits from the team box score
-  const ts = tid => Object.fromEntries((orderedTeams(g).find(t => String(t?.team?.id) === tid)?.statistics || []).map(x => [x.name, x.displayValue]));
+  const m = hockeyGame(g), ts = tid => hockeyTeam(m, tid)?.stats || {};
   // power play: only when it stands out (2+ goals, or 0 for 4 or more)
   for (const t of sides) {
     const s2 = ts(t.id), opp = Number(s2.powerPlayOpportunities) || 0, ppg = Number(s2.powerPlayGoals) || 0;
@@ -349,30 +354,29 @@ function nhlInsights(g){
   const hl = lead(hits, 'hits', 15);
   if (hl && hl.wv - hl.lv >= 8) add(hl.w.id, 1.5, 'hits', `${ab(hl.w)} is the more physical team: ${hl.wv}–${hl.lv} in hits.`);
   // players: multi-point nights, shot leaders, goalies vs their season save %
-  for (const p of orderedPlayers(g)) {
-    const tid = String(p.team?.id), abbr = p.team?.abbreviation;
-    for (const gp of p.statistics || []) {
-      const k = gp.keys || [], at = n => k.indexOf(n);
-      for (const a of gp.athletes || []) {
-        const st = a.stats || [], nm = a.athlete?.shortName || a.athlete?.displayName;
-        if (gp.name === 'goalies') {
-          const sa = Number(st[at('shotsAgainst')]) || 0, sv2 = Number(st[at('saves')]) || 0;
+  for (const tid of orderedPlayers(g).map(p => String(p.team?.id))) {
+    const abbr = hockeyTeam(m, tid)?.abbr;
+    for (const [list, goalie] of [[m.skaters[tid] || [], false], [m.goalies[tid] || [], true]]) {
+      for (const a of list) {
+        const nm = a.short || a.name, aid = a.id;
+        if (goalie) {
+          const sa = a.sa || 0, sv2 = a.sv || 0;
           if (sa < 10) continue;
-          const season = (view.nx?.players[tid]?.goalkeeping || []).find(x => String(x.id) === String(a.athlete?.id));
+          const season = (view.nx?.players[tid]?.goalkeeping || []).find(x => String(x.id) === aid);
           const seasonPct = season?.vals.savePct?.displayValue, pctValue = parseFloat(seasonPct);
           const diff = sv2 / sa - (pctValue > 1 ? pctValue / 100 : pctValue);
           const pct3 = (sv2 / sa).toFixed(3).replace(/^0/, '');
           // a save line matters when it's far from his season (GSAx covers the rest)
           const compared = Number.isFinite(diff);
-          add(tid, compared ? 1 + Math.abs(diff) * 20 : 1, 'g' + a.athlete?.id,
+          add(tid, compared ? 1 + Math.abs(diff) * 20 : 1, 'g' + aid,
             `${nm} (${abbr}) has stopped ${sv2} of ${sa}, ${pct3}${compared ? ` tonight vs ${seasonPct} this season` : ''}.`,
             compared && diff !== 0 ? diff > 0 : null);
           continue;
         }
-        const g2 = Number(st[at('goals')]) || 0, a2 = Number(st[at('assists')]) || 0, sh = Number(st[at('shotsTotal')]) || 0;
-        if (g2 + a2 >= 2) add(tid, g2 >= 3 ? 6 : 1.5 + g2 + (g2 + a2) / 2, a.athlete?.id,
+        const g2 = a.g || 0, a2 = a.a || 0, sh = a.sog || 0;
+        if (g2 + a2 >= 2) add(tid, g2 >= 3 ? 6 : 1.5 + g2 + (g2 + a2) / 2, aid,
           g2 >= 3 ? `${nm} (${abbr}) has a hat trick.` : `${nm} (${abbr}) has ${g2 + a2} points (${g2} G, ${a2} A).`);
-        else if (sh >= 5) add(tid, 1 + sh / 5, a.athlete?.id, `${nm} (${abbr}) leads the way with ${sh} shots on goal.`);
+        else if (sh >= 5) add(tid, 1 + sh / 5, aid, `${nm} (${abbr}) leads the way with ${sh} shots on goal.`);
       }
     }
   }
@@ -440,8 +444,10 @@ function nhlUnitSkaters(team, ids){
    icing, in the icing team's end; otherwise where play stopped (ESPN gives stoppages a location; past a blue line, 25 feet
    from center, means that end). Returns the id of the team defending that end, or 'nz'. */
 function nhlFaceoffZones(g){
+  return nhlMemo(g, 'zones', 0, () => nhlFaceoffZonesFrom(g));
+}
+function nhlFaceoffZonesFrom(g){
   const plays = nhlRegPlays(g);
-  if (g.s._zones?.n === plays.length) return g.s._zones.map;
   const dirs = nhlChances(g).dir, sides = nhlSides(g), map = new Map();
   let loc = null, center = true, offside = false, penalized = null, icing = false;
   const defender = (x, per) => { // the team defending the end at x's side of center
@@ -449,26 +455,24 @@ function nhlFaceoffZones(g){
     return attacker ? sides.find(s2 => s2.id !== attacker.id)?.id || null : null;
   };
   for (const p of plays) {
-    const t = p.type?.text || '';
-    if (/^face ?off$/i.test(t)) {
+    if (p.kind === 'faceoff') {
       let zone = 'nz';
       if (center || offside) zone = 'nz';
       else if (penalized) zone = penalized;
       // icing: always back in the icing team's end, the half it shot from, even from the neutral zone
       else if (loc && (icing ? loc.x !== 0 : Math.abs(loc.x) > 25)) zone = defender(loc.x, loc.per) || 'nz';
-      map.set(String(p.id), zone);
+      map.set(p.id, zone);
       loc = null; center = false; offside = false; penalized = null; icing = false;
       continue;
     }
-    const why = `${t} ${p.text || ''}`;
-    if (t === 'Goal' || /period start/i.test(t)) center = true;
+    const why = `${p.label} ${p.text}`;
+    if (p.kind === 'goal' || p.kind === 'period-start') center = true;
     if (/off-?side/i.test(why)) offside = true;
     if (/icing/i.test(why)) icing = true;
-    if (p.type?.penaltyMinutes != null || p.isPenalty) penalized = String(p.team?.id || '') || penalized;
+    if (p.penalty) penalized = p.team || penalized;
     // a TV timeout is logged with its own spot (by the benches): where play stopped is the stoppage before it
-    if (p.coordinate && Math.abs(p.coordinate.x) <= 100 && !/tv timeout/i.test(why)) loc = { x:p.coordinate.x, per:p.period?.number };
+    if (p.x != null && Math.abs(p.x) <= 100 && !/tv timeout/i.test(why)) loc = { x:p.x, per:p.period };
   }
-  g.s._zones = { n:plays.length, map };
   return map;
 }
 function nhlLines(tid, zoneOf){
@@ -557,10 +561,10 @@ function nhlLinesBox(g){
 }
 // Players on the ice right now (live)
 function nhlOnIce(g){
-  if (g.state !== 'in' || !(g.s.onIce || []).length) return '';
-  const sides = nhlSides(g);
+  const onIce = hockeyGame(g)?.onIce || {};
+  if (g.state !== 'in' || !Object.keys(onIce).length) return '';
   const body = t => {
-    const ids = ((g.s.onIce || []).find(o => String(o.teamId) === t.id)?.entries || []).map(e => String(e.athleteid));
+    const ids = [...(onIce[t.id] || [])];
     if (!ids.length) return `<div class="empty">–</div>`;
     const order = id => { const p = nhlPos(t.id, id); return p === 'G' ? 3 : p === 'D' ? 2 : 1; };
     return `<div class="small">${ids.sort((a, b) => order(a) - order(b)).map(id => `${esc(nhlShort(t.id, id))}${nhlPos(t.id, id) ? ` <span class="pos">${esc(nhlPos(t.id, id))}</span>` : ''}`).join(' · ')}</div>`;
@@ -576,14 +580,11 @@ const NHL_MS = { skater:[['games', 'games', 100], ['goals', 'goals', 50], ['assi
 function nhlTonight(g){
   const out = {};
   if (g.state === 'pre') return out;
-  for (const p of g.s.boxscore?.players || []) for (const gp of p.statistics || []) {
-    const k = gp.keys || [], at = n => k.indexOf(n);
-    for (const a of gp.athletes || []) {
-      const st = a.stats || [], toi = mins(st[at('timeOnIce')]) || 0;
-      if (!st.length || (gp.name === 'goalies' && !toi)) continue; // a backup goalie who hasn't played isn't "playing"
-      const goals = Number(st[at('goals')]) || 0, assists = Number(st[at('assists')]) || 0;
-      out[String(a.athlete?.id)] = { games:1, goals, assists, points:goals + assists, saves:Number(st[at('saves')]) || 0, shotsAgainst:Number(st[at('shotsAgainst')]) || 0 };
-    }
+  const m = hockeyGame(g);
+  for (const t of m?.teams || []) for (const [list, goalie] of [[m.skaters[t.id] || [], false], [m.goalies[t.id] || [], true]]) for (const a of list) {
+    if (!a.toi || (goalie && !mins(a.toi))) continue; // no line yet, or a backup goalie who hasn't played
+    const goals = a.g || 0, assists = a.a || 0;
+    out[a.id] = { games:1, goals, assists, points:goals + assists, saves:a.sv || 0, shotsAgainst:a.sa || 0 };
   }
   return out;
 }

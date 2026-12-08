@@ -1343,7 +1343,7 @@ test('NHL expected goals and high-danger chances', async ({ page }) => {
       slot: f(nhlXgOf(10, 0)), point: f(nhlXgOf(60, 20)), tipVsWrist: nhlXgOf(5, 0, { tip: true }) < nhlXgOf(5, 0),
       sj: { att: ch.by['18'].att, shots: ch.by['18'].shots, hd: ch.by['18'].hd, xg: f(ch.by['18'].xg) },
       col: { att: ch.by['17'].att, shots: ch.by['17'].shots, hd: ch.by['17'].hd },
-      goalHd: ch.shot.get(plays[3]).hd, rows: [...box.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent)),
+      goalHd: ch.shot.get('3').hd, rows: [...box.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent)),
     };
   });
   expect(r.slot).toBeGreaterThan(0.2); expect(r.slot).toBeLessThan(0.35); // a shot from 10 feet, straight on
@@ -1378,9 +1378,9 @@ test('NHL goalies against expected, even-strength share adjusted for score, and 
       play('Missed', '18', 60, 20, { strength: { abbreviation: 'power-play' }, participants: [{ type: 'shooter' }, { athlete: { id: 'g17', displayName: 'Wedge Goalie' } }] }),
       play('Stoppage', '', 30, 30, { text: 'Off-side' }),
       play('Face Off', '18', 0, 0, { coordinate: null }),                                    // offside: neutral zone, even past the blue line
-      play('Stoppage', '', -10, 20, { text: 'Icing' }),
+      play('Icing', '', -10, 20, { text: '' }),
       play('Face Off', '18', 0, 0, { coordinate: null }),                                    // SJ iced it from its own half: SJ's end
-      play('Stoppage', '', -80, 3, { text: 'Goalie Stopped' }), play('Stoppage', '', 0, -39, { text: 'TV Timeout' }),
+      play('Stoppage', '', -80, 3, { text: 'Goalie Stopped' }), play('TV Timeout', '', 0, -39, { text: '' }),
       play('Face Off', '18', 0, 0, { coordinate: null }),                                    // the TV timeout's spot doesn't count
     ];
     const g = { league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 1 } }, s: { plays, boxscore: { players: [] } } };

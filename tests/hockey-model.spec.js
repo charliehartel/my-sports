@@ -1,0 +1,198 @@
+// The hockey game model, built from recorded ESPN games (tests/fixtures/nhl-*.json, from scripts/record-fixture.mjs).
+// The parity checks hold the model to what hockey features show (shots by period, penalties, shot attempts).
+const { test, expect } = require('./helpers');
+const final = require('./fixtures/nhl-final.json');       // SJ at PIT, decided in overtime
+const shootout = require('./fixtures/nhl-shootout.json'); // SJ at Utah, decided in a shootout
+
+test.beforeEach(async ({ page }) => {
+  await page.route(/site\.api\.espn\.com/, r => r.fulfill({ status:200, contentType:'application/json', headers:{ 'access-control-allow-origin':'*' }, body:'{"events":[]}' }));
+  await page.goto('/#/');
+  await page.waitForFunction(() => typeof hockeyFromEspn === 'function');
+});
+
+// A game page's game object around a recorded summary, as the app builds it
+const asGame = () => `s => {
+  const comp = s.header.competitions[0], side = h => comp.competitors.find(c => c.homeAway === h);
+  view.s = s;
+  return { league:'nhl', state:comp.status.type.state, s, comp, away:side('away'), home:side('home') };
+}`;
+
+test('ESPN adapter: teams, plays and their kinds, from a recorded overtime final', async ({ page }) => {
+  const r = await page.evaluate(s => {
+    const m = hockeyFromEspn(s);
+    const kinds = {};
+    for (const p of m.plays) kinds[p.kind] = (kinds[p.kind] || 0) + 1;
+    const sog = Object.fromEntries(m.teams.map(t => [t.abbr, m.plays.filter(p => p.team === t.id && (p.kind === 'shot' || p.kind === 'goal')).length]));
+    const goals = Object.fromEntries(m.teams.map(t => [t.abbr, m.plays.filter(p => p.team === t.id && p.scoring).length]));
+    const block = m.plays.find(p => p.kind === 'block'), miss = m.plays.find(p => p.kind === 'miss'), face = m.plays.find(p => p.kind === 'faceoff' && p.players.length === 2);
+    const goal = m.plays.find(p => p.kind === 'goal'), pen = m.plays.find(p => p.kind === 'penalty' && p.players.length);
+    const teamOf = id => m.teams.find(t => [...(m.skaters[t.id] || []), ...(m.goalies[t.id] || [])].some(x => x.id === id))?.id;
+    const own = m.plays.filter(p => p.kind === 'block' && p.team === p.blockedBy);
+    return {
+      own:own.map(p => p.text), ownOk:own.every(p => teamOf(p.players.find(x => x.role === 'shooter').id) === p.team),
+      teams:m.teams.map(t => [t.abbr, t.side, t.score, t.stats.shotsTotal]), postseason:m.postseason, n:m.plays.length, kinds, sog, goals,
+      block:{ shooterTeam:teamOf(block.players.find(x => x.role === 'shooter').id) === block.team, blockerTeam:teamOf(block.players.find(x => x.role === 'blocker').id) === block.blockedBy },
+      missGoalie:teamOf(miss.players.find(x => x.role === 'goalie')?.id) !== miss.team,
+      face:face.players.map(x => x.role), faceTeam:teamOf(face.players[0].id) === face.team,
+      goal:{ roles:goal.players.map(x => x.role), scoring:goal.scoring, shotType:goal.shotType, strength:goal.strength, located:goal.located },
+      pen:{ roles:pen.players.map(x => x.role), min:pen.penalty.min, kind:pen.penalty.kind, team:teamOf(pen.players[0].id) === pen.team },
+      periods:[...new Set(m.plays.map(p => `${p.period}${p.periodType}`))], lastScore:m.plays.at(-1).score,
+      elapsedOk:m.plays.every((p, i) => !i || p.t >= m.plays[i - 1].t - 1e-9),
+      noRaw:m.plays.every(p => !('participants' in p) && !('type' in p)),
+    };
+  }, final);
+  expect(r.teams).toEqual([['SJ', 'away', 2, 31], ['PIT', 'home', 3, 33]]);
+  expect(r.postseason).toBe(false);
+  expect(r.n).toBe(289);
+  expect(r.kinds).toEqual({ 'period-start':4, faceoff:45, stoppage:37, shot:59, hit:30, giveaway:33, miss:24, block:36, takeaway:8, goal:5,
+    'period-end':4, penalty:3, 'game-end':1 });
+  expect(r.sog).toEqual({ SJ:31, PIT:33 }); // shots and goals in the plays add up to the box score's shots on goal
+  expect(r.goals).toEqual({ SJ:2, PIT:3 });
+  expect(r.block).toEqual({ shooterTeam:true, blockerTeam:true });
+  // a teammate's block stays with the shooter's team
+  expect(r.own).toContain('Darnell Nurse shot blocked by Cam Lund');
+  expect(r.ownOk).toBe(true);
+  expect(r.missGoalie).toBe(true);
+  expect(r.face).toEqual(['winner', 'loser']);
+  expect(r.faceTeam).toBe(true);
+  expect(r.goal).toEqual({ roles:['scorer', 'assist', 'assist'], scoring:true, shotType:'wrist', strength:'ev', located:true });
+  expect(r.pen).toMatchObject({ min:2, kind:'Minor', team:true });
+  expect(r.pen.roles[0]).toBe('penalized');
+  expect(r.periods).toEqual(['1reg', '2reg', '3reg', '4ot']);
+  expect(r.lastScore).toEqual({ away:2, home:3 });
+  expect(r.elapsedOk).toBe(true);
+  expect(r.noRaw).toBe(true);
+});
+
+test('ESPN adapter preserves unknown period, clock, and score fields', async ({ page }) => {
+  const plays = await page.evaluate(() => hockeyFromEspn({ plays:[
+    { id:'1', period:{ number:'2' }, clock:{ displayValue:'0:00' }, awayScore:0, homeScore:'2' },
+    { id:'2', period:{ number:'unknown' }, homeScore:2 },
+    { id:'3', period:{ number:-1 }, clock:{ displayValue:'5:37' } },
+    { id:'4', period:{ number:2 }, clock:{ displayValue:'--' } },
+  ] }).plays);
+  expect(plays[0]).toMatchObject({ period:2, periodType:'reg', clock:'0:00', t:20, score:{ away:0, home:2 } });
+  expect(plays[1]).toMatchObject({ period:null, periodType:null, clock:null, score:{ away:null, home:2 } });
+  expect(plays[2]).toMatchObject({ period:null, clock:'5:37', score:{ away:null, home:null } });
+  expect(plays[3]).toMatchObject({ period:2, clock:null, score:{ away:null, home:null } });
+});
+
+test('ESPN adapter: box score lines, three stars and the decision', async ({ page }) => {
+  const r = await page.evaluate(s => {
+    const m = hockeyFromEspn(s), [A, H] = m.teams;
+    const celebrini = m.skaters[A.id].find(x => x.name === 'Macklin Celebrini');
+    const sum = (list, k) => list.reduce((n, x) => n + (x[k] || 0), 0);
+    return {
+      counts:m.teams.map(t => [m.skaters[t.id].length, m.goalies[t.id].length]), celebrini,
+      // each team's skater shots add up to its shots on goal, and its goalie saves to the other team's shots less goals
+      sog:m.teams.map(t => sum(m.skaters[t.id], 'sog') === t.stats.shotsTotal),
+      saves:[[A, H], [H, A]].map(([t, o]) => sum(m.goalies[t.id], 'sv') === o.stats.shotsTotal - o.score),
+      goalsFromLines:m.teams.map(t => sum(m.skaters[t.id], 'g')),
+      stars:m.stars.map(x => [x.n, x.name, x.team]), decision:[m.decision.win?.name, m.decision.loss?.name],
+      onIce:Object.keys(m.onIce).sort().join() === m.teams.map(t => t.id).sort().join() && Object.values(m.onIce).every(x => x.every(id => typeof id === 'string')),
+    };
+  }, final);
+  expect(r.counts).toEqual([[18, 1], [18, 1]]);
+  expect(r.celebrini).toMatchObject({ pos:'C', jersey:'71', g:0, a:2, pts:2, sog:0, pm:1, toi:'20:16', ppToi:'0:43', evToi:'19:33', shifts:24, hits:1, blocks:1, fow:8, fol:8 });
+  expect(r.sog).toEqual([true, true]);
+  expect(r.saves).toEqual([true, true]);
+  expect(r.goalsFromLines).toEqual([2, 3]);
+  expect(r.stars.map(x => x[0])).toEqual([1, 2, 3]);
+  expect(r.stars[0][1]).toBe('Sidney Crosby');
+  expect(r.decision).toEqual(['Sergei Murashov', 'Yaroslav Askarov']);
+  expect(r.onIce).toBe(true);
+});
+
+test('ESPN adapter: a shootout is marked, scores nothing and keeps the game score', async ({ page }) => {
+  const r = await page.evaluate(s => {
+    const m = hockeyFromEspn(s), so = m.plays.filter(p => p.shootout);
+    const goals = Object.fromEntries(m.teams.map(t => [t.abbr, m.plays.filter(p => p.team === t.id && p.scoring).length]));
+    return { teams:m.teams.map(t => [t.abbr, t.score]), goals, so:so.length, soGoals:so.filter(p => p.kind === 'goal').length,
+      soTypes:[...new Set(so.map(p => p.periodType))], soScore:[...new Set(so.map(p => `${p.score.away}-${p.score.home}`))],
+      soScoring:so.some(p => p.scoring), shotTypes:so.filter(p => p.kind === 'goal').map(p => p.shotType),
+      ppGoals:m.plays.filter(p => p.scoring && p.strength === 'pp').length, majors:m.plays.filter(p => p.penalty?.kind === 'Major').length,
+      // overtime runs 60–65 in the regular season, and the shootout takes no game time
+      otMax:Math.max(...m.plays.filter(p => p.periodType === 'ot').map(p => p.t)), soT:[...new Set(so.map(p => p.t))], lastT:m.plays.at(-1).t };
+  }, shootout);
+  expect(r.teams).toEqual([['SJ', 6], ['UTA', 5]]); // 5–5 after overtime, the shootout winner gets the extra goal
+  expect(r.goals).toEqual({ SJ:5, UTA:5 });
+  expect(r.so).toBeGreaterThan(0);
+  expect(r.soGoals).toBe(3);
+  expect(r.soTypes).toEqual(['so']);
+  expect(r.soScore).toEqual(['5-5']);
+  expect(r.soScoring).toBe(false);
+  expect(r.shotTypes).toEqual(['wrist', 'backhand', 'wrist']);
+  expect(r.ppGoals).toBe(4);
+  expect(r.majors).toBe(4);
+  expect(r.otMax).toBeLessThanOrEqual(65);
+  expect(r.soT).toEqual([65]);
+  expect(r.lastT).toBe(65);
+});
+
+test('the model agrees with what hockey features show', async ({ page }) => {
+  for (const fx of [final, shootout]) {
+    const r = await page.evaluate(([s, mk]) => {
+      const g = eval(mk)(s), m = hockeyGame(g);
+      // shots on goal by period (Team Stats rows)
+      const sp = nhlShotsByPeriod(g);
+      // (which periods count as played is the table's call, from the line score: compare the counts it shows)
+      const bySide = side => { const t = m.teams.find(x => x.side === side);
+        return sp.periods.map((n, i) => sp[side].by[i] == null ? null : m.plays.filter(p => !p.shootout && p.team === t.id && p.period === n && (p.kind === 'shot' || p.kind === 'goal')).length); };
+      // penalties (penalty summary, power play, penalty box)
+      const pens = nhlPenaltyState(g).pens.map(x => [x.id, x.team, x.m, x.kind, +x.t.toFixed(3)]);
+      const mpens = m.plays.filter(p => p.kind === 'penalty' && !p.shootout).map(p => [p.id, p.team, p.penalty.min, p.penalty.kind, +p.t.toFixed(3)]);
+      // shot attempts (chances, insights), a teammate's block counted for the shooter's team
+      const ch = nhlChances(g);
+      const att = Object.fromEntries(m.teams.map(t => [t.id, m.plays.filter(p => hockeyAttempt(p) && p.team === t.id).length]));
+      const same = m.teams.every(t => ch.by[t.id].att === att[t.id]);
+      // the same model object for the same summary
+      const once = hockeyGame(g) === m;
+      view.s = null;
+      return { shots:[sp.away.by, sp.home.by], model:[bySide('away'), bySide('home')], pens, mpens, same, once };
+    }, [fx, asGame()]);
+    expect(r.model).toEqual(r.shots);
+    expect(r.mpens).toEqual(r.pens);
+    expect(r.same).toBe(true);
+    expect(r.once).toBe(true);
+  }
+});
+
+test('hockeyGame is only for hockey, and an empty summary gives an empty model', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const empty = hockeyFromEspn({});
+    return { nfl:hockeyGame({ league:'nfl', s:{} }), none:hockeyGame({ league:'nhl' }), empty:[empty.teams.length, empty.plays.length, empty.stars.length, empty.decision] };
+  });
+  expect(r.nfl).toBeNull();
+  expect(r.none).toBeNull();
+  expect(r.empty).toEqual([0, 0, 0, { win:null, loss:null }]);
+});
+
+test('NHL features on the model: a recorded final, as the game page draws it', async ({ page }) => {
+  const r = await page.evaluate(([s, mk]) => {
+    const g = { ...eval(mk)(s), ac:'#111', hc:'#222' };
+    g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
+    view.nx = null; view.period = 'all'; view.shotTeam = 'all';
+    const text = h => { const el = document.createElement('div'); el.innerHTML = h; return el; };
+    const chances = text(nhlChancesBox(g)), stars = text(nhlThreeStars(g)), pens = text(nhlPenaltySummary(g)), chart = text(nhlShots(g));
+    const out = {
+      chances:[...chances.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent).join(' ')),
+      gsax:chances.querySelector('.gsax').textContent,
+      stars:[...stars.querySelectorAll('li')].map(li => `${li.querySelector('.nm').textContent}: ${li.querySelector('.meta').textContent}`),
+      decision:stars.querySelector('.note').textContent,
+      pens:[pens.querySelector('h3 .sub').textContent, ...[...pens.querySelectorAll('li')].map(li => `${li.querySelector('.clk').textContent} ${li.querySelector('.penl').textContent}`)],
+      chart:chart.querySelector('h3 .sub').textContent, dots:chart.querySelectorAll('svg g').length,
+      byPeriod:nhlShotsByPeriod(g),
+    };
+    view.s = null;
+    return out;
+  }, [final, asGame()]);
+  expect(r.chances).toEqual(['SJ 2 2.9 10 60', 'PIT 3 3.2 10 64']);
+  expect(r.gsax).toBe('Goaltending: Yaroslav Askarov +0.2 GSAx (3 GA on 3.2 xG) · Sergei Murashov +0.9 GSAx (2 GA on 2.9 xG)');
+  expect(r.stars).toEqual(['Sidney Crosby: 2 G, 4 shots, 1 +/-, 17:26 TOI', 'Evgeni Malkin: 2 A, 3 shots, 1 +/-, 17:02 TOI', 'Sergei Murashov: 29 saves on 31 shots (.935)']);
+  expect(r.decision).toBe('Win: Sergei Murashov · Loss: Yaroslav Askarov');
+  expect(r.pens).toEqual(['SJ 4 PIM · PIT 2 PIM', '2nd 7:57 2 min · high-sticking', '2nd 8:58 2 min bench · delay game - unsucc chlg', '3rd 7:18 2 min · cross checking']);
+  expect(r.chart).toMatch(/^5 goals · 6\.1 xG · \d+ on net · \d+ attempts$/);
+  expect(r.dots).toBeGreaterThan(50);
+  expect(r.byPeriod.away).toEqual({ by:[12, 9, 9, 1], total:31 });
+  expect(r.byPeriod.home).toEqual({ by:[10, 12, 9, 2], total:33 });
+});
