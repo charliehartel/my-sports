@@ -3,11 +3,6 @@ async function runPool(items, n, fn){
   const q = [...items];
   await Promise.all(Array.from({ length:Math.min(n, q.length) }, async () => { while (q.length) { const it = q.shift(); try { await fn(it); } catch {} } }));
 }
-// Game time elapsed (minutes) when one of ESPN's plays happened (the model's plays carry it as p.t)
-function nhlElapsed(p){
-  const [m, sec] = String(p.clock?.displayValue || '0:00').split(':').map(Number);
-  return ((p.period?.number || 1) - 1) * 20 + (m || 0) + (sec || 0) / 60;
-}
 // The game's plays from the hockey model (js/hockey.js), shootout left out
 const nhlRegPlays = g => (hockeyGame(g)?.plays || []).filter(p => !p.shootout);
 // Work worth keeping between redraws, per model (a refresh brings a new summary, so a new model)
@@ -156,8 +151,6 @@ function nhlShotPeriodRows(g, a, h){
 /* Penalties and power plays, worked out from the play-by-play. ESPN marks each penalty play with its length and
    type (Minor, Major, Misconduct...) and credits it to the penalized team. Minors end early on a power-play goal;
    penalties to both teams at the same moment cancel out for strength; misconducts don't affect strength. */
-// For one of ESPN's plays (the play-by-play tab); penalties from the model use hockeyPenLabel
-const nhlPenLabel = p => hockeyPenLabel({ min:p.type.penaltyMinutes, kind:p.type.penaltyType, name:p.type.text });
 function nhlGameNow(g){
   if (g.state !== 'in') return g.state === 'post' ? Infinity : 0;
   const per = g.comp.status?.period || 1, left = mins(g.comp.status?.displayClock) ?? 0;
@@ -407,7 +400,7 @@ async function nhlLoadLines(id){
   const goals = x.lines.goals ||= {};
   const room = 90 - Object.keys(x.lines.seen).length;
   // past the faceoff cap, look again only for a goal whose on-ice players aren't loaded yet
-  const goalsSoFar = (view.s?.plays || []).filter(p => p.scoringPlay && !isShootout(p)).length;
+  const goalsSoFar = hockeyGoals(hockeyGame({ league:'nhl', s:view.s }));
   if (room <= 0 && Object.keys(goals).length >= goalsSoFar) return;
   const d = await getJSON(`${NHL_CORE}/events/${id}/competitions/${id}/plays?limit=1000`);
   // every goal's skaters, for each line's goals for and against (goals aren't capped: there are only a few)

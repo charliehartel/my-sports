@@ -275,15 +275,24 @@ function scoringSummary(g){
   let list = [];
   if (fam(g.league) === 'nfl') list = g.s.scoringPlays || [];
   else if (g.league === 'mlb') list = (g.s.plays || []).filter(p => p.scoringPlay && p.type?.type === 'play-result' || (p.scoringPlay && p.summaryType !== 'P'));
-  else if (isHockey(g.league) || isSoccer(g.league)) list = (g.s.plays || []).filter(p => p.scoringPlay);
+  else if (isHockey(g.league)) return hockeyScoringSummary(g);
+  else if (isSoccer(g.league)) list = (g.s.plays || []).filter(p => p.scoringPlay);
   else return '';
   if (!list.length) return '';
   const per = p => g.league === 'mlb' ? `${p.period?.type === 'Bottom' ? 'Bot' : 'Top'} ${ordinal(p.period?.number || 0)}`
-    : isHockey(g.league) ? nhlClk(g, p) : isSoccer(g.league) ? soccerClk(p) : `Q${p.period?.number}${p.clock?.displayValue ? ' ' + p.clock.displayValue : ''}`;
+    : isSoccer(g.league) ? soccerClk(p) : `Q${p.period?.number}${p.clock?.displayValue ? ' ' + p.clock.displayValue : ''}`;
   const seen = new Set();
   const items = list.filter(p => { const k = p.id; if (seen.has(k)) return false; seen.add(k); return true; }).map(p =>
-    `<li class="scoring"><span class="clk">${esc(per(p))}</span>${img(teamLogoById(g, p.team?.id), '', '')}<span class="txt">${nhlGoalTag(g, p)}${fbScoreTag(g, p)}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`).join(''); // plain list: the goal light is for the play-by-play
-  return `<div class="box"><h3>Scoring summary <span class="sub">${esc(g.away?.team?.abbreviation)}–${esc(g.home?.team?.abbreviation)}</span></h3><ul class="plays">${items}</ul></div>`;
+    `<li class="scoring"><span class="clk">${esc(per(p))}</span>${img(teamLogoById(g, p.team?.id), '', '')}<span class="txt">${fbScoreTag(g, p)}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`).join(''); // plain list: the goal light is for the play-by-play
+  return scoringBox(g, items);
+}
+const scoringBox = (g, items) => `<div class="box"><h3>Scoring summary <span class="sub">${esc(g.away?.team?.abbreviation)}–${esc(g.home?.team?.abbreviation)}</span></h3><ul class="plays">${items}</ul></div>`;
+// Hockey, from the model: every goal, the shootout's too (they carry no running score)
+function hockeyScoringSummary(g){
+  const m = hockeyGame(g), seen = new Set();
+  const list = (m?.plays || []).filter(p => p.kind === 'goal' && !seen.has(p.id) && seen.add(p.id));
+  if (!list.length) return '';
+  return scoringBox(g, list.map(p => `<li class="scoring"><span class="clk">${esc(hockeyClk(m, p))}</span>${img(teamLogoById(g, p.team || undefined), '', '')}<span class="txt">${hockeyGoalTag(p)}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`).join(''));
 }
 
 function renderSummary(g){
@@ -344,8 +353,7 @@ function playRow(g, p, clk){
   const dd = poss || down ? `<span class="dd">${poss ? `<b>${esc(poss)}</b>` : ''}${poss && down ? ' · ' : ''}${esc(down)}</span>` : '';
   const isNew = view.fresh?.has(String(p.id));
   const gk = goalKind(g, p);
-  const pen = g.league === 'nhl' && p.type?.penaltyMinutes != null ? `<span class="penl">Penalty · ${esc(nhlPenLabel(p))}</span>`
-    : fam(g.league) === 'nfl' ? fbPlayTag(g, p) : nhlGoalTag(g, p);
+  const pen = fam(g.league) === 'nfl' ? fbPlayTag(g, p) : '';
   const pick = localTakeaway(g, p);
   return `<li class="${p.scoringPlay ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${pick ? ' pick-mine' : ''}${isNew ? ' new' : ''}"${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p) : ''}${pick ? `<span class="pick-banner">${esc(pick.team?.shortDisplayName || pick.team?.name || '')} ${pick.what}!</span>` : ''}${pen}${dd}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`;
 }
@@ -367,19 +375,29 @@ const nbaPer = value => {
 const nhlPlayoffs = () => view.s?.header?.season?.type === 3;
 const nhlPerLabel = n => n <= 3 ? String(n) : n === 4 ? 'OT' : nhlPlayoffs() ? `${n-3}OT` : 'SO';
 const nhlPerName = n => n <= 3 ? ordinal(n) : nhlPerLabel(n);
-const isShootout = p => !nhlPlayoffs() && periodNumber(p.period?.number) >= 5;
-const nhlClk = (g, p) => {
-  const n = periodNumber(p.period?.number);
-  return isShootout(p) ? 'SO' : `${n == null ? '' : nhlPerName(n)} ${p.clock?.displayValue || ''}`.trim();
-};
-const NHL_GOAL_STR = { 'power-play':'Power-play goal', 'short-handed':'Shorthanded goal', 'empty-net':'Empty-net goal' };
-function nhlGoalTag(g, p){
-  const label = isHockey(g.league) && p.scoringPlay ? NHL_GOAL_STR[p.strength?.abbreviation] : null;
-  return label ? `<span class="gstr">${esc(label)}</span>` : '';
+/* ---------- Hockey plays, from the model ---------- */
+const HOCKEY_GOAL_STR = { pp:'Power-play goal', sh:'Shorthanded goal', en:'Empty-net goal' };
+const hockeyGoalTag = p => { const label = p.kind === 'goal' ? HOCKEY_GOAL_STR[p.strength] : null; return label ? `<span class="gstr">${esc(label)}</span>` : ''; };
+// The running score after a play; the shootout's plays carry none
+const hockeyPlayScore = p => p.shootout ? '' : `${p.score.away}–${p.score.home}`;
+// Period starts and ends, the end of the game, official and TV timeouts: no team
+const hockeyNeutral = p => p.kind !== 'goal' && isNeutralPlay({ type:{ text:p.label }, text:p.text });
+// A goal: 'mine' when my team scores, 'opp' when the team I'm up against does, null otherwise
+function hockeyGoalKind(g, p){
+  if (p.kind !== 'goal') return null;
+  if (isMine(g.league, p.team)) return 'mine';
+  return [g.away, g.home].some(c => isMine(g.league, c?.team?.id)) ? 'opp' : null;
+}
+// One play-by-play row. The logo is the team ESPN credits (a block: the blocking team's).
+function hockeyPlayRow(g, p, clk = hockeyClk(hockeyGame(g), p)){
+  const logo = hockeyNeutral(p) ? '' : teamLogoById(g, hockeyStatTeam(p) || undefined);
+  const gk = hockeyGoalKind(g, p);
+  const tag = g.league === 'nhl' && p.penalty ? `<span class="penl">Penalty · ${esc(hockeyPenLabel(p.penalty))}</span>` : hockeyGoalTag(p);
+  return `<li class="${p.kind === 'goal' ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${view.fresh?.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, { team:{ id:p.team } }) : ''}${tag}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`;
 }
 // During a shootout ESPN's play scores count shootout goals, not the game score: leave them out.
 function playScore(g, p){
-  if ((isHockey(g.league) && isShootout(p)) || isSoccer(g.league)) return ''; // soccer key events carry no running score (goal texts include it)
+  if (isSoccer(g.league)) return ''; // soccer key events carry no running score (goal texts include it)
   return `${esc(p.awayScore ?? '')}–${esc(p.homeScore ?? '')}`;
 }
 const NHL_SKIP = /^(Stoppage|Period Start|Shootout Start)$/;
@@ -426,12 +444,12 @@ function renderPlays(g){
       : '<div class="empty">No key events yet.</div>'}</div>`;
   }
   if (isHockey(g.league)) {
-    const all = (g.s.plays || []).filter(p => !NHL_SKIP.test(p.type?.text || ''));
+    const m = hockeyGame(g), all = (m?.plays || []).filter(p => !NHL_SKIP.test(p.label));
     if (!all.length) return `<div class="empty">No plays yet.</div>`;
-    const periods = all.map(p => p.period?.number);
-    let list = view.period === 'all' ? all : all.filter(p => periodNumber(p.period?.number) === Number(view.period));
+    const periods = all.map(p => p.period);
+    let list = view.period === 'all' ? all : all.filter(p => p.period === Number(view.period));
     if (live) list = [...list].reverse();
-    return `<div class="box">${periodChips(periods, nhlPerName)}<ul class="plays">${list.map(p => playRow(g, p, nhlClk(g, p))).join('')}</ul></div>`;
+    return `<div class="box">${periodChips(periods, nhlPerName)}<ul class="plays">${list.map(p => hockeyPlayRow(g, p)).join('')}</ul></div>`;
   }
   // MLB: grouped by half-inning, each at-bat expandable to its pitches
   const all = g.s.plays || [];
