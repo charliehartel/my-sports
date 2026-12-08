@@ -3,7 +3,7 @@ on:
   push:
     branches: [record-fixtures-tmp]
 permissions:
-  contents: read
+  contents: write
 jobs:
   record:
     runs-on: ubuntu-latest
@@ -14,7 +14,8 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/record-fixture.mjs nhl team:18 nhl-final,nhl-shootout
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fixtures
-          path: tests/fixtures/nhl-*.json
+      - run: git add tests/fixtures
+      - name: Commit the fixtures back to this branch
+        run: |
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Recorded fixtures" -- tests/fixtures
+          git push -q origin HEAD:record-fixtures-tmp
