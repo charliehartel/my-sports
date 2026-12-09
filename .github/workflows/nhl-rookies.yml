@@ -32,10 +32,14 @@ jobs:
           node-version: 22
       - name: Generate the current and prior rankings
         env:
-          LIVE_UPDATE: ${{ github.event.schedule == '17 18-23 * * *' || inputs.live == true }}
+          LIVE_UPDATE: ${{ inputs.live == true }}
         run: |
           args=("$RUNNER_TEMP/rookies.json")
-          if [ "$LIVE_UPDATE" = true ]; then args+=(--live); fi
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            args+=(--scheduled)
+          elif [ "$LIVE_UPDATE" = true ]; then
+            args+=(--live)
+          fi
           node scripts/nhl-rookies.mjs "${args[@]}"
       - name: Publish to the nhl-rookie-data branch
         env:
