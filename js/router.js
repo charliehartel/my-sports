@@ -8,6 +8,7 @@ function currentRoute(){
   if (m && Object.hasOwn(SPORT, m[1])) return { name:'league', league:m[1], tab:m[2] || 'schedule' };
   m = location.hash.match(/^#\/p\/([^/]+)\/(\d+)/);
   if (m && Object.hasOwn(SPORT, m[1])) return { name:'player', league:m[1], id:m[2] };
+  if (/^#\/changelog\b/.test(location.hash)) return { name:'changelog' };
   return { name:'home' };
 }
 // Back links: each game, team and player page returns to the page it was opened from (a league schedule, a team,
@@ -45,6 +46,7 @@ function route(e){
   else if (r.name === 'team') { view = {}; showTeam(r.league, r.id, r.tab); }
   else if (r.name === 'player') { view = {}; showPlayer(r.league, r.id); }
   else if (r.name === 'league') { view = {}; showLeague(r.league, r.tab); }
+  else if (r.name === 'changelog') { view = {}; showChangelog(); }
   else { view = {}; showHome(); }
 }
 window.addEventListener('hashchange', route);
@@ -106,6 +108,7 @@ $('#refresh').onclick = () => {
   if (r.name === 'game') showGame(r.league, r.id);
   else if (r.name === 'player') showPlayer(r.league, r.id);
   else if (r.name === 'league') { lview.stats = null; showLeague(r.league, r.tab, true); }
+  else if (r.name === 'changelog') showChangelog();
   else if (r.name === 'team') { tview.sched = null; tview.stats = null; tview.stand = null; newsState.checkedAt = null; showTeam(r.league, r.id, r.tab, true); }
   else { newsState.checkedAt = null; showHome(true); }
 };

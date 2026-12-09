@@ -20,3 +20,5 @@ The Bay Area view has the Sharks and Sea Lions. NHL pages include the wild-card 
 **Tests:** browser tests (`npm test`, Playwright) run on every push and pull request. Some run on recorded ESPN games in `tests/fixtures/`; `node scripts/record-fixture.mjs <league> <eventId> <name>` records another (it needs network access to ESPN).
 
 To change teams, edit the `VIEWS` list in `js/config.js`: each region has a name and its `teams`. For news, add the same team keys to `TEAMS` in `scripts/news.mjs`. Supported leagues: `nba`, `wnba`, `nfl`, `college-football`, `mlb`, hockey's `nhl` and `pwhl`, and soccer's `usa.1` (MLS) and `usa.nwsl` (NWSL).
+
+**Change log:** ☰ → Change log (`#/changelog`) lists what changed and why, newest first, from `CHANGELOG` in `js/changelog.js`. When you ship something people will notice, add an entry at the top: the date, a title, why, and a short list of what changed (with the PR numbers).
