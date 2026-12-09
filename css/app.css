@@ -580,13 +580,21 @@ table.roster td:not(:first-child),table.roster th:not(:first-child){text-align:l
 .clog-prs{margin-top:8px;font-size:12px;display:flex;flex-wrap:wrap;gap:6px}
 .clog-prs a{color:var(--faint);text-decoration:none}
 .clog-prs a:hover{color:var(--accent);text-decoration:underline}
-/* league pages: a banner in the league's colors, with an accent stripe and the logo on a white tile */
-.league-hero{display:flex;align-items:center;gap:16px;padding:18px;border-radius:16px;color:#fff;box-shadow:var(--shadow),inset 0 0 0 1px rgba(255,255,255,.08);
+/* league and team pages: a banner in the league's or team's colors, with an accent stripe and the logo on a white tile */
+.league-hero,.team-hero.team-banner{display:flex;align-items:center;gap:16px;padding:18px;border-radius:16px;color:#fff;box-shadow:var(--shadow),inset 0 0 0 1px rgba(255,255,255,.08);
   background:linear-gradient(115deg,transparent 66%,var(--lc2,var(--accent)) 66% 72%,transparent 72% 75%,color-mix(in srgb,var(--lc2,var(--accent)) 50%,transparent) 75% 77%,transparent 77%),
     linear-gradient(135deg,var(--lc,var(--accent)),color-mix(in srgb,var(--lc,var(--accent)) 62%,#000))}
-.league-hero .tname{font-size:26px;font-weight:900;letter-spacing:-.01em;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.25)}
-.league-hero .small{color:rgba(255,255,255,.82);font-weight:600;text-transform:uppercase;letter-spacing:.08em;font-size:12px}
+.league-hero .tname,.team-banner .tname{font-size:26px;font-weight:900;letter-spacing:-.01em;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.25)}
+.league-hero .small,.team-banner .small{color:rgba(255,255,255,.82);text-shadow:0 1px 2px rgba(0,0,0,.3);font-weight:600;text-transform:uppercase;letter-spacing:.08em;font-size:12px}
 .lhlogo{flex:none;width:64px;height:64px;padding:9px;border-radius:16px;background:#fff;object-fit:contain;box-shadow:0 3px 10px rgba(0,0,0,.3)}
+.team-hero.team-banner{border:none}
+.team-banner .small{text-transform:none;letter-spacing:.01em;font-size:13px}
+.team-banner .lhlogo{width:64px;height:64px}
+/* team names run longer than league names: a smaller name and the stripes pushed to the right edge, clear of the text */
+.team-banner .tname{font-size:22px;line-height:1.15}
+.team-hero.team-banner{padding-right:56px;
+  background:linear-gradient(115deg,transparent 84%,var(--lc2) 84% 88.5%,transparent 88.5% 90.5%,color-mix(in srgb,var(--lc2) 50%,transparent) 90.5% 92%,transparent 92%),
+    linear-gradient(135deg,var(--lc),color-mix(in srgb,var(--lc) 62%,#000))}
 .boardnav{margin:4px 0 8px;gap:8px}
 .boardnav .boardlabel{min-width:9em;text-align:center}
 .chip:disabled{opacity:.4;cursor:default}

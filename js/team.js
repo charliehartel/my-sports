@@ -51,7 +51,7 @@ async function showTeam(league, id, tab, refresh = false){
   const fresh = tview.league !== league || tview.id !== id;
   const team = tview = { ...tview, tab:tab || 'schedule' };
   if (team.l10?.loading || !team.stats) team.l10 = null;
-  if (fresh) Object.assign(team, { league, id, schedCurrent:null, statCurrent:null, season:null, info:null, sched:null, stats:null, players:null, statSeason:null, stype:2, nba:null, l10:null, cat:null, sort:null, allCols:false, note:'',
+  if (fresh) Object.assign(team, { league, id, altColor:undefined, schedCurrent:null, statCurrent:null, season:null, info:null, sched:null, stats:null, players:null, statSeason:null, stype:2, nba:null, l10:null, cat:null, sort:null, allCols:false, note:'',
     stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null, overview:null, rookieLeadersOpen:false, roster:null });
   if (!tview.info) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading team…</div>`;
   const base = `${API}/${SPORT[league]}/${league}/teams/${id}`;

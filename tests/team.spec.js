@@ -92,3 +92,48 @@ test('another team (Knicks) opens from a game page header', async ({ page }) => 
   await ready(page, '.team-hero');
   await expect(page.locator('.team-hero')).toContainText('New York Knicks');
 });
+
+test('team banner: the team\'s colors, with a main color dark enough for white text', async ({ page }) => {
+  await page.goto('/#/t/nba/5/standings');
+  await ready(page, '.team-banner .tname');
+  await expect(page.locator('.team-banner .tname')).toHaveText('Cleveland Cavaliers');
+  // wine, with the gold accent from ESPN's core team record once it arrives
+  await expect(page.locator('.team-banner')).toHaveCSS('--lc', '#860038');
+  await expect(page.locator('.team-banner')).toHaveCSS('--lc2', '#bc945c');
+  const r = await page.evaluate(() => ({
+    cavs: bannerColors({ color: '860038', alternateColor: 'bc945c' }),
+    light: bannerColors({ color: 'ffc425', alternateColor: '2f241d' }),     // a light main color: the dark alternate leads
+    both: bannerColors({ color: 'ffffff', alternateColor: 'f0f0f0' }).map(luminance),
+    none: bannerColors({}).length,
+  }));
+  expect(r.cavs).toEqual(['#860038', '#bc945c']);
+  expect(r.light).toEqual(['#2f241d', '#ffc425']);
+  expect(r.both[0]).toBeLessThanOrEqual(.18);
+  expect(r.none).toBe(2);
+});
+
+test('team banner updates its colors without replacing the focused schedule tab', async ({ page }) => {
+  const team = { id:'5', abbreviation:'CLE', displayName:'Cleveland Cavaliers', color:'860038' };
+  let releaseColors;
+  const colorsReady = new Promise(resolve => { releaseColors = resolve; });
+  await page.route(/^https:\/\/[^/]+\.api\.espn\.com\//, route => route.fulfill({ json:{ events:[] } }));
+  await page.route(/\/teams\/5\/schedule\b/, route => route.fulfill({ json:{ team, season:{ year:2027 }, events:[] } }));
+  await page.route(/sports\.core\.api\.espn\.com\/.*\/teams\/5$/, async route => {
+    await colorsReady;
+    await route.fulfill({ json:{ alternateColor:'bc945c' } });
+  });
+  try {
+    await page.goto('/#/t/nba/5/schedule');
+    const banner = page.locator('.team-banner');
+    const schedule = page.getByRole('tab', { name:'Schedule' });
+    await expect(banner).toContainText(team.displayName);
+    await expect(banner).not.toHaveAttribute('style', /#bc945c/);
+    await schedule.focus();
+    await expect(schedule).toBeFocused();
+    releaseColors();
+    await expect(banner).toHaveAttribute('style', /--lc2:\s*#bc945c/);
+    await expect(schedule).toBeFocused();
+  } finally {
+    releaseColors();
+  }
+});
