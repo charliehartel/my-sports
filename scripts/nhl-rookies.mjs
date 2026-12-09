@@ -8,7 +8,9 @@ const POSITIONS = { C:'C', L:'LW', R:'RW', D:'D', LW:'LW', RW:'RW' };
 const FINAL_STATES = new Set(['FINAL', 'OFF']);
 const PLAYING_STATES = new Set(['LIVE', 'CRIT']);
 const hasStarted = state => FINAL_STATES.has(state) || PLAYING_STATES.has(state);
-const pacificDay = new Intl.DateTimeFormat('en-US', { year:'numeric', month:'2-digit', day:'2-digit', timeZone:'America/Los_Angeles' });
+const PACIFIC = 'America/Los_Angeles';
+const pacificDay = new Intl.DateTimeFormat('en-US', { year:'numeric', month:'2-digit', day:'2-digit', timeZone:PACIFIC });
+const pacificHour = new Intl.DateTimeFormat('en-US', { hour:'numeric', hourCycle:'h23', timeZone:PACIFIC });
 const day = (now, daysAgo) => {
   const { year, month, day:date } = Object.fromEntries(pacificDay.formatToParts(now).map(p => [p.type, Number(p.value)]));
   return new Date(Date.UTC(year, month - 1, date - daysAgo)).toISOString().slice(0, 10);
@@ -146,7 +148,21 @@ export async function collectRookies(now = new Date(), request = requestStats, {
   return { season, through, previousThrough, ...(updatedAt ? { updatedAt } : {}), players };
 }
 
+export async function collectScheduledRookies(now, request = requestStats, game = requestGame){
+  // GitHub can start a scheduled run hours late. Use the Pacific time at collection.
+  if (Number(pacificHour.format(now)) >= 18) {
+    const live = await collectRookies(now, request, { live:true, game });
+    if (live) return live;
+  }
+  return collectRookies(now, request);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const data = await collectRookies(new Date(), requestStats, { live:process.argv.includes('--live') });
-  if (data) await writeFile(process.argv[2] || 'rookies.json', JSON.stringify(data) + '\n');
+  const now = new Date();
+  const data = process.argv.includes('--scheduled') ? await collectScheduledRookies(now)
+    : await collectRookies(now, requestStats, { live:process.argv.includes('--live') });
+  if (data) {
+    await writeFile(process.argv[2] || 'rookies.json', JSON.stringify(data) + '\n');
+    console.log(`Generated NHL rookie standings through ${data.through} for ${data.players.length} skaters.`);
+  }
 }

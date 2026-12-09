@@ -54,7 +54,7 @@ test('collector uses consecutive Pacific game dates and league-wide competition 
 });
 
 test('evening collector adds live and final games to yesterday once and ranks across teams', async () => {
-  const { collectRookies } = await import('../scripts/nhl-rookies.mjs');
+  const { collectRookies, collectScheduledRookies } = await import('../scripts/nhl-rookies.mjs');
   const now = new Date('2026-11-30T03:17:00Z'); // 7:17 PM Pacific on Nov 29
   const stats = (goals, assists) => ({ goals, assists, points:goals + assists });
   const rookie = (playerId, team, goals, assists, positionCode) => ({
@@ -81,7 +81,7 @@ test('evening collector adds live and final games to yesterday once and ranks ac
     if (path.includes('/101/')) return box(101, 'LIVE', 'SJS', [line(1, 'C', 1, 2), line(99, 'C', 2, 3)]);
     return box(102, 'OFF', 'BOS', [line(2, 'D', 2, 0), line(3, 'C', 0, 1)]);
   };
-  const result = await collectRookies(now, request, { live:true, game:requestGame });
+  const result = await collectScheduledRookies(now, request, requestGame);
   expect(result).toMatchObject({ through:'2026-11-29', previousThrough:'2026-11-28', updatedAt:now.toISOString() });
   expect(calls).toEqual([
     ['seasonId=20262027 and gameTypeId=2 and isRookie=1 and gameDate<="2026-11-28"', 'false'],
@@ -102,6 +102,25 @@ test('evening collector adds live and final games to yesterday once and ranks ac
   const count = calls.length;
   expect(await collectRookies(now, request, { live:true, game:async () => ({ games:[game(103, 'FUT')] }) })).toBeNull();
   expect(calls).toHaveLength(count);
+});
+
+test('scheduled collector uses the Pacific evening window and catches up on an idle night', async () => {
+  const { collectScheduledRookies } = await import('../scripts/nhl-rookies.mjs');
+  const request = async () => ({ data:[], total:0 });
+  for (const [time, through, scoreboard] of [
+    ['2026-12-09T01:59:00Z', '2026-12-07', null], // 5:59 PM PST
+    ['2026-12-09T02:00:00Z', '2026-12-07', 'score/2026-12-08'], // 6:00 PM PST, no games started
+    ['2026-12-09T08:00:00Z', '2026-12-08', null], // Midnight PST
+    ['2026-10-09T01:00:00Z', '2026-10-07', 'score/2026-10-08'], // 6:00 PM PDT
+  ]) {
+    const scoreboards = [];
+    const data = await collectScheduledRookies(new Date(time), request, async path => {
+      scoreboards.push(path);
+      return { games:[] };
+    });
+    expect(data.through, time).toBe(through);
+    expect(scoreboards, time).toEqual(scoreboard ? [scoreboard] : []);
+  }
 });
 
 test('Sharks overview keeps Stenberg pinned, includes tied top ten, and survives a failed refresh', async ({ page }) => {
