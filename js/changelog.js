@@ -1,11 +1,11 @@
 /* ---------- Change log (☰ → Change log, #/changelog) ----------
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
-   When you ship something, add an entry at the top, with who made it (by) and its PRs. Related small PRs can share one entry. */
+   When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
   { date:'2026-12-09', title:'Change log', by:['Charlie'], area:'App', prs:[126],
     why:'To see what changed in the app, and why, without digging through GitHub.',
     changes:['A Change log item at the bottom of the ☰ menu opens this list.', 'Each entry says who made it, why, and summarizes what changed, newest first.'] },
-  { date:'2026-12-09', title:'Team page banners in the team’s colors', by:['Charlie', 'Kelly'], area:'Teams', prs:[116],
+  { date:'2026-12-09', title:'Team page banners in the team’s colors', by:['Charlie'], area:'Teams', prs:[116],
     why:'Team pages had a plain header, unlike the new league banners.',
     changes:['Team pages open with a banner in the team’s main color, with stripes in its second color and the logo on a white tile.', 'Light team colors are swapped or darkened so the white text stays readable.'] },
   { date:'2026-12-08', title:'Hockey rebuilt on a shared game model', by:['Kelly'], area:'Hockey', prs:[119, 120, 121, 122, 123],

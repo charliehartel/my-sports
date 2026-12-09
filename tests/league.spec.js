@@ -245,7 +245,7 @@ test('the ☰ menu ends with a Change log that lists why and what changed, newes
   await expect(first.locator('.clog-why')).toContainText(/^Why\s+\S/);
   expect(await first.locator('.clog-what li').count()).toBeGreaterThan(0);
   // who made it
-  await expect(page.locator('.clog').filter({ hasText: 'Team page banners' }).locator('.clog-by')).toHaveText('By Charlie and Kelly');
+  await expect(page.locator('.clog').filter({ hasText: 'Team page banners' }).locator('.clog-by')).toHaveText('By Charlie'); // whoever opened the PR, not everyone who pushed to it
   await expect(page.locator('.clog').filter({ hasText: 'Chicago Fire, Sky and Stars' }).locator('.clog-by')).toHaveText('By Tim');
   // the data itself: dated, newest first, each with who, why and at least one change
   const bad = await page.evaluate(() => CHANGELOG.filter((e, i) => !/^\d{4}-\d{2}-\d{2}$/.test(e.date) || !e.title || !e.why || !e.changes?.length || !e.by?.length
