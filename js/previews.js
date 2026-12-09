@@ -6,15 +6,7 @@ const previewInjuries = injuries => (injuries || []).map(t => ({ ...t,
 function renderPreview(g){
   if (g.league === 'nhl') return nhlPreview(g);
   if (pxFamily(g.league)) return pxPreview(g);
-  const s = g.s, out = [];
-  const date = new Date(g.comp.date);
-  const odds = s.pickcenter?.[0];
-  out.push(`<div class="box"><h3>Game info</h3><dl class="kv">
-    <dt>Start</dt><dd>${esc(fmtDay(date))}, ${esc(fmtTime(date))}</dd>
-    ${s.gameInfo?.venue?.fullName ? `<dt>Venue</dt><dd>${esc(s.gameInfo.venue.fullName)}${s.gameInfo.venue.address?.city ? ', ' + esc(s.gameInfo.venue.address.city) : ''}</dd>` : ''}
-    ${bcOf(g.comp) ? `<dt>TV</dt><dd>${esc(bcOf(g.comp))}</dd>` : ''}
-    ${odds?.details ? `<dt>Line</dt><dd>${esc(odds.details)}${odds.overUnder ? ` · O/U ${esc(odds.overUnder)}` : ''}</dd>` : ''}
-  </dl></div>`);
+  const s = g.s, out = [previewInfo(g), previewMatchup(g)];
   const ld = leaders(g); if (ld) out.push(ld.replace('Top performers', 'Season leaders'));
   const inj = previewInjuries(s.injuries);
   if (inj.length) out.push(`<div class="box"><h3>Injury report</h3><div class="two">${inj.map(t => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.team?.displayName)}</div>
@@ -23,6 +15,79 @@ function renderPreview(g){
   if (ser?.summary) out.push(`<div class="box"><h3>${ser.type === 'head-to-head' ? 'Head-to-head' : 'Regular season series'}</h3><div>${esc(ser.summary)}</div></div>`);
   if (g.state === 'pre') out.push(`<div class="note">Box score, gamecast and play-by-play appear here once the game starts. This page checks for the start every minute in the last hour before the game.</div>`);
   return out.join('');
+}
+
+const PREVIEW_TEAM_STATS = {
+  nhl:[['avgGoals', 'Goals / game'], ['avgGoalsAgainst', 'Goals allowed / game'], ['powerPlayPct', 'Power play', '%'], ['penaltyKillPct', 'Penalty kill', '%']],
+  nba:[['avgPoints', 'Points / game'], ['avgPointsAgainst', 'Points allowed / game'], ['threePointFieldGoalPct', '3-point shooting', '%'], ['avgRebounds', 'Rebounds / game']],
+  nfl:[['totalPointsPerGame', 'Points / game'], ['totalPointsPerGameAllowed', 'Points allowed / game'], ['yardsPerGame', 'Yards / game'], ['yardsPerGameAllowed', 'Yards allowed / game']],
+};
+const PREVIEW_RESULTS = { W:'Win', L:'Loss', OTL:'Overtime loss', T:'Tie', D:'Draw' };
+function previewRecentGames(g, teamId){
+  const group = g.s.lastFiveGames?.find(row => String(row.team?.id) === teamId);
+  const before = Date.parse(g.comp.date), seen = new Set();
+  const games = [];
+  for (const e of group?.events || []) {
+    const date = Date.parse(e.gameDate), id = String(e.id ?? '');
+    const scoreType = String(e.score ?? '').match(/\b(?:\d*OT|SO)\b/i)?.[0]?.toUpperCase();
+    const result = isHockey(g.league) && e.gameResult === 'L' && scoreType ? 'OTL' : e.gameResult;
+    if (!(date < before) || id === String(g.id) || !Object.hasOwn(PREVIEW_RESULTS, result) || (id && seen.has(id))) continue;
+    if (id) seen.add(id);
+    const home = String(e.homeTeamId) === teamId;
+    const [scored, allowed] = home ? [e.homeTeamScore, e.awayTeamScore] : [e.awayTeamScore, e.homeTeamScore];
+    games.push({ id, date, result, scoreType, scored:num(scored), allowed:num(allowed),
+      opponent:e.opponent?.abbreviation || e.opponent?.displayName, at:e.atVs });
+  }
+  return games.sort((a, b) => b.date - a.date).slice(0, 5);
+}
+function previewForm(g, team, recent, stats){
+  const counts = recent.reduce((out, r) => { out[r.result] = (out[r.result] || 0) + 1; return out; }, {});
+  const record = Object.keys(PREVIEW_RESULTS).filter(result => counts[result]).map(result => `${counts[result]} ${result}`).join(' · ');
+  const outcome = r => r.result === 'OTL' ? 'L' : r.result;
+  const first = recent[0] && outcome(recent[0]), split = recent.findIndex(r => outcome(r) !== first);
+  const streak = streakText(stats?.get('streak')?.displayValue) || (first
+    ? streakText(first + (split < 0 ? recent.length : split)).replace(/5 straight/, '5+ straight') : '');
+  const badges = recent.map(r => {
+    const score = r.scored != null && r.allowed != null ? `${r.scored}–${r.allowed}${r.scoreType ? ' ' + r.scoreType : ''}` : '';
+    const result = r.result === 'OTL' && r.scoreType === 'SO' ? 'Shootout loss' : PREVIEW_RESULTS[r.result];
+    const label = [result, score, r.opponent && `${r.at === '@' ? 'at' : 'vs'} ${r.opponent}`, fmtDay(new Date(r.date))].filter(Boolean).join(' · ');
+    const style = `matchup-result result-${r.result}`;
+    return r.id ? `<a href="#/g/${esc(g.league)}/${esc(r.id)}" class="${style}" aria-label="${esc(label)}" title="${esc(label)}">${r.result}</a>`
+      : `<span class="${style}" title="${esc(label)}">${r.result}</span>`;
+  }).join('');
+  return `<div><div class="teamhead">${img(logoOf(team), 'logo')}${esc(team.shortDisplayName || team.displayName)}</div>
+    ${record ? `<div class="matchup-record"><span class="small">Last ${recent.length}</span><b>${record}</b></div>
+      <div class="matchup-results" aria-label="Recent results, newest first">${badges}</div>` : '<div class="small">Recent results unavailable.</div>'}
+    ${streak ? `<div class="small matchup-streak">${esc(streak)}</div>` : ''}</div>`;
+}
+function previewMatchup(g){
+  const teams = [g.away?.team, g.home?.team];
+  if (teams.some(t => t?.id == null)) return '';
+  const recent = teams.map(t => previewRecentGames(g, String(t.id)));
+  // A game in progress replaces these season comparisons with its own box score.
+  const stats = teams.map(t => {
+    if (g.state !== 'pre') return new Map();
+    const box = g.s.boxscore?.teams?.find(row => String(row.team?.id) === String(t.id));
+    return new Map((box?.statistics || []).map(stat => [stat.name, stat]));
+  });
+  const leagueStats = g.state === 'pre' ? PREVIEW_TEAM_STATS[fam(g.league)] || [] : [];
+  const rows = leagueStats.map(([key, label, unit]) => {
+    const cells = teams.map((t, i) => {
+      const ranked = g.league === 'nhl' ? view.nx?.teamStats?.[t.id]?.[key] : null;
+      const stat = stats[i].get(key), value = ranked?.v ?? stat?.displayValue;
+      if (num(value) == null) return '';
+      const rank = ranked?.rank ?? stat?.rankDisplayValue;
+      const suffix = unit && !String(value).endsWith(unit) ? unit : '';
+      return `<b>${esc(value)}${suffix}</b>${rank ? `<div class="small">${esc(leagueRankText(g.league, String(rank)))}</div>` : ''}`;
+    });
+    return cells.some(Boolean) ? `<tr><th scope="row">${label}</th>${cells.map(cell => `<td>${cell || '—'}</td>`).join('')}</tr>` : '';
+  }).join('');
+  const form = recent.some(r => r.length) || stats.some(s => streakText(s.get('streak')?.displayValue));
+  if (!form && !rows) return '';
+  return `<div class="box preview-matchup"><h3>Team matchup</h3>
+    ${form ? `<div class="matchup-form">${teams.map((t, i) => previewForm(g, t, recent[i], stats[i])).join('')}</div>` : ''}
+    ${rows ? `<div class="tablewrap"><table aria-label="Season team comparison"><thead><tr><th scope="col">Season stats</th>
+      ${teams.map(t => `<th scope="col">${esc(t.abbreviation || t.displayName)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>` : ''}</div>`;
 }
 
 /* ---------- NHL preview ---------- */
@@ -43,6 +108,18 @@ async function loadNhlExtra(g, state){
   const alive = () => isCurrentGame(game);
   const redraw = () => { if (alive() && ['preview', 'box', 'gamecast', 'summary'].includes(view.tab)) renderGame(); };
   const sides = nhlSides(g);
+  if (!x.teamsStarted) {
+    x.teamsStarted = true;
+    x.teamStats ||= {};
+    Promise.all(sides.map(async t => {
+      try {
+        const d = await getJSON(`${NHL_CORE}/seasons/${season}/types/${stype}/teams/${t.id}/statistics`);
+        const r = {};
+        for (const c of d.splits?.categories || []) for (const st of c.stats || []) if (!(st.name in r)) r[st.name] = { v:st.displayValue, rank:st.rankDisplayValue };
+        x.teamStats[t.id] = r;
+      } catch {}
+    })).then(redraw);
+  }
   // Recheck at puck drop even after a recent pregame fetch. Once live, retry teams whose scratches are still missing.
   const pre = state === 'pre', now = Date.now();
   const due = sides.filter(({ id:tid }) => {
@@ -69,18 +146,6 @@ async function loadNhlExtra(g, state){
   if (nhlLinesDue(x, state, hockeyGoals(hockeyGame(g)))) {
     x.linesBusy = true;
     nhlLoadLines(id).catch(() => {}).finally(() => { x.linesBusy = false; redraw(); });
-  }
-  if (!x.teamsStarted) {
-    x.teamsStarted = true;
-    x.teamStats ||= {};
-    Promise.all(sides.map(async t => {
-      try {
-        const d = await getJSON(`${NHL_CORE}/seasons/${season}/types/${stype}/teams/${t.id}/statistics`);
-        const r = {};
-        for (const c of d.splits?.categories || []) for (const st of c.stats || []) if (!(st.name in r)) r[st.name] = { v:st.displayValue, rank:st.rankDisplayValue };
-        x.teamStats[t.id] = r;
-      } catch {}
-    })).then(redraw);
   }
   if (!x.playersStarted) {
     x.playersStarted = true;
@@ -425,13 +490,8 @@ function previewInfo(g){
   </dl></div>`;
 }
 function nhlPreview(g){
-  const s = g.s, date = new Date(g.comp.date), odds = s.pickcenter?.[0];
-  return [`<div class="box"><h3>Game info</h3><dl class="kv">
-    <dt>Start</dt><dd>${esc(fmtDay(date))}, ${esc(fmtTime(date))}</dd>
-    ${s.gameInfo?.venue?.fullName ? `<dt>Venue</dt><dd>${esc(s.gameInfo.venue.fullName)}${s.gameInfo.venue.address?.city ? ', ' + esc(s.gameInfo.venue.address.city) : ''}</dd>` : ''}
-    ${bcOf(g.comp) ? `<dt>TV</dt><dd>${esc(bcOf(g.comp))}</dd>` : ''}
-    ${odds?.details ? `<dt>Line</dt><dd>${esc(odds.details)}${odds.overUnder ? ` · O/U ${esc(odds.overUnder)}` : ''}</dd>` : ''}
-  </dl></div>`, g.state === 'pre' ? nhlGoalies(g) : '', nhlOutTonight(g), nhlLeaders(g), nhlStreaks(g), nhlMilestones(g), previewSeries(g), // goalie guesses only before the game; after that the starters are in the box score
+  return [previewInfo(g), previewMatchup(g), g.state === 'pre' ? nhlGoalies(g) : '', // after puck drop, the starters are in the box score
+  nhlOutTonight(g), nhlLeaders(g), nhlStreaks(g), nhlMilestones(g), previewSeries(g),
   g.state === 'pre' ? `<div class="note">Box score, gamecast and play-by-play appear once the game starts.</div>` : ''].join('');
 }
 // Box score footer: each team's scratches, once ESPN lists them.
@@ -842,6 +902,6 @@ function pxMilestones(g){
     `<li><div class="top">${img(logoOf(m.t.team), 'logo', '')}<span class="nm">${esc(m.p.name)}</span><span class="small">${esc(m.p.pos || '')}</span>${m.now ? '<span class="tagx hot">This game</span>' : ''}</div><div class="meta">${esc(m.text)}</div></li>`).join('')}</ul></div>`;
 }
 function pxPreview(g){
-  return [previewInfo(g), pxOut(g), pxLeaders(g), pxStreaks(g), pxMilestones(g), previewSeries(g),
+  return [previewInfo(g), previewMatchup(g), pxOut(g), pxLeaders(g), pxStreaks(g), pxMilestones(g), previewSeries(g),
     g.state === 'pre' ? `<div class="note">Box score, gamecast and play-by-play appear here once the game starts. This page checks for the start every minute in the last hour before the game.</div>` : ''].join('');
 }
