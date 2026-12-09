@@ -244,8 +244,11 @@ test('the ☰ menu ends with a Change log that lists why and what changed, newes
   const first = page.locator('.clog').first();
   await expect(first.locator('.clog-why')).toContainText(/^Why\s+\S/);
   expect(await first.locator('.clog-what li').count()).toBeGreaterThan(0);
-  // the data itself: dated, newest first, each with a why and at least one change
-  const bad = await page.evaluate(() => CHANGELOG.filter((e, i) => !/^\d{4}-\d{2}-\d{2}$/.test(e.date) || !e.title || !e.why || !e.changes?.length
+  // who made it
+  await expect(page.locator('.clog').filter({ hasText: 'Team page banners' }).locator('.clog-by')).toHaveText('By Charlie and Kelly');
+  await expect(page.locator('.clog').filter({ hasText: 'Chicago Fire, Sky and Stars' }).locator('.clog-by')).toHaveText('By Tim');
+  // the data itself: dated, newest first, each with who, why and at least one change
+  const bad = await page.evaluate(() => CHANGELOG.filter((e, i) => !/^\d{4}-\d{2}-\d{2}$/.test(e.date) || !e.title || !e.why || !e.changes?.length || !e.by?.length
     || (i && e.date > CHANGELOG[i - 1].date)).map(e => e.title));
   expect(bad).toEqual([]);
   await expect(page.locator('.clog')).toHaveCount(await page.evaluate(() => CHANGELOG.length));

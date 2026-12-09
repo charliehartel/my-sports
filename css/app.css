@@ -577,7 +577,9 @@ table.roster td:not(:first-child),table.roster th:not(:first-child){text-align:l
 .clog-why b{color:var(--text);margin-right:4px}
 .clog-what{margin:0;padding-left:20px}
 .clog-what li{margin:3px 0}
-.clog-prs{margin-top:8px;font-size:12px;display:flex;flex-wrap:wrap;gap:6px}
+.clog-foot{margin-top:10px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;font-size:12px}
+.clog-by{font-weight:700;color:var(--muted)}
+.clog-prs{display:flex;flex-wrap:wrap;gap:6px}
 .clog-prs a{color:var(--faint);text-decoration:none}
 .clog-prs a:hover{color:var(--accent);text-decoration:underline}
 /* league and team pages: a banner in the league's or team's colors, with an accent stripe and the logo on a white tile */
