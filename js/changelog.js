@@ -2,6 +2,9 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
+  { date:'2026-12-09', title:'Recent team form in game previews', by:['Kelly'], area:'Previews', prs:[128],
+    why:'To see how both teams are playing before the game starts.',
+    changes:['The Team matchup card shows each team’s last five results and streak, with links to the games.', 'Compare season stats side by side, with league ranks where ESPN supplies them.'] },
   { date:'2026-12-09', title:'Change log', by:['Charlie'], area:'App', prs:[126],
     why:'To see what changed in the app, and why, without digging through GitHub.',
     changes:['A Change log item at the bottom of the ☰ menu opens this list.', 'Each entry says who made it, why, and summarizes what changed, newest first.'] },
