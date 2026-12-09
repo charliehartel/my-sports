@@ -39,7 +39,8 @@ let lview = {};
 function setupLeagueMenu(){
   const btn = $('#menu-btn'), drawer = $('#drawer'), scrim = $('#scrim');
   $('#league-list').innerHTML = `<li><a href="#/" data-home><img class="lbadge" src="icon-180.png" alt=""><span class="lname">My teams</span></a></li>` + LEAGUE_MENU.map(([key, name, sport]) =>
-    `<li><a href="#/l/${key}" data-league="${key}" style="${leagueStyle(key)}">${leagueLogo(key, 'lbadge')}<span class="lname">${esc(name)}</span><span class="dsport">${esc(sport)}</span></a></li>`).join('');
+    `<li><a href="#/l/${key}" data-league="${key}" style="${leagueStyle(key)}">${leagueLogo(key, 'lbadge')}<span class="lname">${esc(name)}</span><span class="dsport">${esc(sport)}</span></a></li>`).join('')
+    + `<li class="drawer-foot"><a href="#/changelog" data-changelog><span class="lbadge lbadge-icon" aria-hidden="true">${CHANGELOG_ICON}</span><span class="lname">Change log</span></a></li>`;
   const setOpen = open => {
     drawer.classList.toggle('open', open);
     scrim.classList.toggle('open', open);
@@ -47,7 +48,7 @@ function setupLeagueMenu(){
     btn.setAttribute('aria-expanded', String(open));
     if (open) {
       const r = currentRoute();
-      drawer.querySelectorAll('a').forEach(a => a.setAttribute('aria-current', String(r.name === 'league' ? a.dataset.league === r.league : r.name === 'home' && a.hasAttribute('data-home'))));
+      drawer.querySelectorAll('a').forEach(a => a.setAttribute('aria-current', String(r.name === 'league' ? a.dataset.league === r.league : r.name === 'changelog' ? a.hasAttribute('data-changelog') : r.name === 'home' && a.hasAttribute('data-home'))));
       (drawer.querySelector('[aria-current="true"]') || drawer.querySelector('a')).focus();
     }
   };

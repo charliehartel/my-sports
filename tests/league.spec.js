@@ -1,7 +1,7 @@
 // The leagues menu (☰) and league pages: schedule, standings, and league-wide stats with advanced stats.
 const { test, expect, ready } = require('./helpers');
 
-const MENU = ['My teams', 'NFL', 'NBA', 'NHL', 'MLB', 'WNBA', 'PWHL', 'College Football', 'MLS', 'NWSL'];
+const MENU = ['My teams', 'NFL', 'NBA', 'NHL', 'MLB', 'WNBA', 'PWHL', 'College Football', 'MLS', 'NWSL', 'Change log'];
 
 test('the ☰ menu opens on the left, lists the leagues, and closes', async ({ page }) => {
   await page.goto('/#/');
@@ -228,4 +228,28 @@ test('a game\'s link back to the league schedule survives a reload', async ({ pa
   await expect(page.locator('a.back')).toHaveText('← NBA schedule');
   await page.locator('a.back').click();
   await expect(page).toHaveURL(/#\/l\/nba\/schedule$/);
+});
+
+test('the ☰ menu ends with a Change log that lists why and what changed, newest first', async ({ page }) => {
+  await page.goto('/#/');
+  await ready(page, '.qteam');
+  await page.click('#menu-btn');
+  const item = page.locator('#league-list li').last().locator('a');
+  await expect(item).toHaveText('Change log');
+  await expect(item.locator('svg')).toHaveCount(1);
+  await item.click();
+  await expect(page).toHaveURL(/#\/changelog$/);
+  await ready(page, '.clog');
+  await expect(page.locator('.clog-hero .tname')).toHaveText('Change log');
+  const first = page.locator('.clog').first();
+  await expect(first.locator('.clog-why')).toContainText(/^Why\s+\S/);
+  expect(await first.locator('.clog-what li').count()).toBeGreaterThan(0);
+  // the data itself: dated, newest first, each with a why and at least one change
+  const bad = await page.evaluate(() => CHANGELOG.filter((e, i) => !/^\d{4}-\d{2}-\d{2}$/.test(e.date) || !e.title || !e.why || !e.changes?.length
+    || (i && e.date > CHANGELOG[i - 1].date)).map(e => e.title));
+  expect(bad).toEqual([]);
+  await expect(page.locator('.clog')).toHaveCount(await page.evaluate(() => CHANGELOG.length));
+  // the menu marks it as the current page
+  await page.click('#menu-btn');
+  await expect(page.locator('[data-changelog]')).toHaveAttribute('aria-current', 'true');
 });
