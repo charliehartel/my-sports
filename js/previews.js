@@ -44,10 +44,10 @@ function previewRecentGames(g, teamId){
 }
 function previewRest(previous, next){
   if (previous == null || !Number.isFinite(next)) return '';
-  // Use local calendar dates so a late puck drop or a DST change can't shift the rest count.
+  // Use Eastern schedule dates so travel or a DST change can't shift the rest count.
   const calendarDate = time => {
-    const d = new Date(time);
-    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+    const { year, month, day } = etParts(new Date(time));
+    return Date.UTC(+year, +month - 1, +day);
   };
   const gap = (calendarDate(next) - calendarDate(previous)) / (24 * H);
   if (gap === 1) return 'Back-to-back';

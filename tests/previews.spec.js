@@ -64,6 +64,15 @@ test('NHL preview compares recent form, streaks, and ranked team stats', async (
   expect(await matchup.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test.describe('Pregame rest outside the schedule timezone', () => {
+  test.use({ timezoneId:'UTC' });
+  test('counts Eastern game dates for a viewer in UTC', async ({ page }) => {
+    await page.goto('/#/changelog');
+    const rest = await page.evaluate(() => previewRest(Date.parse('2026-12-08T18:00:00Z'), Date.parse('2026-12-10T03:00:00Z')));
+    expect(rest).toBe('Back-to-back');
+  });
+});
+
 for (const [league, id, rankLeague] of [['nba', '9', 'NBA'], ['nfl', '25', 'NFL'], ['college-football', '24', 'FBS']]) {
   test(`${league} preview: leaders with league ranks and streaks`, async ({ page }) => {
     await page.goto(`/?view=bayarea#/t/${league}/${id}/schedule`);
