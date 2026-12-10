@@ -22,6 +22,8 @@ const PREVIEW_TEAM_STATS = {
   nba:[['avgPoints', 'Points / game'], ['avgPointsAgainst', 'Points allowed / game'], ['threePointFieldGoalPct', '3-point shooting', '%'], ['avgRebounds', 'Rebounds / game']],
   nfl:[['totalPointsPerGame', 'Points / game'], ['totalPointsPerGameAllowed', 'Points allowed / game'], ['yardsPerGame', 'Yards / game'], ['yardsPerGameAllowed', 'Yards allowed / game']],
 };
+const PREVIEW_LOWER_IS_BETTER = new Set(['avgGoalsAgainst', 'avgPointsAgainst', 'totalPointsPerGameAllowed', 'yardsPerGameAllowed']);
+const NHL_PREVIEW_TEAMS = 32;
 const PREVIEW_RESULTS = { W:'Win', L:'Loss', OTL:'Overtime loss', T:'Tie', D:'Draw' };
 function previewRecentGames(g, teamId){
   const group = g.s.lastFiveGames?.find(row => String(row.team?.id) === teamId);
@@ -40,6 +42,18 @@ function previewRecentGames(g, teamId){
   }
   return games.sort((a, b) => b.date - a.date).slice(0, 5);
 }
+function previewRest(previous, next){
+  if (previous == null || !Number.isFinite(next)) return '';
+  // Use Eastern schedule dates so travel or a DST change can't shift the rest count.
+  const calendarDate = time => {
+    const { year, month, day } = etParts(new Date(time));
+    return Date.UTC(+year, +month - 1, +day);
+  };
+  const gap = (calendarDate(next) - calendarDate(previous)) / (24 * H);
+  if (gap === 1) return 'Back-to-back';
+  const days = Math.max(0, gap - 1);
+  return `${days} ${days === 1 ? 'day' : 'days'} of rest`;
+}
 function previewForm(g, team, recent, stats){
   const counts = recent.reduce((out, r) => { out[r.result] = (out[r.result] || 0) + 1; return out; }, {});
   const record = Object.keys(PREVIEW_RESULTS).filter(result => counts[result]).map(result => `${counts[result]} ${result}`).join(' · ');
@@ -47,6 +61,9 @@ function previewForm(g, team, recent, stats){
   const first = recent[0] && outcome(recent[0]), split = recent.findIndex(r => outcome(r) !== first);
   const streak = streakText(stats?.get('streak')?.displayValue) || (first
     ? streakText(first + (split < 0 ? recent.length : split)).replace(/5 straight/, '5+ straight') : '');
+  const rest = previewRest(recent[0]?.date, Date.parse(g.comp.date));
+  const context = [streak && `<span class="matchup-streak">${esc(streak)}</span>`,
+    rest && `<span class="matchup-rest">${esc(rest)}</span>`].filter(Boolean).join(' ');
   const badges = recent.map(r => {
     const score = r.scored != null && r.allowed != null ? `${r.scored}–${r.allowed}${r.scoreType ? ' ' + r.scoreType : ''}` : '';
     const result = r.result === 'OTL' && r.scoreType === 'SO' ? 'Shootout loss' : PREVIEW_RESULTS[r.result];
@@ -58,7 +75,17 @@ function previewForm(g, team, recent, stats){
   return `<div><div class="teamhead">${img(logoOf(team), 'logo')}${esc(team.shortDisplayName || team.displayName)}</div>
     ${record ? `<div class="matchup-record"><span class="small">Last ${recent.length}</span><b>${record}</b></div>
       <div class="matchup-results" aria-label="Recent results, newest first">${badges}</div>` : '<div class="small">Recent results unavailable.</div>'}
-    ${streak ? `<div class="small matchup-streak">${esc(streak)}</div>` : ''}</div>`;
+    ${context ? `<div class="small matchup-context">${context}</div>` : ''}</div>`;
+}
+function nhlPreviewScoring(standings){
+  const teams = {};
+  for (const { id, st } of standingsLeaves(standings).flatMap(group => standRows(group.standings.entries))) {
+    const gp = st.gamesPlayed?.value, goals = st.pointsFor?.value, shootoutWins = st.shootoutWins?.value;
+    if (id === 'undefined' || ![gp, goals, shootoutWins].every(Number.isFinite) || gp <= 0 || goals < shootoutWins) continue;
+    // ESPN standings award a goal for winning a shootout. The scoring average excludes it.
+    teams[id] = { gpg:(goals - shootoutWins) / gp };
+  }
+  return Object.keys(teams).length === NHL_PREVIEW_TEAMS ? teams : null;
 }
 function previewMatchup(g){
   const teams = [g.away?.team, g.home?.team];
@@ -71,16 +98,33 @@ function previewMatchup(g){
     return new Map((box?.statistics || []).map(stat => [stat.name, stat]));
   });
   const leagueStats = g.state === 'pre' ? PREVIEW_TEAM_STATS[fam(g.league)] || [] : [];
+  const nhlRegular = g.league === 'nhl' && Number(g.s.header?.season?.type ?? 2) === 2;
   const rows = leagueStats.map(([key, label, unit]) => {
-    const cells = teams.map((t, i) => {
+    const values = teams.map((t, i) => {
       const ranked = g.league === 'nhl' ? view.nx?.teamStats?.[t.id]?.[key] : null;
-      const stat = stats[i].get(key), value = ranked?.v ?? stat?.displayValue;
-      if (num(value) == null) return '';
-      const rank = ranked?.rank ?? stat?.rankDisplayValue;
-      const suffix = unit && !String(value).endsWith(unit) ? unit : '';
-      return `<b>${esc(value)}${suffix}</b>${rank ? `<div class="small">${esc(leagueRankText(g.league, String(rank)))}</div>` : ''}`;
+      const stat = stats[i].get(key);
+      if (nhlRegular && key === 'avgGoals' && !ranked?.rank && !stat?.rankDisplayValue) {
+        const scoring = view.nx?.matchupScoring, rk = nhlRank(scoring, t.id, 'gpg');
+        if (rk) return { value:scoring[t.id].gpg.toFixed(2), rank:`${rk.tied ? 'Tied-' : ''}${ordinal(rk.rank)}` };
+      }
+      if (num(ranked?.v) == null) return { value:stat?.displayValue, rank:stat?.rankDisplayValue };
+      const rank = ranked.rank || (num(ranked.v) === num(stat?.displayValue) ? stat?.rankDisplayValue : '');
+      return { value:ranked.v, rank };
     });
-    return cells.some(Boolean) ? `<tr><th scope="row">${label}</th>${cells.map(cell => `<td>${cell || '—'}</td>`).join('')}</tr>` : '';
+    const numbers = values.map(({ value }) => num(value));
+    if (numbers.every(n => n == null)) return '';
+    const cells = values.map(({ value, rank }, i) => {
+      const n = numbers[i], other = numbers[1 - i];
+      if (n == null) return '<td>—</td>';
+      const edge = other != null && (PREVIEW_LOWER_IS_BETTER.has(key) ? n < other : n > other);
+      const place = Number(String(rank ?? '').match(/\d+/)?.[0]);
+      const tier = nhlRegular && place >= 1 && place <= NHL_PREVIEW_TEAMS
+        ? place <= 5 ? 'top' : place > NHL_PREVIEW_TEAMS - 5 ? 'bottom' : '' : '';
+      const suffix = unit && !String(value).endsWith(unit) ? unit : '';
+      const mark = edge ? '<span class="matchup-edge" title="Better in this matchup" aria-hidden="true">✓</span><span class="visually-hidden">Better in this matchup </span>' : '';
+      return `<td>${mark}<b>${esc(value)}${suffix}</b>${rank ? `<div class="small matchup-rank ${tier}">${esc(leagueRankText(g.league, String(rank)))}</div>` : ''}</td>`;
+    });
+    return `<tr><th scope="row">${label}</th>${cells.join('')}</tr>`;
   }).join('');
   const form = recent.some(r => r.length) || stats.some(s => streakText(s.get('streak')?.displayValue));
   if (!form && !rows) return '';
@@ -108,6 +152,13 @@ async function loadNhlExtra(g, state){
   const alive = () => isCurrentGame(game);
   const redraw = () => { if (alive() && ['preview', 'box', 'gamecast', 'summary'].includes(view.tab)) renderGame(); };
   const sides = nhlSides(g);
+  if (state === 'pre' && season && Number(stype) === 2 && !x.matchupScoring && !x.matchupScoringPending) {
+    x.matchupScoringPending = true;
+    getStandings('nhl', season).then(({ value }) => {
+      x.matchupScoring = nhlPreviewScoring(value);
+      if (x.matchupScoring) redraw();
+    }).catch(() => {}).finally(() => { x.matchupScoringPending = false; });
+  }
   if (!x.teamsStarted) {
     x.teamsStarted = true;
     x.teamStats ||= {};
