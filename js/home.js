@@ -377,15 +377,15 @@ function standingsByTeam(league, d){
         : league === 'pwhl' ? overviewRecord(league, r)
         : league === 'nhl' ? `${r.w}-${r.l}-${otl}, ${r.st.points?.value ?? (2 * r.w + otl)} PTS`
         : isSoccer(league) ? `${r.w}-${r.l}-${r.t}, ${r.st.points?.value ?? (3 * r.w + r.t)} PTS` : r.t ? `${r.w}-${r.l}-${r.t}` : `${r.w}-${r.l}`;
-      out.set(r.id, { record, rank:group ? `${ordinal(i + 1)} in ${group}` : '', streak:streakText(r.st.streak?.displayValue) });
+      out.set(r.id, { record, rank:group ? `${ordinal(i + 1)} in ${group}` : '', streak:streakText(r.st.streak?.displayValue), gp:r.gp });
     });
   }
   return out;
 }
-async function loadCardStandings(g){
+async function loadCardStandings(g, maxAge = STANDINGS_MS){
   const { league, season } = g;
   const key = cardStandingsKey(g);
-  const snapshot = await getStandings(league, season), { value, at } = snapshot;
+  const snapshot = await getStandings(league, season, maxAge), { value, at } = snapshot;
   const current = cardStandings.get(key);
   if (current?.data !== value || current.snapshot?.stale !== snapshot.stale) {
     cardStandings.set(key, { data:value, at, snapshot, value:standingsByTeam(league, value) });
@@ -422,10 +422,28 @@ function loadSoccerCardForm(g, id){
     return soccerScheduleStreak(d.events.filter(e => !e.season?.year || Number(e.season.year) === Number(season)), id);
   });
 }
+// Games in a scoreboard record ("1-1-0", "14-18-3", "10-5"), or null
+const recordGames = rec => /^\d+(?:-\d+)+$/.test(String(rec || '').trim()) ? String(rec).trim().split('-').reduce((n, x) => n + Number(x), 0) : null;
+const CARD_STANDINGS_LAG_MS = 60e3, CARD_GAME_LENGTH_MS = 3 * 3600e3;
+// Standings behind a finished game: the scoreboard's record already counts it and the standings don't yet (ESPN
+// updates standings after the final, sometimes much later). Without a record, standings fetched before the game
+// could have ended count as behind.
+function cardStandingsBehind(g){
+  if (g.state !== 'post') return false;
+  const entry = cardStandings.get(cardStandingsKey(g));
+  if (!entry) return false;
+  return [g.away, g.home].some(s => {
+    const games = recordGames(s?.record), row = s?.id ? entry.value?.get(String(s.id)) : null;
+    if (games != null && row?.gp != null) return games > row.gp;
+    return entry.at != null && entry.at < +g.date + CARD_GAME_LENGTH_MS && Date.now() - +g.date < 12 * 3600e3;
+  });
+}
 // Only request information for cards that can appear on the home page, even if the only game is already final.
+// Standings behind a finished game are checked again every minute until they count it.
 async function fillCardStandings(games){
   const cards = Object.values(buckets(games, 'all')).flat().filter(cardHasStandings);
   const standings = new Map(cards.map(g => [cardStandingsKey(g), g]));
+  const behind = new Set(cards.filter(cardStandingsBehind).map(cardStandingsKey));
   const forms = new Map();
   for (const g of cards.filter(g => isSoccer(g.league))) for (const s of [g.away, g.home]) {
     if (s.id) forms.set(soccerFormKey(g, s.id), [g, String(s.id)]);
@@ -437,11 +455,17 @@ async function fillCardStandings(games){
     if (cache.get(key)?.value !== before) changed = true;
   };
   await Promise.allSettled([
-    ...[...standings].map(([key, g]) => refresh(cardStandings, key, () => loadCardStandings(g))),
+    ...[...standings].map(([key, g]) => refresh(cardStandings, key, () => loadCardStandings(g, behind.has(key) ? CARD_STANDINGS_LAG_MS : STANDINGS_MS))),
     ...[...forms].map(([key, [g, id]]) => refresh(cardSoccerForm, key, () => loadSoccerCardForm(g, id))),
   ]);
+  // still behind: look again in a minute (the scoreboard itself polls only every few minutes once games are over)
+  clearTimeout(cardStandingsTimer);
+  if (cards.some(cardStandingsBehind)) cardStandingsTimer = setTimeout(() => {
+    if (homeActive?.() && !document.hidden) fillCardStandings(games).then(again => { if (again) redrawHome(); });
+  }, CARD_STANDINGS_LAG_MS);
   return changed;
 }
+let cardStandingsTimer = null;
 function teamRow(s, g){
   const showScore = g.state !== 'pre' && s.score != null;
   const cls = g.state === 'post' && showScore ? (s.winner ? 'win' : 'lose') : '';
