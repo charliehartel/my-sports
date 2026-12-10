@@ -2,9 +2,12 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-09', title:'Standings on game cards update after the final', by:['Kelly'], area:'Home', prs:[130],
+  { date:'2026-12-10', title:'Standings on game cards update after the final', by:['Kelly'], area:'Home', prs:[130],
     why:'After a game ended, its cards kept showing both teams’ records from before the game for up to half an hour, longer when ESPN was slow to update standings.',
     changes:['When a finished game isn’t in the standings yet, the cards check again every minute until it is.'] },
+  { date:'2026-12-09', title:'Team matchup ranks, edges and rest', by:['Kelly'], area:'Previews', prs:[129],
+    why:'To see who has the edge in each stat and how much rest each team had.',
+    changes:['NHL previews now rank goals per game and color top-five and bottom-five league ranks.', 'The better value gets a checkmark, and recent form shows rest days or a back-to-back.'] },
   { date:'2026-12-09', title:'Recent team form in game previews', by:['Kelly'], area:'Previews', prs:[128],
     why:'To see how both teams are playing before the game starts.',
     changes:['The Team matchup card shows each team’s last five results and streak, with links to the games.', 'Compare season stats side by side, with league ranks where ESPN supplies them.'] },

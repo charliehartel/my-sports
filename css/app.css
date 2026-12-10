@@ -195,6 +195,14 @@ td.pl{max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .preview-matchup td{width:28%;vertical-align:top}
 .preview-matchup tbody th{background:inherit}
 .preview-matchup th{white-space:normal}
+.matchup-edge{color:color-mix(in srgb,var(--good) 75%,var(--text));font-size:12px;font-weight:700;margin-right:5px}
+.matchup-rank.top{color:color-mix(in srgb,var(--good) 75%,var(--text));font-weight:700}
+.matchup-rank.bottom{color:color-mix(in srgb,var(--live) 75%,var(--text));font-weight:700}
+.matchup-streak + .matchup-rest::before{content:" · "}
+@media (max-width:480px){
+  .matchup-rest{display:block}
+  .matchup-streak + .matchup-rest::before{content:none}
+}
 @media (max-width:380px){
   .matchup-form{gap:8px}
   .matchup-form .teamhead{min-height:2.4em}
