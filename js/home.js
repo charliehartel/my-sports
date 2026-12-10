@@ -458,14 +458,20 @@ async function fillCardStandings(games){
     ...[...standings].map(([key, g]) => refresh(cardStandings, key, () => loadCardStandings(g, behind.has(key) ? CARD_STANDINGS_LAG_MS : STANDINGS_MS))),
     ...[...forms].map(([key, [g, id]]) => refresh(cardSoccerForm, key, () => loadSoccerCardForm(g, id))),
   ]);
-  // still behind: look again in a minute (the scoreboard itself polls only every few minutes once games are over)
-  clearTimeout(cardStandingsTimer);
-  if (cards.some(cardStandingsBehind)) cardStandingsTimer = setTimeout(() => {
-    if (homeActive?.() && !document.hidden) fillCardStandings(games).then(again => { if (again) redrawHome(); });
-  }, CARD_STANDINGS_LAG_MS);
+  // still behind: look again in a minute (the scoreboard itself polls only every few minutes once games are over).
+  // One timer per standings table: Home fills each league's cards separately, and one league mustn't cancel another's.
+  for (const key of standings.keys()) {
+    clearTimeout(cardStandingsTimers.get(key));
+    cardStandingsTimers.delete(key);
+    const mine = cards.filter(g => cardStandingsKey(g) === key);
+    if (mine.some(cardStandingsBehind)) cardStandingsTimers.set(key, setTimeout(() => {
+      cardStandingsTimers.delete(key);
+      if (homeActive?.() && !document.hidden) fillCardStandings(mine).then(again => { if (again) redrawHome(); });
+    }, CARD_STANDINGS_LAG_MS));
+  }
   return changed;
 }
-let cardStandingsTimer = null;
+const cardStandingsTimers = new Map();
 function teamRow(s, g){
   const showScore = g.state !== 'pre' && s.score != null;
   const cls = g.state === 'post' && showScore ? (s.winner ? 'win' : 'lose') : '';
