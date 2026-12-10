@@ -546,7 +546,7 @@ test('home cards show record, division rank and streak from the standings', asyn
     ] } }, { name: 'FBS Independents', standings: { entries: [
       entry('87', 'ND', [{ name: 'overall', summary: '10-2' }, stat('streak', 2, 'W2')]),
     ] } }] };
-    const pick = m => Object.fromEntries([...m].map(([id, v]) => [id, v]));
+    const pick = m => Object.fromEntries([...m].map(([id, { gp, ...v }]) => [id, v])); // gp: see card-standings.spec.js
     const out = { nhl: pick(standingsByTeam('nhl', nhl)), nba: pick(standingsByTeam('nba', nba)), mlb: pick(standingsByTeam('mlb', mlb)), cfb: pick(standingsByTeam('college-football', cfb)) };
     // rendered on a card: future NBA games come without records
     cardStandings.set('nba', { at: Date.now(), value: standingsByTeam('nba', nba) });
