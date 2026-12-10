@@ -334,7 +334,7 @@ function nhlRank(teams, id, k){
   if (mine == null || !isFinite(mine)) return null;
   const vals = Object.values(teams).map(t => t[k]).filter(x => x != null && isFinite(x));
   const better = vals.filter(x => NHL_LOWER.has(k) ? x < mine : x > mine).length;
-  return { rank:better + 1, of:vals.length };
+  return { rank:better + 1, of:vals.length, tied:vals.filter(x => x === mine).length > 1 };
 }
 function nbaRank(teams, id, k){
   const arr = Object.entries(teams || {}).filter(([, t]) => isFinite(t.m[k]));

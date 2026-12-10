@@ -11,8 +11,11 @@ test('NHL preview compares recent form, streaks, and ranked team stats', async (
     awayTeamScore:(home === (gameResult === 'W')) ? (shootout ? '3' : '1') : '4',
     atVs:home ? 'vs' : '@', opponent:{ abbreviation:home ? 'SJ' : 'LA' },
   });
-  const teamBox = (team, avgGoals, avgGoalsAgainst, powerPlayPct) => ({ team, statistics:Object.entries({ avgGoals, avgGoalsAgainst, powerPlayPct })
+  const teamBox = (team, avgGoals, avgGoalsAgainst, powerPlayPct) => ({ team, statistics:Object.entries({ avgGoals, avgGoalsAgainst, powerPlayPct, penaltyKillPct:'72.0' })
     .map(([name, displayValue]) => ({ name, displayValue })) });
+  const standing = (id, gamesPlayed, pointsFor, shootoutWins = 0) => ({ team:{ id },
+    stats:Object.entries({ gamesPlayed, pointsFor, shootoutWins }).map(([name, value]) => ({ name, value })) });
+  const field = Array.from({ length:30 }, (_, i) => standing(String(100 + i), 10, i < 3 ? 32 : i < 26 ? 27 : 25));
   await page.setViewportSize({ width:320, height:800 });
   await page.route(/^https:\/\/(?:site|site\.web|sports\.core)\.api\.espn\.com\//, route => route.fulfill({ json:{} }));
   await page.route(/\/nhl\/summary\?event=401892893$/, route => route.fulfill({ json:{
@@ -20,13 +23,16 @@ test('NHL preview compares recent form, streaks, and ranked team stats', async (
       competitors:[{ team:kings, homeAway:'home' }, { team:sharks, homeAway:'away' }] }] },
     boxscore:{ teams:[teamBox(kings,'2.93','3.22','22.6%'), teamBox(sharks,'2.65','3.82','21.7')] },
     lastFiveGames:[
-      { team:kings, events:['01','02','03','04','05'].map(day => recent(day, `2026-12-${day}T02:00:00Z`, 'W', { home:true })) },
+      { team:kings, events:['02','03','04','05','06'].map(day => recent(day, `2026-12-${day}T03:00:00Z`, 'W', { home:true })) },
       { team:sharks, events:[
-        recent('oldest','2026-12-01','L'), recent('latest','2026-12-08','L', { shootout:true }),
+        recent('oldest','2026-12-01','L'), recent('latest','2026-12-09T03:00:00Z','L', { shootout:true }),
         recent('older','2026-12-02','L'), recent('before','2026-12-04','W'), recent('win','2026-12-05','W'),
-        recent('latest','2026-12-08','L', { shootout:true }), recent(id,date,'W'), recent('future','2026-12-11','W'),
+        recent('latest','2026-12-09T03:00:00Z','L', { shootout:true }), recent(id,date,'W'), recent('future','2026-12-11','W'),
       ] },
     ],
+  } }));
+  await page.route(/\/nhl\/standings\?level=3&season=2027$/, route => route.fulfill({ json:{
+    season:{ year:2027 }, children:[{ standings:{ entries:[standing('18',34,93,3), standing('8',27,81,2), ...field] } }],
   } }));
   const sortedRanks = { 18:'18th', 8:'14th' };
   await page.route(/\/nhl\/seasons\/2027\/types\/2\/teams\/(18|8)\/statistics$/, route => {
@@ -40,11 +46,21 @@ test('NHL preview compares recent form, streaks, and ranked team stats', async (
   await expect(matchup.locator('.teamhead')).toHaveText(['San Jose Sharks', 'Los Angeles Kings']);
   await expect(matchup.locator('.matchup-record b')).toHaveText(['2 W · 2 L · 1 OTL', '5 W']);
   await expect(matchup.locator('.matchup-streak')).toHaveText(['Lost last game', 'Won 5+ straight']);
+  await expect(matchup.locator('.matchup-rest')).toHaveText(['Back-to-back', '3 days of rest']);
   await expect(matchup.getByRole('link', { name:/Shootout loss · 3–4 SO/ })).toHaveAttribute('href', '#/g/nhl/latest');
   await expect(matchup.locator('.matchup-results').first().locator('a')).toHaveText(['OTL','W','W','L','L']);
-  await expect(matchup.getByRole('row', { name:/Goals allowed/ })).toContainText('3.82');
+  const scoring = matchup.getByRole('row', { name:/Goals \/ game/ });
+  await expect(scoring.locator('td b')).toHaveText(['2.65', '2.93']);
+  await expect(scoring.locator('.matchup-rank.bottom')).toHaveText('28th in NHL');
+  await expect(scoring.locator('.matchup-rank.top')).toHaveText('4th in NHL');
+  await expect(scoring.locator('td').nth(1).locator('.matchup-edge')).toHaveCount(1);
+  const defense = matchup.getByRole('row', { name:/Goals allowed/ });
+  await expect(defense.locator('td b')).toHaveText(['3.82', '3.22']);
+  await expect(defense.locator('td').first().locator('.matchup-edge')).toHaveCount(0);
+  await expect(defense.locator('td').nth(1).locator('.matchup-edge')).toHaveCount(1);
   await expect(matchup.getByRole('row', { name:/Power play/ }).locator('td b')).toHaveText(['21.7%', '22.6%']);
   await expect(matchup.getByRole('row', { name:/Power play/ }).locator('td .small')).toHaveText(['18th in NHL', '14th in NHL']);
+  await expect(matchup.getByRole('row', { name:/Penalty kill/ }).locator('.matchup-edge')).toHaveCount(0);
   expect(await matchup.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
