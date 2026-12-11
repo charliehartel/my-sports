@@ -280,6 +280,25 @@ function nhlPenaltySummary(g){
 // Minutes from "mm:ss"
 const mins = v => { const [m, s] = String(v || '').split(':').map(Number); return isNaN(m) ? null : m + (s || 0) / 60; };
 const mmss = m => `${Math.floor(m)}:${String(Math.round((m % 1) * 60)).padStart(2, '0')}`.replace(/:60$/, ':59');
+// Live: goals in a row, shots on goal in a row (ahead of the 10-minute attempt share, which it would repeat), and a
+// team without a shot on goal for a while
+function nhlRuns(g){
+  if (g.state !== 'in') return [];
+  const plays = nhlRegPlays(g), sides = nhlSides(g), out = [];
+  if (!plays.length) return out;
+  const now = Math.max(...plays.map(p => p.t)), ab = id => sides.find(t => t.id === id)?.abbr || '';
+  const goals = plays.filter(p => p.scoring), shots = plays.filter(hockeyOnGoal);
+  const streak = list => { const t = list.at(-1)?.team; let n = 0; for (let k = list.length - 1; k >= 0 && list[k].team === t; k--) n++; return [t, n]; };
+  const [gt, gn] = streak(goals), [st, sn] = streak(shots);
+  if (gn >= 3) out.push({ teamId:gt, score:4 + gn, who:'run', positive:true, text:`${ab(gt)} has scored ${gn} straight goals.` });
+  if (sn >= 8) out.push({ teamId:st, score:5 + (sn - 8) / 2, who:'momentum', positive:true, text:`${ab(st)} has the last ${sn} shots on goal.` });
+  // (no shots at all in the plays means the feed has none to give, not that nobody has shot)
+  if (shots.length) for (const t of sides) {
+    const gap = now - (shots.filter(p => p.team === t.id).at(-1)?.t ?? 0);
+    if (gap >= 8) out.push({ teamId:t.id, score:3 + (gap - 8) / 3, who:'dry' + t.id, positive:false, text:`${t.abbr} hasn't had a shot on goal in ${mmss(gap)}.` });
+  }
+  return out;
+}
 function nhlInsights(g){
   if (g.state === 'pre') return '';
   const plays = nhlRegPlays(g), sides = nhlSides(g);
@@ -331,6 +350,7 @@ function nhlInsights(g){
   }
   const hl2 = lead(hd, 'high-danger chances', 5);
   if (hl2 && hl2.wv - hl2.lv >= 4) add(hl2.w.id, 2.5 + (hl2.wv - hl2.lv) / 4, 'hd', `${ab(hl2.w)} has the better looks: ${hl2.wv}–${hl2.lv} in high-danger chances.`);
+  out.push(...nhlRuns(g));
   const r10 = lead(att10, 'recent', 5);
   if (g.state === 'in' && r10 && r10.share >= .65) add(r10.w.id, 3 + (r10.share - .65) * 10, 'momentum', `Momentum: ${ab(r10.w)} has ${r10.wv} of the ${r10.wv + r10.lv} shot attempts in the last 10 minutes of play.`);
   // power play, faceoffs, hits from the team box score
