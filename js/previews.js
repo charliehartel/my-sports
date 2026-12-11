@@ -87,7 +87,8 @@ function nhlPreviewScoring(standings){
   return Object.keys(teams).length === NHL_PREVIEW_TEAMS ? teams : null;
 }
 function previewMatchup(g){
-  const teams = [g.away?.team, g.home?.team];
+  // your team first when Local bias is on, like the rest of the preview
+  const teams = [g.away?.team, g.home?.team].sort((a, b) => isMine(g.league, b?.id) - isMine(g.league, a?.id));
   if (teams.some(t => t?.id == null)) return '';
   const recent = teams.map(t => previewRecentGames(g, String(t.id)));
   // A game in progress replaces these season comparisons with its own box score.
