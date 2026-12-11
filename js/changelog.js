@@ -2,6 +2,9 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
+  { date:'2026-12-10', title:'Scoring runs and droughts in live games', by:['Kelly'], area:'Games', prs:[133],
+    why:'To see momentum swings as they happen: a team on a run, or one that can’t buy a basket or a shot.',
+    changes:['Basketball: runs like “18–6 run since 0:28 in the 2nd”, and teams without a point or a field goal for a few minutes.', 'Football: 14 or more points in a row.', 'Hockey: three or more goals in a row, the last eight or more shots on goal, and teams without a shot on goal for eight minutes.'] },
   { date:'2026-12-10', title:'Your team first in the team matchup', by:['Kelly'], area:'Previews', prs:[132],
     why:'The Team matchup card listed the away team first, while the rest of the preview put your team first.',
     changes:['With Local bias on, your team’s recent form and season stats come first.'] },
