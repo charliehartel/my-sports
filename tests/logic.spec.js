@@ -1831,3 +1831,25 @@ test('game preview injury report groups players like the team page', async ({ pa
   expect(out.text).not.toContain('Not Specified');
   expect(out.text).not.toContain('Healthy Guy');
 });
+
+test('game preview team matchup puts your team first with Local bias on', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const mine = TEAMS.find(t => t.league === 'nba') || TEAMS[0];
+    const league = mine.league, other = '9991';
+    const team = (id, abbreviation) => ({ team:{ id, abbreviation, displayName:abbreviation, shortDisplayName:abbreviation } });
+    const box = (id, ppg, against) => ({ team:{ id }, statistics:[{ name:'avgPoints', displayValue:ppg }, { name:'avgPointsAgainst', displayValue:against }] });
+    // your team at home: away/home order would put it second
+    const g = { league, state:'pre', comp:{ date:'2026-12-11T03:00Z' }, away:team(other, 'VIS'), home:team(mine.id, 'MINE'),
+      s:{ header:{ season:{ type:2 } }, boxscore:{ teams:[box(other, '110.0', '108.0'), box(mine.id, '115.5', '104.2')] } } };
+    const read = () => { const el = document.createElement('div'); el.innerHTML = previewMatchup(g);
+      return { head:[...el.querySelectorAll('thead th')].slice(1).map(th => th.textContent), points:[...el.querySelectorAll('tbody tr')][0]?.querySelectorAll('td b')[0]?.textContent }; };
+    const on = read();
+    setLocalBias(false);
+    const off = read();
+    setLocalBias(true);
+    return { on, off, fam:fam(league) };
+  });
+  test.skip(r.fam !== 'nba', 'needs a basketball team in this region');
+  expect(r.on).toEqual({ head:['MINE', 'VIS'], points:'115.5' });
+  expect(r.off).toEqual({ head:['VIS', 'MINE'], points:'110.0' });
+});
