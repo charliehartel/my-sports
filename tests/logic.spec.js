@@ -1883,10 +1883,18 @@ test('live runs and droughts: basketball runs, football points in a row, hockey 
     const hg = { ...base, league:'nhl', s:{ plays:hp, header:{ competitions:[{ competitors:[away, home], status:{} }], season:{ type:2 } } } };
     view.s = hg.s; view.nx = null;
     const nhl = nhlRuns(hg).map(f => f.text);
+    // exactly 8 shots in a row and every attempt in the last 10 minutes: the streak still takes the momentum slot
+    const hp8 = [{ id:'a', type:{ text:'Shot' }, period:{ number:1 }, clock:{ displayValue:'1:00' }, team:{ id:'1' } },
+      ...['11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'].map((c, i) => ({ id:'b' + i, type:{ text:'Shot' }, period:{ number:1 }, clock:{ displayValue:c }, team:{ id:'2' } }))];
+    const h8 = { ...hg, s:{ ...hg.s, plays:hp8 } };
+    view.s = h8.s;
+    const el8 = document.createElement('div'); el8.innerHTML = nhlInsights(h8);
+    const box8 = [...el8.querySelectorAll('li')].map(li => li.textContent);
+    view.s = hg.s;
     const el = document.createElement('div'); el.innerHTML = nhlInsights(hg);
     const box = [...el.querySelectorAll('li')].map(li => li.textContent);
     view.s = null;
-    return { ball:ball.map(f => [f.text, f.positive, String(f.teamId)]), nfl:nfl.map(f => f.text), nflShort, nhl, box,
+    return { ball:ball.map(f => [f.text, f.positive, String(f.teamId)]), nfl:nfl.map(f => f.text), nflShort, nhl, box, box8,
       final:ballRuns({ ...base, state:'post', league:'nba', s:{ plays:nba } }) };
   });
   expect(r.ball).toEqual([['GS is on a 18–4 run since 0:28 in the 2nd.', true, '2'], ['DEN hasn\'t scored in 3:50.', false, '1']]);
@@ -1896,6 +1904,8 @@ test('live runs and droughts: basketball runs, football points in a row, hockey 
   // in the insights box, the shot streak takes the place of the 10-minute attempt share it would repeat
   expect(r.box).toEqual(expect.arrayContaining(['GS has scored 3 straight goals.', 'GS has the last 9 shots on goal.']));
   expect(r.box.join(' | ')).not.toContain('Momentum:');
+  expect(r.box8).toContain('GS has the last 8 shots on goal.');
+  expect(r.box8.join(' | ')).not.toContain('Momentum:');
   expect(r.final).toEqual([]); // finished games tell the story in the scoring summary instead
 });
 

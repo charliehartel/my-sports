@@ -351,8 +351,8 @@ function nhlInsights(g){
   const hl2 = lead(hd, 'high-danger chances', 5);
   if (hl2 && hl2.wv - hl2.lv >= 4) add(hl2.w.id, 2.5 + (hl2.wv - hl2.lv) / 4, 'hd', `${ab(hl2.w)} has the better looks: ${hl2.wv}–${hl2.lv} in high-danger chances.`);
   out.push(...nhlRuns(g));
-  const r10 = lead(att10, 'recent', 5);
-  if (g.state === 'in' && r10 && r10.share >= .65) add(r10.w.id, 3 + (r10.share - .65) * 10, 'momentum', `Momentum: ${ab(r10.w)} has ${r10.wv} of the ${r10.wv + r10.lv} shot attempts in the last 10 minutes of play.`);
+  const r10 = lead(att10, 'recent', 5), streaking = out.some(f => f.who === 'momentum'); // a shot streak says it better
+  if (g.state === 'in' && !streaking && r10 && r10.share >= .65) add(r10.w.id, 3 + (r10.share - .65) * 10, 'momentum', `Momentum: ${ab(r10.w)} has ${r10.wv} of the ${r10.wv + r10.lv} shot attempts in the last 10 minutes of play.`);
   // power play, faceoffs, hits from the team box score
   const m = hockeyGame(g), ts = tid => hockeyTeam(m, tid)?.stats || {};
   // power play: only when it stands out (2+ goals, or 0 for 4 or more)
