@@ -2,6 +2,9 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
+  { date:'2026-12-10', title:'Shorter game previews', by:['Kelly'], area:'Previews', prs:[131],
+    why:'To make the matchup and player information easier to scan.',
+    changes:['Trimmed explanatory notes and headings while keeping dates and data availability messages.'] },
   { date:'2026-12-10', title:'Standings on game cards update after the final', by:['Kelly'], area:'Home', prs:[130],
     why:'After a game ended, its cards kept showing both teams’ records from before the game for up to half an hour, longer when ESPN was slow to update standings.',
     changes:['When a finished game isn’t in the standings yet, the cards check again every minute until it is.'] },

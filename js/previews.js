@@ -13,7 +13,6 @@ function renderPreview(g){
     <ul class="plays">${t.injuries.slice(0, 12).map(i => `<li style="grid-template-columns:1fr auto"><span>${playerLink(g.league, i.athlete?.id, esc(i.athlete?.displayName))} <span class="small">${esc(i.athlete?.position?.abbreviation || '')}</span></span><span class="small">${esc(injuryStatus(i))}</span></li>`).join('')}</ul></div>`).join('')}</div></div>`);
   const ser = s.seasonseries?.find(series => series.type === 'head-to-head' || series.type === 'season');
   if (ser?.summary) out.push(`<div class="box"><h3>${ser.type === 'head-to-head' ? 'Head-to-head' : 'Regular season series'}</h3><div>${esc(ser.summary)}</div></div>`);
-  if (g.state === 'pre') out.push(`<div class="note">Box score, gamecast and play-by-play appear here once the game starts. This page checks for the start every minute in the last hour before the game.</div>`);
   return out.join('');
 }
 
@@ -140,7 +139,7 @@ function previewMatchup(g){
 //  - each team's player stats: numbers for injured and scratched players, and who to check for streaks
 //  - league ranks for the season leaders (core API)
 //  - recent game logs for each team's top scorers and goalies: hot and cold streaks
-// ESPN doesn't name the starting goalie ahead of time, so the goalie list shows each one's last start instead.
+// Show ESPN's starting goalie badge when available, along with each goalie's last start.
 const NHL_CORE = 'https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl';
 // Both teams, my team first (otherwise away, then home)
 const nhlSides = g => [g.away, g.home].filter(Boolean).map(c => ({ id:String(c.team?.id), abbr:c.team?.abbreviation, name:c.team?.displayName, team:c.team }))
@@ -324,9 +323,7 @@ function nhlGoalies(g){
         ${lastTxt ? `<div class="meta">${esc(lastTxt)}</div>` : ''}</li>`;
     }).join('')}</ul>`;
   };
-  const anyStarter = Object.values(x?.roster || {}).some(r => r.some(e => e.starter));
-  return `<div class="box"><h3>Goalies</h3>${twoCols(g, body)}
-    <div class="note">${anyStarter ? 'Starters as listed by ESPN.' : "ESPN doesn't name the starting goalie before the game, so each goalie's last start is shown instead. The starter appears in the box score once the game begins."}</div></div>`;
+  return `<div class="box"><h3>Goalies</h3>${twoCols(g, body)}</div>`;
 }
 function nhlOutTonight(g){
   const x = view.nx;
@@ -335,8 +332,8 @@ function nhlOutTonight(g){
     const weight = r => { const f = nhlPlayer(t.id, r.id); return f ? (f.goalie ? 1000 + (Number(sv(f.p, 'games')) || 0) : Number(sv(f.p, 'points')) || 0) : -1; };
     const all = nhlOutList(t.id);
     const check = x?.rosterChecks?.[t.id];
-    const status = x?.roster[t.id] ? 'No scratches listed by ESPN.' : !check || check.pending ? 'Checking for scratches…' : 'Scratch list unavailable.';
-    const note = nhlScratches(t.id).length ? '' : `<div class="meta" style="margin-top:6px">${status}</div>`;
+    const status = x?.roster[t.id] ? '' : !check || check.pending ? 'Checking for scratches…' : 'Scratch list unavailable.';
+    const note = status ? `<div class="meta" style="margin-top:6px">${status}</div>` : '';
     if (!all.length) return `<div class="empty">Nobody listed.</div>${note}`;
     const row = r => {
       const back = r.back ? new Date(r.back + 'T12:00:00') : null;
@@ -351,7 +348,7 @@ function nhlOutTonight(g){
       return list.length ? `<div class="outblock ${k}"><div class="outgrp ${k}">${esc(label)}</div><ul class="pvl">${list.map(row).join('')}</ul></div>` : '';
     }).join('') + note;
   };
-  return `<div class="box"><h3>Out tonight <span class="sub">injuries and scratches, with season stats</span></h3>${twoCols(g, body)}</div>`;
+  return `<div class="box"><h3>Out tonight</h3>${twoCols(g, body)}</div>`;
 }
 // The game summary switches to game leaders at puck drop. Team season stats work in all game states.
 function nhlTeamLeaders(tid){
@@ -462,6 +459,10 @@ function nhlStreakTonight(g, tid, r, tn){
   }
   return null;
 }
+function previewStreakThrough(logs){
+  const latest = Object.values(logs || {}).map(l => l[0]?.date).filter(Boolean).sort((a, b) => b - a)[0];
+  return latest ? ` <span class="sub">Through ${esc(shortDate(latest))}</span>` : '';
+}
 function nhlStreaks(g){
   const x = view.nx, pre = g.state === 'pre', tonight = nhlTonight(g);
   const body = t => {
@@ -488,10 +489,7 @@ function nhlStreaks(g){
       return `<li><div class="top"><span class="tagx ${pl.hot ? 'hot' : 'cold'}">${pl.hot ? 'Hot' : 'Cold'}</span><span class="nm">${esc(pl.name)}</span><span class="small">${esc(pl.pos || '')}</span>${pre && out.has(pl.id) ? '<span class="tagx out">Out</span>' : ''}</div>${lines}</li>`;
     }).join('')}</ul>`;
   };
-  // the most recent game in anyone's log, so it's clear which games are counted
-  const latest = Object.values(x?.logs || {}).map(l => l[0]?.date).filter(Boolean).sort((a, b) => b - a)[0];
-  const thru = latest ? `, through ${shortDate(latest)}` : '';
-  return `<div class="box"><h3>Streaks <span class="sub">${pre ? `top scorers and goalies, games played${thru}` : 'coming into tonight, and what this game has done to them'}</span></h3>${twoCols(g, body)}</div>`;
+  return `<div class="box"><h3>Streaks${pre ? previewStreakThrough(x?.logs) : ''}</h3>${twoCols(g, body)}</div>`;
 }
 function seriesResult(league, away, home){
   const sides = [away, home];
@@ -542,8 +540,7 @@ function previewInfo(g){
 }
 function nhlPreview(g){
   return [previewInfo(g), previewMatchup(g), g.state === 'pre' ? nhlGoalies(g) : '', // after puck drop, the starters are in the box score
-  nhlOutTonight(g), nhlLeaders(g), nhlStreaks(g), nhlMilestones(g), previewSeries(g),
-  g.state === 'pre' ? `<div class="note">Box score, gamecast and play-by-play appear once the game starts.</div>` : ''].join('');
+    nhlOutTonight(g), nhlLeaders(g), nhlStreaks(g), nhlMilestones(g), previewSeries(g)].join('');
 }
 // Box score footer: each team's scratches, once ESPN lists them.
 // Box score footer: who's out for each team, by group, with positions
@@ -729,7 +726,7 @@ function pxOut(g){
         ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}<div class="meta">${esc(f ? f.line : statsStatus)}</div></li>`;
     });
   };
-  return `<div class="box"><h3>Injury report <span class="sub">with season stats</span></h3>${pxCols(g, body)}</div>`;
+  return `<div class="box"><h3>Injury report</h3>${pxCols(g, body)}</div>`;
 }
 const pxOutIds = (g, tid) => new Set((previewInjuries(g.s.injuries).find(x => String(x.team?.id) === tid)?.injuries || [])
   .filter(i => /out|reserve|doubtful/i.test(injuryStatus(i))).map(i => String(i.athlete?.id)));
@@ -746,7 +743,7 @@ function pxLeaders(g){
       return seasonLeaderRow(c.displayName, top.athlete?.displayName, top.displayValue, rank, out.has(aid));
     }).join('')}</ul>`;
   };
-  return `<div class="box"><h3>Season leaders <span class="sub">with league rank</span></h3>${pxCols(g, body)}</div>`;
+  return `<div class="box"><h3>Season leaders</h3>${pxCols(g, body)}</div>`;
 }
 // Streaks from game logs (games played, newest first). Each has a kind (and a length n for an unbroken run), so a
 // live game can say what it has done to it.
@@ -874,7 +871,6 @@ function pxStreakTonight(g, tid, r, tn){
 }
 function pxStreaks(g){
   const x = view.px, pre = g.state === 'pre', tonight = pre ? {} : pxTonight(g);
-  const latest = Object.values(x?.logs || {}).map(l => l[0]?.date).filter(Boolean).sort((a, b) => b - a)[0];
   const body = t => {
     if (x?.playerErrors.has(t.id)) return `<div class="empty">Recent games unavailable.</div>`;
     if (!x?.done) return `<div class="empty">Checking recent games…</div>`;
@@ -898,8 +894,7 @@ function pxStreaks(g){
       return `<li><div class="top"><span class="tagx ${pl.hot ? 'hot' : 'cold'}">${pl.hot ? 'Hot' : 'Cold'}</span><span class="nm">${esc(pl.name)}</span><span class="small">${esc(pl.pos || '')}</span>${pre && out.has(pl.id) ? '<span class="tagx out">Out</span>' : ''}</div>${lines}</li>`;
     }).join('')}</ul>`;
   };
-  const who = pxBall(g) ? 'top scorers' : pxBase(g) ? 'regular hitters and starting pitchers' : 'quarterback, top rushers, receivers and pass rushers';
-  return `<div class="box"><h3>Streaks <span class="sub">${pre ? `${who}, games played${latest ? `, through ${shortDate(latest)}` : ''}` : 'coming into tonight, and what this game has done to them'}</span></h3>${pxCols(g, body)}</div>`;
+  return `<div class="box"><h3>Streaks${pre ? previewStreakThrough(x?.logs) : ''}</h3>${pxCols(g, body)}</div>`;
 }
 // Career milestones within about MILESTONE_GAMES games at this season's pace
 const MILESTONE_GAMES = 2;
@@ -953,6 +948,5 @@ function pxMilestones(g){
     `<li><div class="top">${img(logoOf(m.t.team), 'logo', '')}<span class="nm">${esc(m.p.name)}</span><span class="small">${esc(m.p.pos || '')}</span>${m.now ? '<span class="tagx hot">This game</span>' : ''}</div><div class="meta">${esc(m.text)}</div></li>`).join('')}</ul></div>`;
 }
 function pxPreview(g){
-  return [previewInfo(g), previewMatchup(g), pxOut(g), pxLeaders(g), pxStreaks(g), pxMilestones(g), previewSeries(g),
-    g.state === 'pre' ? `<div class="note">Box score, gamecast and play-by-play appear here once the game starts. This page checks for the start every minute in the last hour before the game.</div>` : ''].join('');
+  return [previewInfo(g), previewMatchup(g), pxOut(g), pxLeaders(g), pxStreaks(g), pxMilestones(g), previewSeries(g)].join('');
 }
