@@ -57,8 +57,9 @@ test('NHL Pregame refreshes scratches at puck drop and retries an incomplete ros
 
   await page.goto(`/?view=bayarea#/g/nhl/${EVENT}`);
   const out = page.locator('.panel .box').filter({ has:page.getByRole('heading', { name:/^Out tonight/ }) });
-  await expect(out).toContainText('No scratches listed by ESPN.');
   await expect(out).toContainText('Scratch list unavailable.');
+  await expect(out.getByText('Checking for scratches…', { exact:true })).toHaveCount(0);
+  await expect(out).not.toContainText('No scratches listed by ESPN.');
   expect(calls).toEqual({ 18:1, 11:1 });
 
   live = true;
@@ -67,7 +68,8 @@ test('NHL Pregame refreshes scratches at puck drop and retries an incomplete ros
   await refresh.click();
   await expect(page.getByRole('tab', { name:'Pregame' })).toHaveAttribute('aria-selected', 'true');
   await expect(out.locator('.scr .nm')).toHaveText(['Dickinson']);
-  await expect(out).toContainText('No scratches listed by ESPN.');
+  await expect(out.getByText('Checking for scratches…', { exact:true })).toHaveCount(0);
+  await expect(out).not.toContainText('No scratches listed by ESPN.');
   expect(calls).toEqual({ 18:2, 11:2 });
 
   await page.clock.setFixedTime(new Date(+puckDrop + 5*60e3));
