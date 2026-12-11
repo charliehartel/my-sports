@@ -1853,3 +1853,70 @@ test('game preview team matchup puts your team first with Local bias on', async 
   expect(r.on).toEqual({ head:['MINE', 'VIS'], points:'115.5' });
   expect(r.off).toEqual({ head:['VIS', 'MINE'], points:'110.0' });
 });
+
+test('live runs and droughts: basketball runs, football points in a row, hockey goal and shot streaks', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const side = (id, abbreviation, homeAway) => ({ homeAway, team:{ id, abbreviation, displayName:abbreviation } });
+    const away = side('1', 'DEN', 'away'), home = side('2', 'GS', 'home');
+    const base = { state:'in', away, home, comp:{ status:{} }, byId:id => [away, home].find(c => String(c.team.id) === String(id)) };
+    // basketball: plays with the running score; GS goes on an 18–4 run starting at 0:28.1 of the 2nd
+    let a = 0, h = 0; // a game's plays start at 0–0
+    const play = (per, clock, team, pts) => { if (team === '1') a += pts; else if (team === '2') h += pts;
+      return { period:{ number:per }, clock:{ displayValue:clock }, team:{ id:team }, awayScore:a, homeScore:h, scoringPlay:pts > 0 }; };
+    const nba = [play(2, '1:10', '1', 2), play(2, '28.1', '2', 3), play(3, '11:40', '2', 2), play(3, '11:10', '1', 2), play(3, '10:30', '2', 3),
+      play(3, '10:00', '2', 2), play(3, '9:20', '1', 2), play(3, '9:00', '2', 3), play(3, '8:40', '2', 2), play(3, '8:20', '2', 3), play(3, '8:00', '1', 0), play(3, '5:30', '2', 0)];
+    const ball = ballRuns({ ...base, league:'nba', s:{ plays:nba } });
+    // DEN's last points at 9:20, last play at 5:30: 3:50 without scoring; GS scored 2:50 ago
+    // football: KC 0–10, then 21 straight
+    let fa = 0, fh = 0;
+    const score = (team, pts) => { if (team === '1') fa += pts; else fh += pts; return { team:{ id:team }, awayScore:fa, homeScore:fh }; };
+    const nfl = fbRuns({ ...base, league:'nfl', s:{ scoringPlays:[score('2', 7), score('2', 3), score('1', 7), score('1', 7), score('1', 7)] } });
+    const nflShort = fbRuns({ ...base, league:'nfl', s:{ scoringPlays:[score('2', 7), score('1', 7)] } });
+    // hockey: three straight goals by GS(2) after DEN's, and GS with the last 9 shots on goal; DEN without one since 1st 5:00
+    const hp = [];
+    let ha = 0, hh = 0;
+    const hock = (per, clock, team, kind) => { if (kind === 'Goal') team === '1' ? ha++ : hh++;
+      hp.push({ id:String(hp.length), type:{ text:kind }, period:{ number:per }, clock:{ displayValue:clock }, team:{ id:team }, scoringPlay:kind === 'Goal', awayScore:ha, homeScore:hh }); };
+    hock(1, '4:00', '1', 'Goal'); hock(1, '5:00', '1', 'Shot');
+    ['6:00', '7:00', '8:00', '9:00', '10:00', '11:00'].forEach(c => hock(1, c, '2', 'Shot'));
+    hock(1, '12:00', '2', 'Goal'); hock(1, '13:00', '2', 'Goal'); hock(1, '15:00', '2', 'Goal');
+    const hg = { ...base, league:'nhl', s:{ plays:hp, header:{ competitions:[{ competitors:[away, home], status:{} }], season:{ type:2 } } } };
+    view.s = hg.s; view.nx = null;
+    const nhl = nhlRuns(hg).map(f => f.text);
+    // exactly 8 shots in a row and every attempt in the last 10 minutes: the streak still takes the momentum slot
+    const hp8 = [{ id:'a', type:{ text:'Shot' }, period:{ number:1 }, clock:{ displayValue:'1:00' }, team:{ id:'1' } },
+      ...['11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'].map((c, i) => ({ id:'b' + i, type:{ text:'Shot' }, period:{ number:1 }, clock:{ displayValue:c }, team:{ id:'2' } }))];
+    const h8 = { ...hg, s:{ ...hg.s, plays:hp8 } };
+    view.s = h8.s;
+    const el8 = document.createElement('div'); el8.innerHTML = nhlInsights(h8);
+    const box8 = [...el8.querySelectorAll('li')].map(li => li.textContent);
+    view.s = hg.s;
+    const el = document.createElement('div'); el.innerHTML = nhlInsights(hg);
+    const box = [...el.querySelectorAll('li')].map(li => li.textContent);
+    view.s = null;
+    return { ball:ball.map(f => [f.text, f.positive, String(f.teamId)]), nfl:nfl.map(f => f.text), nflShort, nhl, box, box8,
+      final:ballRuns({ ...base, state:'post', league:'nba', s:{ plays:nba } }) };
+  });
+  expect(r.ball).toEqual([['GS is on a 18–4 run since 0:28 in the 2nd.', true, '2'], ['DEN hasn\'t scored in 3:50.', false, '1']]);
+  expect(r.nfl).toEqual(['DEN has scored 21 straight points.']);
+  expect(r.nflShort).toEqual([]);
+  expect(r.nhl).toEqual(['GS has scored 3 straight goals.', 'GS has the last 9 shots on goal.', 'DEN hasn\'t had a shot on goal in 10:00.']);
+  // in the insights box, the shot streak takes the place of the 10-minute attempt share it would repeat
+  expect(r.box).toEqual(expect.arrayContaining(['GS has scored 3 straight goals.', 'GS has the last 9 shots on goal.']));
+  expect(r.box.join(' | ')).not.toContain('Momentum:');
+  expect(r.box8).toContain('GS has the last 8 shots on goal.');
+  expect(r.box8.join(' | ')).not.toContain('Momentum:');
+  expect(r.final).toEqual([]); // finished games tell the story in the scoring summary instead
+});
+
+test('live basketball runs cope with plays missing a clock or period', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const side = (id, abbreviation) => ({ team:{ id, abbreviation } });
+    const away = side('1', 'A'), home = side('2', 'B');
+    const plays = [{ awayScore:0, homeScore:0 }, { period:{ number:'2' }, homeScore:2 }, { period:{ number:'unknown' }, clock:{ displayValue:'5:37' }, awayScore:0, homeScore:2 },
+      { period:{ number:-1 }, awayScore:0, homeScore:12 }];
+    return ballRuns({ league:'nba', state:'in', away, home, s:{ plays }, byId:id => [away, home].find(c => c.team.id === String(id)) }).map(f => f.text);
+  });
+  // no crash; a play without both scores is skipped, a bad period counts as the 1st and a missing clock as its end
+  expect(r).toEqual(['B is on a 12–0 run since 5:37 in the 1st.', 'A hasn\'t scored in 12:00.']);
+});

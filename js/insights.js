@@ -35,6 +35,82 @@ function vsSeason(r, log, key, one, many){
 }
 const teamStatsOf = (g, t) => Object.fromEntries((t?.statistics || []).map(x => [x.name, x.displayValue]));
 
+/* ---------- Runs and droughts, for games in progress ----------
+   Scoring events come from the running score on each play: [{ team, pts, i }] in game order, i the play's index. */
+function scoreEvents(plays, awayId, homeId){
+  const out = [];
+  let a = 0, h = 0;
+  plays.forEach((p, i) => {
+    const na = Number(p.awayScore ?? p.score?.away), nh = Number(p.homeScore ?? p.score?.home);
+    if (!Number.isFinite(na) || !Number.isFinite(nh)) return;
+    if (na > a) out.push({ team:String(awayId), pts:na - a, i });
+    if (nh > h) out.push({ team:String(homeId), pts:nh - h, i });
+    a = Math.max(a, na); h = Math.max(h, nh);
+  });
+  return out;
+}
+/* The run going on now: the longest stretch up to the latest score in which one team outscored the other by at least
+   `margin` with the other held to a third as much or less ("18–4"), starting on one of its own scores. */
+function currentRun(events, margin){
+  let best = null;
+  for (const team of new Set(events.map(e => e.team))) {
+    let mine = 0, theirs = 0;
+    for (let k = events.length - 1; k >= 0; k--) {
+      const e = events[k];
+      if (e.team === team) mine += e.pts; else theirs += e.pts;
+      if (e.team === team && mine - theirs >= margin && theirs * 3 <= mine && (!best || mine > best.mine)) best = { team, mine, theirs, from:e };
+    }
+  }
+  return best;
+}
+// Basketball game time in minutes from the start: 12-minute quarters (10 in the WNBA), 5-minute overtimes; the clock
+// counts down ("6:01", "45.2")
+function ballElapsed(league, p){
+  const q = league === 'wnba' ? 10 : 12, n = Math.max(1, Math.floor(Number(p?.period?.number)) || 1), len = n <= 4 ? q : 5;
+  const clock = String(p?.clock?.displayValue ?? '');
+  const [m, s] = clock.includes(':') ? clock.split(':').map(Number) : [0, Number(clock) || 0];
+  return (n <= 4 ? (n - 1) * q : 4 * q + (n - 5) * 5) + len - ((m || 0) + (s || 0) / 60);
+}
+const ballPeriodName = n => n <= 4 ? `the ${ordinal(n)}` : n === 5 ? 'overtime' : `${ordinal(n - 4)} overtime`;
+const fmtGap = mins => { const secs = Math.round(mins * 60); return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`; };
+function ballRuns(g){
+  if (g.state !== 'in') return [];
+  const plays = g.s.plays || [], awayId = g.away?.team?.id, homeId = g.home?.team?.id;
+  if (!plays.length || awayId == null || homeId == null) return [];
+  const ab = id => g.byId(id)?.team?.abbreviation || '', found = [];
+  const events = scoreEvents(plays, awayId, homeId);
+  const run = currentRun(events, 10);
+  if (run) {
+    // the clock where the run began; under a minute ESPN shows tenths ("28.1"), read here as 0:28
+    const p = plays[run.from.i], raw = String(p.clock?.displayValue || ''), clock = raw && !raw.includes(':') ? `0:${String(Math.floor(Number(raw) || 0)).padStart(2, '0')}` : raw;
+    const since = clock ? ` since ${clock} in ${ballPeriodName(Number(p.period?.number) || 1)}` : '';
+    found.push({ who:'run', teamId:run.team, positive:true, score:3.5 + (run.mine - run.theirs - 10) / 3 + (run.theirs ? 0 : 1),
+      text:`${ab(run.team)} is on a ${run.mine}–${run.theirs} run${since}.` });
+  }
+  // droughts: time since a team's last points, or its last field goal (a single score worth 2 or 3)
+  const now = ballElapsed(g.league, plays.at(-1));
+  if (events.length) for (const id of [String(awayId), String(homeId)]) {
+    const mine = events.filter(e => e.team === id), last = mine.at(-1), lastFg = mine.filter(e => e.pts >= 2).at(-1);
+    const gap = now - (last ? ballElapsed(g.league, plays[last.i]) : 0), fgGap = now - (lastFg ? ballElapsed(g.league, plays[lastFg.i]) : 0);
+    if (gap >= 3) found.push({ who:'dry' + id, teamId:id, positive:false, score:3 + (gap - 3), text:`${ab(id)} hasn't scored in ${fmtGap(gap)}.` });
+    else if (fgGap >= 4) found.push({ who:'dry' + id, teamId:id, positive:false, score:2.5 + (fgGap - 4) / 2,
+      text:`${ab(id)} has gone ${fmtGap(fgGap)} without a field goal (free throws only).` });
+  }
+  return found;
+}
+// Football: points in a row, from the scoring plays
+function fbRuns(g){
+  if (g.state !== 'in') return [];
+  const awayId = g.away?.team?.id, homeId = g.home?.team?.id;
+  const events = scoreEvents(g.s.scoringPlays || [], awayId, homeId), last = events.at(-1);
+  if (!last) return [];
+  let pts = 0, n = 0;
+  for (let k = events.length - 1; k >= 0 && events[k].team === last.team; k--) { pts += events[k].pts; n++; }
+  if (pts < 14 || n < 2) return [];
+  return [{ who:'run', teamId:last.team, positive:true, score:3.5 + (pts - 14) / 7,
+    text:`${g.byId(last.team)?.team?.abbreviation || ''} has scored ${pts} straight points.` }];
+}
+
 /* Basketball: points, rebounds, assists, threes, blocks and steals against the season; a triple-double; shooting,
    turnovers and rebounding from the team box score. */
 const BALL_INS = [['points', 'points', 'point', 'points', 20], ['rebounds', 'totalRebounds', 'rebound', 'rebounds', 10], ['assists', 'assists', 'assist', 'assists', 8],
@@ -58,7 +134,7 @@ function ballInsightRows(g){
 }
 function ballInsights(g){
   if (g.state === 'pre') return '';
-  const found = [], logs = view.fbi?.logs || {};
+  const found = ballRuns(g), logs = view.fbi?.logs || {};
   for (const r of ballInsightRows(g)) {
     if (r.triple && r.box === 'points') found.push({ who:r.id, teamId:r.teamId, positive:true, score:6, text:`${r.name} (${r.team}) has a triple-double.` });
     found.push(vsSeason(r, logs[r.id], r.log, r.one, r.many));
@@ -188,7 +264,7 @@ async function fbLoadInsights(g){
 }
 function fbInsights(g){
   if (g.state === 'pre') return '';
-  const found = [], logs = view.fbi?.logs || {};
+  const found = fbRuns(g), logs = view.fbi?.logs || {};
   for (const r of fbInsightRows(g)) {
     const log = logs[r.id];
     if (!log?.length) continue;
