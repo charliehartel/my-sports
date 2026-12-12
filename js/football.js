@@ -5,14 +5,15 @@
      teams:[{ id, side, abbr, name, score }],   away first, numeric scores or null
      status:{ state, period, overtime, clock, label },
      plays:[FootballPlay],                    in game order, unique by ID where available
-     drives:[{ id, teamId, current, result, label, yards, playCount, duration, start, end, playIds }],
-     scoringPlays:[FootballPlay],             also includes scores listed only in the scoring summary
-     situation:BallState|null                 live only, when the feed gives a usable position
+     drives:[{ id, teamId, current, scored, result, label, description, yards, playCount, duration, start, end, plays, playIds }],
+     scoringPlays:[FootballPlay],             scoring ledger in provider order, or scores from the play log
+     situation:BallState|null,                live only, when the feed gives a usable position
+     timeouts:{ away, home }, lastPlayText
    }
    FootballPlay {
      id, sequence, driveId, period, clock, label, text, yards, penalty,
      start:BallState|null, end:BallState|null, possessionTeamId,
-     scoring, scoringKind, scoringTeamId, score:{ away, home }
+     scoring, scoringKind, scoringLabel, scoringTeamId, score:{ away, home }
    }
    BallState {
      teamId, spot, yardsToGoal, down, distance, downDistanceText, shortDownDistanceText
@@ -34,24 +35,26 @@ function footballBallState(raw, teamId = footballId(raw?.team?.id), yardsToGoal 
   const downDistanceText = raw.downDistanceText || '';
   return {
     teamId,
-    spot:raw.possessionText || downDistanceText.match(/\s+at\s+(.+)$/i)?.[1] || '',
+    spot:downDistanceText.match(/\s+at\s+(.+)$/i)?.[1] || raw.possessionText || '',
     yardsToGoal:footballInteger(yardsToGoal, 0, 100),
     down:footballInteger(raw.down, 1, 4), distance:footballInteger(raw.distance, 0, 100),
     downDistanceText, shortDownDistanceText:raw.shortDownDistanceText || '',
   };
 }
 
-function footballPlay(raw, drive, scoringSummary){
+function footballPlay(raw = {}, drive, scoringSummary){
   const start = footballBallState(raw.start), end = footballBallState(raw.end);
-  const possessionTeamId = start?.teamId ?? footballId(drive?.team?.id);
+  const possessionTeamId = start?.teamId ?? footballId(drive?.team?.id ?? (!scoringSummary && !raw.scoringPlay ? raw.team?.id : null));
   const scoring = !!(raw.scoringPlay || scoringSummary);
+  const scoringType = scoringSummary?.scoringType ?? raw.scoringType;
   return {
     id:footballId(raw.id), sequence:footballInteger(raw.sequenceNumber, 0), driveId:footballId(drive?.id),
     period:periodNumber(raw.period?.number), clock:footballClock(raw.clock?.displayValue),
     label:raw.type?.text || '', text:raw.text || '', yards:footballInteger(raw.statYardage),
     penalty:!!raw.isPenalty,
     start, end, possessionTeamId, scoring,
-    scoringKind:scoring ? raw.scoringType?.name || scoringSummary?.scoringType?.name || null : null,
+    scoringKind:scoring ? scoringType?.name || null : null,
+    scoringLabel:scoring ? scoringType?.abbreviation || scoringType?.displayName || '' : '',
     // The scoring summary can name the defense even when the play was logged as a penalty or turnover.
     scoringTeamId:scoring ? footballId(scoringSummary?.team?.id ?? raw.team?.id) ?? end?.teamId ?? null : null,
     score:{ away:footballScore(raw.awayScore ?? scoringSummary?.awayScore), home:footballScore(raw.homeScore ?? scoringSummary?.homeScore) },
@@ -94,8 +97,21 @@ function footballLiveSituation(state, plays, board){
   const boardBall = boardTeam && (!boardPlayId || !last?.id || boardPlayId === last.id) && (!afterChange || boardTeam === to)
     ? footballBallState(board, boardTeam, board.yardLine) : null;
   const usable = ball => ball?.teamId && (ball.spot || ball.yardsToGoal != null);
-  if (usable(boardBall)) return boardBall;
+  if (usable(boardBall)) {
+    // A partial scoreboard can borrow the down from the summary when both describe the same ball spot.
+    const sameSpot = boardBall.spot && end?.spot ? boardBall.spot === end.spot
+      : boardBall.yardsToGoal != null && boardBall.yardsToGoal === end?.yardsToGoal;
+    return boardBall.teamId === end?.teamId && sameSpot ? footballTimeoutPosition(end, boardBall) : boardBall;
+  }
   return usable(end) ? end : null;
+}
+
+function footballLiveData(state, plays, board){
+  return {
+    situation:footballLiveSituation(state, plays, board),
+    timeouts:{ away:footballInteger(board?.awayTimeouts, 0), home:footballInteger(board?.homeTimeouts, 0) },
+    lastPlayText:plays.at(-1)?.text || board?.lastPlay?.text || '',
+  };
 }
 
 // Board situation is optional. Callers with a scoreboard response should pass the situation only
@@ -109,8 +125,15 @@ function footballFromEspn(summary, boardSituation){
     return id == null ? [] : [{ id, side, abbr:c.team?.abbreviation || '', name:c.team?.displayName || '', score:footballScore(c.score) }];
   });
 
-  const scoresById = new Map();
-  for (const p of summary?.scoringPlays || []) if (footballId(p.id) != null) scoresById.set(String(p.id), p);
+  const scoresById = new Map(), scoringFeed = [];
+  for (const p of summary?.scoringPlays || []) {
+    const id = footballId(p.id);
+    if (id != null) {
+      if (scoresById.has(id)) continue;
+      scoresById.set(id, p);
+    }
+    scoringFeed.push(p);
+  }
   const rawDrives = [...(summary?.drives?.previous || [])];
   const current = summary?.drives?.current;
   let currentIndex = -1;
@@ -139,24 +162,29 @@ function footballFromEspn(summary, boardSituation){
   const plays = [], playsById = new Map();
   function addPlay(raw, drive){
     const id = footballId(raw.id), seen = playsById.get(id);
-    if (seen) return seen;
+    if (seen) return null;
     const p = footballPlay(raw, drive, scoresById.get(id));
     plays.push(p);
     if (id != null) playsById.set(id, p);
     return p;
   }
   const drives = rawDrives.map((d, i) => {
-    const playIds = (d.plays || []).map(p => addPlay(p, d).id);
+    const drivePlays = (d.plays || []).map(p => addPlay(p, d)).filter(Boolean);
     return {
       id:footballId(d.id), teamId:footballId(d.team?.id), current:i === currentIndex,
       result:d.result || null, label:d.displayResult || d.shortDisplayResult || '', yards:footballInteger(d.yards),
+      scored:!!d.isScore || drivePlays.some(p => p.scoring), description:d.description || '',
       playCount:footballInteger(d.offensivePlays, 0), duration:footballClock(d.timeElapsed?.displayValue),
-      start:footballDriveSpot(d.start), end:footballDriveSpot(d.end), playIds:[...new Set(playIds.filter(id => id != null))],
+      start:footballDriveSpot(d.start), end:footballDriveSpot(d.end), plays:drivePlays, playIds:drivePlays.map(p => p.id).filter(id => id != null),
     };
   });
   if (!plays.length) for (const p of summary?.plays || []) addPlay(p);
-  const scoringPlays = plays.filter(p => p.scoring);
-  for (const [id, p] of scoresById) if (!playsById.has(id)) scoringPlays.push(footballPlay(p, null, p));
+  // ESPN's scoring ledger can carry corrected running scores and scores absent from the drive log.
+  const scoringPlays = scoringFeed.length ? scoringFeed.map(raw => {
+    const listed = footballPlay(raw, null, raw), logged = playsById.get(listed.id);
+    return logged ? { ...logged, text:listed.text || logged.text, period:listed.period ?? logged.period, clock:listed.clock ?? logged.clock,
+      score:{ away:listed.score.away ?? logged.score.away, home:listed.score.home ?? logged.score.home } } : listed;
+  }) : plays.filter(p => p.scoring);
   const period = periodNumber(status?.period) ?? plays.findLast(p => p.period != null)?.period ?? null;
   const regulationPeriods = periodNumber(summary?.format?.regulation?.periods) ?? 4;
   const state = status?.type?.state ?? null;
@@ -165,6 +193,19 @@ function footballFromEspn(summary, boardSituation){
     status:{ state, period, overtime:period == null ? null : Math.max(0, period - regulationPeriods),
       clock:footballClock(status?.displayClock), label:status?.type?.shortDetail || status?.type?.detail || '' },
     drives, plays, scoringPlays,
-    situation:footballLiveSituation(state, plays, boardSituation ?? comp?.situation),
+    ...footballLiveData(state, plays, boardSituation ?? comp?.situation),
   };
+}
+
+// Reuse the parsed play log across the tabs and scoreboard refreshes for this summary.
+const footballModels = new WeakMap();
+function footballGame(g){
+  if (!g.s || fam(g.league) !== 'nfl') return null;
+  let model = footballModels.get(g.s);
+  if (!model) {
+    model = footballFromEspn(g.s);
+    footballModels.set(g.s, model);
+  }
+  const state = g.state ?? model.status.state;
+  return g.sit || state !== model.status.state ? { ...model, ...footballLiveData(state, model.plays, g.sit) } : model;
 }

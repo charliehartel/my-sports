@@ -198,8 +198,9 @@ function winProb(g){
   const line = wp.map((p, i) => `${i ? 'L' : 'M'}${xs(i).toFixed(1)},${ys(p.homeWinPercentage).toFixed(1)}`).join('');
   const area = `${line}L${W},${mid}L0,${mid}Z`;
   // period of each point, from the plays the points refer to
-  const allPlays = g.s.plays?.length ? g.s.plays : (typeof fbDriveList === 'function' ? fbDriveList(g).flatMap(d => d.plays || []) : []);
-  const perOf = new Map(allPlays.map(p => [String(p.id), periodNumber(p.period?.number)]));
+  const football = footballGame(g);
+  const perOf = football ? new Map(football.plays.map(p => [p.id, p.period]))
+    : new Map((g.s.plays || []).map(p => [String(p.id), periodNumber(p.period?.number)]));
   const pers = wp.map(p => perOf.get(String(p.playId)) ?? null);
   for (let i = 1; i < n; i++) if (pers[i] == null) pers[i] = pers[i - 1];
   // Periods only move forward. ESPN sometimes logs a play late (a 1st-quarter turnover among 2nd-quarter points), and
@@ -210,7 +211,7 @@ function winProb(g){
     if (pers[i] < prev) pers[i] = prev;
     else if (pers[i] > prev && pers.slice(i + 1, i + 3).some(v => v != null && v < pers[i])) pers[i] = prev;
   }
-  const label = fam(g.league) === 'nba' ? nbaPer : g.league === 'nhl' ? (x => x <= 3 ? `P${x}` : nhlPerLabel(x)) : g.league === 'mlb' ? (x => ordinal(x)) : (x => x <= 4 ? `Q${x}` : 'OT');
+  const label = fam(g.league) === 'nba' ? nbaPer : g.league === 'nhl' ? (x => x <= 3 ? `P${x}` : nhlPerLabel(x)) : g.league === 'mlb' ? ordinal : footballQuarter;
   const segs = [];
   pers.forEach((p, i) => { if (p != null && (!segs.length || segs[segs.length - 1].p !== p)) segs.push({ p, i }); });
   const dividers = segs.slice(1).map(sg => `<line x1="${xs(sg.i)}" x2="${xs(sg.i)}" y1="0" y2="${Hh}" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('');
@@ -264,17 +265,23 @@ function seasonLeaderRow(label, name, value, rank, out){
 
 /* ---------- Scoring summary ---------- */
 function teamLogoById(g, id){ return logoOf(g.byId(id)?.team); }
-// Football: what kind of score each scoring play was (ESPN's scoringType), as a tag
 const FB_SCORE = { touchdown:'TD', 'field-goal':'FG', safety:'Safety' };
-function fbScoreTag(g, p){
-  if (fam(g.league) !== 'nfl') return '';
-  const t = p.scoringType || {}, label = FB_SCORE[t.name] || t.abbreviation || t.displayName;
-  return label ? `<span class="gstr">${esc(label)}</span>` : '';
+const footballQuarter = n => n == null ? '' : n <= 4 ? `Q${n}` : n === 5 ? 'OT' : `${n - 4}OT`;
+const footballPlayClock = p => [footballQuarter(p.period), p.clock].filter(Boolean).join(' ');
+const footballPlayScore = p => `${esc(p.score.away ?? '')}–${esc(p.score.home ?? '')}`;
+function footballScoringSummary(g){
+  const { scoringPlays } = footballGame(g);
+  if (!scoringPlays.length) return '';
+  return scoringBox(g, scoringPlays.map(p => {
+    const label = FB_SCORE[p.scoringKind] || p.scoringLabel;
+    const tag = label ? `<span class="gstr">${esc(label)}</span>` : '';
+    return `<li class="scoring"><span class="clk">${esc(footballPlayClock(p))}</span>${img(teamLogoById(g, p.scoringTeamId), '', '')}<span class="txt">${tag}${esc(p.text)}</span><span class="scr">${footballPlayScore(p)}</span></li>`;
+  }).join(''));
 }
 function scoringSummary(g){
+  if (fam(g.league) === 'nfl') return footballScoringSummary(g);
   let list = [];
-  if (fam(g.league) === 'nfl') list = g.s.scoringPlays || [];
-  else if (g.league === 'mlb') list = (g.s.plays || []).filter(p => p.scoringPlay && p.type?.type === 'play-result' || (p.scoringPlay && p.summaryType !== 'P'));
+  if (g.league === 'mlb') list = (g.s.plays || []).filter(p => p.scoringPlay && p.type?.type === 'play-result' || (p.scoringPlay && p.summaryType !== 'P'));
   else if (isHockey(g.league)) return hockeyScoringSummary(g);
   else if (isSoccer(g.league)) list = (g.s.plays || []).filter(p => p.scoringPlay);
   else return '';
@@ -283,7 +290,7 @@ function scoringSummary(g){
     : isSoccer(g.league) ? soccerClk(p) : `Q${p.period?.number}${p.clock?.displayValue ? ' ' + p.clock.displayValue : ''}`;
   const seen = new Set();
   const items = list.filter(p => { const k = p.id; if (seen.has(k)) return false; seen.add(k); return true; }).map(p =>
-    `<li class="scoring"><span class="clk">${esc(per(p))}</span>${img(teamLogoById(g, p.team?.id), '', '')}<span class="txt">${fbScoreTag(g, p)}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`).join(''); // plain list: the goal light is for the play-by-play
+    `<li class="scoring"><span class="clk">${esc(per(p))}</span>${img(teamLogoById(g, p.team?.id), '', '')}<span class="txt">${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`).join(''); // plain list: the goal light is for the play-by-play
   return scoringBox(g, items);
 }
 const scoringBox = (g, items) => `<div class="box"><h3>Scoring summary <span class="sub">${esc(g.away?.team?.abbreviation)}–${esc(g.home?.team?.abbreviation)}</span></h3><ul class="plays">${items}</ul></div>`;
@@ -302,36 +309,36 @@ function renderSummary(g){
 /* ---------- Play-by-play ---------- */
 // Hockey goals: 'mine' when my team scores, 'opp' when the team I'm up against does, null otherwise
 function goalKind(g, p){
-  if (!p.scoringPlay) return null;
-  if (fam(g.league) === 'nfl') { if (!FB_SCORE_WORD[p.scoringType?.name]) return null; } // touchdowns, field goals and safeties (not extra points)
-  else if (!isHockey(g.league) && !isSoccer(g.league)) return null;
-  if (isMine(g.league, p.team?.id)) return 'mine';
+  return p.scoringPlay && (isHockey(g.league) || isSoccer(g.league)) ? teamGoalKind(g, p.team?.id) : null;
+}
+function teamGoalKind(g, teamId){
+  if (isMine(g.league, teamId)) return 'mine';
   return [g.away, g.home].some(c => isMine(g.league, c?.team?.id)) ? 'opp' : null;
 }
+const footballGoalKind = (g, p) => p.scoring && FB_SCORE_WORD[p.scoringKind] ? teamGoalKind(g, p.scoringTeamId) : null;
 // Football: my defense takes the ball away (Local bias on): { team, what } for an interception or a fumble it recovers.
 // Returns for a touchdown already celebrate as touchdowns; the offense recovering its own fumble isn't a takeaway.
 function localTakeaway(g, p){
-  if (fam(g.league) !== 'nfl' || goalKind(g, p)) return null;
+  if (footballGoalKind(g, p)) return null;
   const label = fbPlayLabel(g, p);
-  const what = /^Interception\b/.test(label) ? 'interception' : /^Fumble\b/.test(label) && !/\(own\)/i.test(p.type?.text || '') ? 'fumble recovery' : '';
+  const what = /^Interception\b/.test(label) ? 'interception' : /^Fumble\b/.test(label) && !/\(own\)/i.test(p.label) ? 'fumble recovery' : '';
   if (!what) return null;
-  const offense = String(p.start?.team?.id || p.possTeam || p.team?.id || '');
+  const offense = p.possessionTeamId;
   const d = [g.away, g.home].find(c => c?.team?.id != null && String(c.team.id) !== offense);
   // A fumble names who came up with it; an interception is always the defense's
-  if (what === 'fumble recovery' && p.end?.team?.id != null && String(p.end.team.id) !== String(d?.team?.id)) return null;
+  if (what === 'fumble recovery' && p.end?.teamId != null && p.end.teamId !== String(d?.team?.id)) return null;
   return d && offense && isMine(g.league, d.team.id) ? { team:d.team, what } : null;
 }
 const teamTint = (g, c) => hexColor(c?.team?.color) || TEAMS.find(t => t.league === g.league && String(t.id) === String(c?.team?.id))?.color || '#e00000';
-function goalBanner(g, p){
-  const c = g.byId(p.team?.id);
-  const what = fam(g.league) === 'nfl' ? (FB_SCORE_WORD[p.scoringType?.name] || 'Score').toLowerCase() : 'goal';
+function goalBanner(g, teamId, what = 'goal'){
+  const c = g.byId(teamId);
   return `<span class="goal-banner"><span class="goal-light" aria-hidden="true"></span>${esc(c?.team?.shortDisplayName || c?.team?.name || '')} ${esc(what)}!</span>`;
 }
-function isNeutralPlay(p){
-  if (p.scoringPlay) return false;
-  const type = (p.type?.text || '').trim();
+function isNeutralPlay(label, text, scoring){
+  if (scoring) return false;
+  const type = label.trim();
   const officialTimeout = /^(?:(?:official|referee)(?:'s)?|tv|media|commercial|injury) time[ -]?out\b/i;
-  if (officialTimeout.test(type) || officialTimeout.test((p.text || '').trimStart())) return true;
+  if (officialTimeout.test(type) || officialTimeout.test(text.trimStart())) return true;
   if (/^(?:two[- ]minute (?:warning|timeout)|halftime|coin toss|ref-initiated review(?: \([^)]*\))?)$/i.test(type)) return true;
   return /^(?:start|end)(?: of)? (?:[1-4](?:st|nd|rd|th) )?(?:period|quarter|half|game|match|regulation|regular time|overtime|shootout|inning)$/i.test(type)
     || /^(?:period|quarter|game|shootout|inning) (?:start|end)$/i.test(type);
@@ -339,23 +346,32 @@ function isNeutralPlay(p){
 // Football team timeouts: ESPN gives the play no team and carries the possession along, so the caller comes from the
 // text ("Timeout #2 by SEA at 01:10.")
 function fbTimeoutTeam(g, p){
-  if (fam(g.league) !== 'nfl' || !/timeout/i.test(p.type?.text || '')) return null;
+  if (!/timeout/i.test(p.label)) return null;
   const abbr = String(p.text || '').match(/\btimeout #\d+ by ([A-Za-z]+)\b/i)?.[1]?.toUpperCase();
   return abbr ? [g.away, g.home].find(c => String(c?.team?.abbreviation || '').toUpperCase() === abbr) || null : null;
 }
 function playRow(g, p, clk){
-  // ESPN can carry the current possession into administrative events.
-  const neutral = isNeutralPlay(p);
+  const neutral = isNeutralPlay(p.type?.text || '', p.text || '', p.scoringPlay);
+  const logo = neutral ? '' : teamLogoById(g, p.team?.id);
+  const gk = goalKind(g, p), banner = gk === 'mine' ? goalBanner(g, p.team?.id) : '';
+  return playEntry(g, p.id, p.text, clk, playScore(g, p), { scoring:p.scoringPlay, logo, gk, banner });
+}
+function footballPlayRow(g, p){
+  // A stoppage can carry the current possession without being a team's play.
+  const neutral = isNeutralPlay(p.label, p.text, p.scoring);
   const caller = neutral ? null : fbTimeoutTeam(g, p);
-  const logo = neutral ? '' : caller ? logoOf(caller.team) : teamLogoById(g, p.possTeam || p.team?.id);
-  const down = !neutral && p.start?.downDistanceText && !/kickoff|timeout|end of|extra point/i.test(p.type?.text || '') ? p.start.downDistanceText : '';
-  const poss = neutral ? '' : caller ? caller.team?.abbreviation : p.possTeam ? g.byId(p.possTeam)?.team?.abbreviation : '';
+  const logo = neutral ? '' : caller ? logoOf(caller.team) : teamLogoById(g, p.possessionTeamId ?? p.scoringTeamId);
+  const down = !neutral && p.start?.downDistanceText && !/kickoff|timeout|end of|extra point/i.test(p.label) ? p.start.downDistanceText : '';
+  const poss = neutral ? '' : caller ? caller.team?.abbreviation : g.byId(p.possessionTeamId)?.team?.abbreviation;
   const dd = poss || down ? `<span class="dd">${poss ? `<b>${esc(poss)}</b>` : ''}${poss && down ? ' · ' : ''}${esc(down)}</span>` : '';
-  const isNew = view.fresh?.has(String(p.id));
-  const gk = goalKind(g, p);
-  const pen = fam(g.league) === 'nfl' ? fbPlayTag(g, p) : '';
-  const pick = localTakeaway(g, p);
-  return `<li class="${p.scoringPlay ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${pick ? ' pick-mine' : ''}${isNew ? ' new' : ''}"${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p) : ''}${pick ? `<span class="pick-banner">${esc(pick.team?.shortDisplayName || pick.team?.name || '')} ${pick.what}!</span>` : ''}${pen}${dd}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`;
+  const gk = footballGoalKind(g, p), banner = gk === 'mine' ? goalBanner(g, p.scoringTeamId, FB_SCORE_WORD[p.scoringKind].toLowerCase()) : '';
+  return playEntry(g, p.id, p.text, footballPlayClock(p), footballPlayScore(p), {
+    scoring:p.scoring, logo, gk, banner, pick:localTakeaway(g, p), detail:fbPlayTag(g, p) + dd,
+  });
+}
+function playEntry(g, id, text, clk, score, { scoring, logo, gk, banner, pick, detail = '' }){
+  const isNew = id != null && view.fresh?.has(String(id));
+  return `<li class="${scoring ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${pick ? ' pick-mine' : ''}${isNew ? ' new' : ''}"${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${banner}${pick ? `<span class="pick-banner">${esc(pick.team?.shortDisplayName || pick.team?.name || '')} ${pick.what}!</span>` : ''}${detail}${esc(text)}</span><span class="scr">${score}</span></li>`;
 }
 function periodChips(periods, label){
   const valid = [...new Set(periods.map(periodNumber).filter(n => n !== null))];
@@ -376,7 +392,7 @@ const hockeyGoalTag = p => { const label = p.kind === 'goal' ? HOCKEY_GOAL_STR[p
 // The running score after a play; the shootout's plays carry none
 const hockeyPlayScore = p => p.shootout || p.score.away == null || p.score.home == null ? '' : `${p.score.away}–${p.score.home}`;
 // Period starts and ends, the end of the game, official and TV timeouts: no team
-const hockeyNeutral = p => p.kind !== 'goal' && isNeutralPlay({ type:{ text:p.label }, text:p.text });
+const hockeyNeutral = p => isNeutralPlay(p.label, p.text, p.kind === 'goal');
 // A goal: 'mine' when my team scores, 'opp' when the team I'm up against does, null otherwise
 function hockeyGoalKind(g, p){
   if (p.kind !== 'goal') return null;
@@ -388,7 +404,7 @@ function hockeyPlayRow(g, p, clk = hockeyClk(hockeyGame(g), p)){
   const logo = hockeyNeutral(p) ? '' : teamLogoById(g, hockeyStatTeam(p) || undefined);
   const gk = hockeyGoalKind(g, p);
   const tag = g.league === 'nhl' && p.penalty ? `<span class="penl">Penalty · ${esc(hockeyPenLabel(p.penalty))}</span>` : hockeyGoalTag(p);
-  return `<li class="${p.kind === 'goal' ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${view.fresh?.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, { team:{ id:p.team } }) : ''}${tag}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`;
+  return `<li class="${p.kind === 'goal' ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${view.fresh?.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p.team) : ''}${tag}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`;
 }
 // During a shootout ESPN's play scores count shootout goals, not the game score: leave them out.
 function playScore(g, p){
@@ -399,23 +415,22 @@ const NHL_SKIP = /^(Stoppage|Period Start|Shootout Start)$/;
 function renderPlays(g){
   const live = g.state === 'in';
   if (fam(g.league) === 'nfl') {
-    const d = g.s.drives || {};
-    let drives = [...(d.previous || [])];
-    if (d.current && !drives.some(x => x.id === d.current.id)) drives.push(d.current);
+    const m = footballGame(g), drives = live ? [...m.drives].reverse() : m.drives;
+    if (!drives.some(d => d.plays.length) && m.plays.length) {
+      const plays = live ? [...m.plays].reverse() : m.plays;
+      return `<div class="box"><ul class="plays">${plays.map(p => footballPlayRow(g, p)).join('')}</ul></div>`;
+    }
     if (!drives.length) return `<div class="empty">No plays yet.</div>`;
-    if (live) drives.reverse();
-    const lastId = live ? drives[0]?.id : null;
-    return `<div>${drives.map(dr => {
-      const id = 'd' + dr.id;
-      const open = view.open.has(id) || (dr.id === lastId && !view.open.has('closed-' + id));
-      let plays = fbPlays(dr);
-      if (live) plays.reverse();
+    return `<div>${drives.map((dr, i) => {
+      const id = dr.id == null ? `d-index-${live ? drives.length - 1 - i : i}` : 'd' + dr.id;
+      const open = view.open.has(id) || (live && i === 0 && !view.open.has('closed-' + id));
+      const plays = live ? [...dr.plays].reverse() : dr.plays, team = g.byId(dr.teamId)?.team;
       // A drive that ended in my defense's takeaway: its header takes my team's color
-      const pick = dr.isScore ? null : plays.map(p => localTakeaway(g, p)).find(Boolean);
-      return `<details class="drive ${dr.isScore ? 'score' : ''}${pick ? ' pick-mine' : ''}" data-id="${esc(id)}" ${open ? 'open' : ''}${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}>
-        <summary>${img(logoOf(dr.team), 'logo', dr.team?.abbreviation)}<div><div class="res">${esc(fbDriveResult(g, dr) || dr.displayResult || dr.result || (dr.id === d.current?.id ? 'In progress' : ''))}</div>
-        <div class="ds">${esc(dr.description)}${dr.start?.text ? ' · from ' + esc(dr.start.text) : ''}</div></div><span class="small">${esc(dr.plays?.[0]?.period?.number ? 'Q' + dr.plays[0].period.number : '')}</span></summary>
-        <ul class="plays">${plays.map(p => playRow(g, p, `Q${p.period?.number} ${p.clock?.displayValue || ''}`)).join('')}</ul></details>`;
+      const pick = dr.scored ? null : plays.map(p => localTakeaway(g, p)).find(Boolean);
+      return `<details class="drive ${dr.scored ? 'score' : ''}${pick ? ' pick-mine' : ''}" data-id="${esc(id)}" ${open ? 'open' : ''}${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}>
+        <summary>${img(logoOf(team), 'logo', team?.abbreviation)}<div><div class="res">${esc(fbDriveResult(g, dr) || dr.label || dr.result || (dr.current ? 'In progress' : ''))}</div>
+        <div class="ds">${esc([dr.description, dr.start?.spot && 'from ' + dr.start.spot].filter(Boolean).join(' · '))}</div></div><span class="small">${esc(footballQuarter(dr.plays[0]?.period ?? dr.start?.period))}</span></summary>
+        <ul class="plays">${plays.map(p => footballPlayRow(g, p)).join('')}</ul></details>`;
     }).join('')}</div>`;
   }
   if (fam(g.league) === 'nba') {
@@ -469,7 +484,7 @@ function renderPlays(g){
       ? `<details class="ab" data-id="${esc(id)}" ${view.open.has(id) ? 'open' : ''}><summary>${esc(p.text)} <span class="small">· ${pitches.length} pitch${pitches.length === 1 ? '' : 'es'}</span></summary>
          <ol class="pitchlist">${pitches.map(pi => `<li>${esc(pi.type?.text)}${pi.pitchType?.text ? ` · ${esc(pi.pitchType.text)}` : ''}${pi.pitchVelocity ? ` ${esc(pi.pitchVelocity)} mph` : ''}</li>`).join('')}</ol></details>`
       : esc(p.text);
-    const logo = isNeutralPlay(p) ? '' : teamLogoById(g, p.team?.id);
+    const logo = isNeutralPlay(p.type?.text || '', p.text || '', p.scoringPlay) ? '' : teamLogoById(g, p.team?.id);
     return `<li class="${p.scoringPlay ? 'scoring' : ''}"><span class="clk">${esc(p.outs != null ? p.outs + ' out' : '')}</span>${img(logo, '', '')}<span class="txt">${body}</span><span class="scr">${esc(p.awayScore ?? '')}–${esc(p.homeScore ?? '')}</span></li>`;
   }).join('')}</ul>`).join('')}</div>`;
 }
