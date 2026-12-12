@@ -1,6 +1,10 @@
 /* ---------- Normalize ESPN events (schedule + scoreboard shapes) ---------- */
 function logoOf(tm){ return safeUrl(tm?.logo || tm?.logos?.[0]?.href || ''); }
 function scoreOf(s){ return s == null ? null : (typeof s === 'object' ? (s.displayValue ?? s.value) : s); }
+function periodNumber(value){
+  const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
 function recOf(x){
   const r = x.records || x.record;
   if (Array.isArray(r) && r.length) { const t = r.find(z => z.type === 'total') || r[0]; return t.summary || t.displayValue || ''; }
