@@ -3,7 +3,7 @@
 // Keeps the parts game pages read and drops links, logos, headshots and other bulk, so fixtures stay small and stable.
 import { writeFile } from 'node:fs/promises';
 
-const SPORT = { nhl:'hockey', nfl:'football', nba:'basketball', wnba:'basketball', mlb:'baseball' };
+const SPORT = { nhl:'hockey', nfl:'football', 'college-football':'football', nba:'basketball', wnba:'basketball', mlb:'baseball' };
 const KEEP = ['header', 'boxscore', 'gameInfo', 'format', 'plays', 'onIce', 'drives', 'scoringPlays'];
 const DROP = new Set(['links', 'logos', 'logo', 'darkLogo', 'headshot', '$ref', 'uid', 'guid', 'wallclock', 'modified', 'flag', 'href', 'link',
   'images', 'video', 'videos', 'tickets', 'broadcasts', 'geoBroadcasts', 'venue', 'officials', 'attendance', 'odds', 'notes', 'leaders', 'record', 'records']);
@@ -21,7 +21,8 @@ async function record(league, id, name){
   const s = await json(api(league, `summary?event=${id}`));
   const out = Object.fromEntries(KEEP.filter(k => s[k] != null).map(k => [k, clean(s[k])]));
   await writeFile(new URL(`../tests/fixtures/${name}.json`, import.meta.url), JSON.stringify(out) + '\n');
-  console.log(`${name}: ${league} ${id} (${(out.plays || []).length} plays)`);
+  const plays = out.plays?.length ?? out.drives?.previous?.reduce((sum, d) => sum + (d.plays?.length || 0), 0) ?? 0;
+  console.log(`${name}: ${league} ${id} (${plays} plays)`);
 }
 const [league, ...rest] = process.argv.slice(2);
 if (!SPORT[league] || !rest.length) throw new Error('usage: record-fixture.mjs <league> <eventId|team:id> <name> ...');

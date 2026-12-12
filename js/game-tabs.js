@@ -357,10 +357,6 @@ function playRow(g, p, clk){
   const pick = localTakeaway(g, p);
   return `<li class="${p.scoringPlay ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${pick ? ' pick-mine' : ''}${isNew ? ' new' : ''}"${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p) : ''}${pick ? `<span class="pick-banner">${esc(pick.team?.shortDisplayName || pick.team?.name || '')} ${pick.what}!</span>` : ''}${pen}${dd}${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`;
 }
-function periodNumber(value){
-  const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
-  return Number.isSafeInteger(n) && n > 0 ? n : null;
-}
 function periodChips(periods, label){
   const valid = [...new Set(periods.map(periodNumber).filter(n => n !== null))];
   return `<div class="pchips"><button class="chip" data-period="all" aria-pressed="${view.period==='all'}">All</button>${valid.map(n =>
