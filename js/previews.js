@@ -24,8 +24,47 @@ const PREVIEW_TEAM_STATS = {
 const PREVIEW_LOWER_IS_BETTER = new Set(['avgGoalsAgainst', 'avgPointsAgainst', 'totalPointsPerGameAllowed', 'yardsPerGameAllowed']);
 const NHL_PREVIEW_TEAMS = 32;
 const PREVIEW_RESULTS = { W:'Win', L:'Loss', OTL:'Overtime loss', T:'Tie', D:'Draw' };
+/* ESPN's summary drops lastFiveGames once a game starts, so during and after it each team's own schedule supplies its
+   recent games, in the same shape: { id, gameDate, gameResult, score, homeTeamId, awayTeamId, homeTeamScore,
+   awayTeamScore, opponent, atVs }. */
+const recentFormFallback = new Map(); // `${league}:${teamId}` → { events } once loaded, { loading:true } while loading
+function scheduleRecentEvents(events, teamId){
+  const out = [];
+  for (const e of events || []) {
+    const c = e?.competitions?.[0], st = c?.status?.type || e?.status?.type;
+    if (!c || !st?.completed) continue;
+    const mine = (c.competitors || []).find(x => String(x.team?.id) === teamId), opp = (c.competitors || []).find(x => x !== mine);
+    const us = num(scoreOf(mine?.score)), them = num(scoreOf(opp?.score));
+    if (!mine || !opp || us == null || them == null) continue;
+    const extra = String(st.shortDetail || st.detail || '').match(/\b(\d*OT|SO)\b/i)?.[1]?.toUpperCase();
+    const result = mine.winner === true || us > them ? 'W' : opp.winner === true || us < them ? 'L' : 'T';
+    const home = (c.competitors || []).find(x => x.homeAway === 'home'), away = (c.competitors || []).find(x => x.homeAway === 'away');
+    out.push({ id:String(e.id), gameDate:e.date, gameResult:result, score:`${us}-${them}${extra ? ' ' + extra : ''}`,
+      homeTeamId:String(home?.team?.id ?? ''), awayTeamId:String(away?.team?.id ?? ''), homeTeamScore:scoreOf(home?.score), awayTeamScore:scoreOf(away?.score),
+      opponent:{ abbreviation:opp.team?.abbreviation, displayName:opp.team?.displayName }, atVs:mine.homeAway === 'home' ? 'vs' : '@' });
+  }
+  return out;
+}
+function loadRecentFormFallback(g, teamId){
+  const key = `${g.league}:${teamId}`, game = view;
+  if (recentFormFallback.get(key)?.loading) return;
+  recentFormFallback.set(key, { loading:true });
+  const base = `${API}/${SPORT[g.league]}/${g.league}/teams/${encodeURIComponent(teamId)}`;
+  Promise.allSettled(scheduleUrls(g.league, base).map(url => teamSchedule(url, teamId)))
+    .then(all => {
+      const events = all.flatMap(r => r.status === 'fulfilled' ? r.value?.value?.events || [] : []);
+      recentFormFallback.set(key, { events:scheduleRecentEvents(events, teamId), at:Date.now() });
+      if (isCurrentGame(game) && game.tab === 'preview') renderGame();
+    });
+}
 function previewRecentGames(g, teamId){
-  const group = g.s.lastFiveGames?.find(row => String(row.team?.id) === teamId);
+  let group = g.s.lastFiveGames?.find(row => String(row.team?.id) === teamId);
+  if (!group?.events?.length && g.state !== 'pre') {
+    const fallback = recentFormFallback.get(`${g.league}:${teamId}`);
+    // a fresh load each hour at most: a finished game's result reaches the schedule
+    if (!fallback || (!fallback.loading && Date.now() - fallback.at > H)) loadRecentFormFallback(g, teamId);
+    group = { events:fallback?.events || [] };
+  }
   const before = Date.parse(g.comp.date), seen = new Set();
   const games = [];
   for (const e of group?.events || []) {

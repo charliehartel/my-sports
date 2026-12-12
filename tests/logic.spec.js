@@ -1920,3 +1920,23 @@ test('live basketball runs cope with plays missing a clock or period', async ({ 
   // no crash; a play without both scores is skipped, a bad period counts as the 1st and a missing clock as its end
   expect(r).toEqual(['B is on a 12–0 run since 5:37 in the 1st.', 'A hasn\'t scored in 12:00.']);
 });
+
+test('team matchup form during a game comes from the teams\' schedules', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const comp = (id, date, us, them, home, extra = 'Final') => ({ id, date, competitions:[{ status:{ type:{ completed:true, shortDetail:extra } },
+      competitors:[{ homeAway:home ? 'home' : 'away', team:{ id:'1', abbreviation:'NJ' }, score:{ displayValue:String(us) }, winner:us > them },
+        { homeAway:home ? 'away' : 'home', team:{ id:'9', abbreviation:'DET' }, score:{ displayValue:String(them) }, winner:them > us }] }] });
+    const events = [comp('a', '2026-12-05T00:00Z', 7, 1, true), comp('b', '2026-12-07T00:00Z', 2, 3, false, 'Final/OT'),
+      comp('c', '2026-12-09T00:00Z', 4, 2, true), comp('live', '2026-12-12T18:00Z', 1, 0, true, 'In Progress')];
+    events[3].competitions[0].status.type.completed = false;
+    const recent = scheduleRecentEvents(events, '1');
+    // the game page, live, with ESPN's summary no longer carrying lastFiveGames
+    const g = { league:'nhl', id:'live', state:'in', comp:{ date:'2026-12-12T18:00Z' }, s:{} };
+    recentFormFallback.set('nhl:1', { events:recent, at:Date.now() });
+    const games = previewRecentGames(g, '1').map(x => `${x.result} ${x.scored}-${x.allowed}${x.scoreType ? ' ' + x.scoreType : ''} ${x.at} ${x.opponent}`);
+    recentFormFallback.delete('nhl:1');
+    return { recent:recent.map(e => `${e.id} ${e.gameResult} ${e.score} ${e.atVs}`), games };
+  });
+  expect(r.recent).toEqual(['a W 7-1 vs', 'b L 2-3 OT @', 'c W 4-2 vs']); // the game in progress isn't a result yet
+  expect(r.games).toEqual(['W 4-2 vs DET', 'OTL 2-3 OT @ DET', 'W 7-1 vs DET']);
+});
