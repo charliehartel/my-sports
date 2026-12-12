@@ -2,6 +2,9 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
+  { date:'2026-12-12', title:'Recent form on the Pregame tab during games', by:['Kelly'], area:'Games', prs:[135],
+    why:'Once a game started, ESPN stopped sending the teams’ last five games, so the Team matchup card disappeared from the Pregame tab.',
+    changes:['During and after a game, recent results come from each team’s schedule.'] },
   { date:'2026-12-12', title:'PP% and PK% in NHL team stats', by:['Kelly'], area:'Leagues', prs:[134],
     why:'The power play and penalty kill columns were both labeled PCT.',
     changes:['They now read PP% and PK%.'] },
