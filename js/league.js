@@ -329,13 +329,15 @@ function repeatLabel(x, group){
   if (group.some(y => LABEL_QUALIFIERS.some(([re]) => re.test(y.name)))) return x.label;
   return group.some(y => /^avg/.test(y.name)) && !/^avg/.test(x.name) ? `${x.label} TOT` : x.label;
 }
+// ESPN's label where it's unclear on its own: hockey's power play and penalty kill are both "PCT"
+const STAT_LABELS = { powerPlayPct:'PP%', penaltyKillPct:'PK%' };
 // ESPN's stat definitions and one entry's categories → { "category.name": { v, d } }. Pure.
 function statDefs(categories){
   const defs = [], seen = new Map();
   for (const c of categories || []) {
     if (!(c.names || []).length) continue; // a team's opponent categories repeat the one before, unnamed
     if (seen.has(c.name)) continue;
-    const raw = c.names.map((n, i) => ({ name:n, key:`${c.name}.${n}`, label:c.labels?.[i] || n, tip:c.displayNames?.[i] || c.descriptions?.[i] || '' }))
+    const raw = c.names.map((n, i) => ({ name:n, key:`${c.name}.${n}`, label:STAT_LABELS[n] || c.labels?.[i] || n, tip:c.displayNames?.[i] || c.descriptions?.[i] || '' }))
       .filter((x, i, all) => all.findIndex(y => y.key === x.key) === i);
     const groups = {}; raw.forEach(x => (groups[x.label] ||= []).push(x));
     const used = new Set(), cols = raw.map(x => ({ ...x, label:repeatLabel(x, groups[x.label]) }))

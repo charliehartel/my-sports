@@ -156,7 +156,9 @@ test('league data shaping', async ({ page }) => {
     const labels = cats => statDefs(cats)[0].cols.map(c => c.label);
     const reb = labels([{ name: 'general', names: ['totalRebounds', 'avgRebounds', 'rebounds'], labels: ['REB', 'REB', 'REB'] }]);
     const ret = labels([{ name: 'punting', names: ['puntReturnYards', 'puntYards', 'avgPuntReturnYards', 'grossAvgPuntYards'], labels: ['YDS', 'YDS', 'AVG', 'AVG'] }]);
-    return { day: [day.label, day.prev, day.next], week: [week.label, week.prev, week.next], cols: t.defs[0].cols.map(c => c.label), reb, ret,
+    const pct = [labels([{ name: 'offensive', names: ['powerPlayGoals', 'powerPlayPct'], labels: ['PPG', 'PCT'] }]),
+      labels([{ name: 'defensive', names: ['penaltyKillPct', 'savePct'], labels: ['PCT', 'SV%'] }])];
+    return { day: [day.label, day.prev, day.next], week: [week.label, week.prev, week.next], cols: t.defs[0].cols.map(c => c.label), reb, ret, pct,
       own: t.rows[0].vals['offensive.avgPoints'].v, opp: t.rows[0].vals['opp.offensive.avgPoints'].v, innings: innings(6.2) };
   });
   expect(r.day[1]).toEqual({ day: '20261203' });
@@ -165,6 +167,7 @@ test('league data shaping', async ({ page }) => {
   expect(r.cols).toEqual(['PTS', 'PTS TOT']);
   expect(r.reb).toEqual(['REB TOT', 'REB']); // the per-game keeps the label; a second total of the same stat is dropped
   expect(r.ret).toEqual(['PR YDS', 'YDS', 'PR AVG', 'AVG']); // different stats under one label are told apart
+  expect(r.pct).toEqual([['PPG', 'PP%'], ['PK%', 'SV%']]); // hockey's two "PCT" columns say which is which
   expect([r.own, r.opp]).toEqual([118, 110]);
   expect(r.innings).toBeCloseTo(6.667, 2);
 });
