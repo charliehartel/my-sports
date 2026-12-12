@@ -62,21 +62,40 @@ const footballDriveSpot = raw => raw ? {
   period:periodNumber(raw.period?.number), clock:footballClock(raw.clock?.displayValue), spot:raw.text || '',
 } : null;
 
-function footballLiveSituation(state, last, board){
-  const label = last?.label || '';
-  if (state !== 'in' || last?.scoring || /^(?:End of (?:Half|Regulation|Game)|Coin Toss)$/i.test(label)
+const footballTimeout = p => /timeout|two[- ]minute warning/i.test(p?.label || '');
+
+function footballTimeoutPosition(start, end){
+  if (!start || (start.teamId && end?.teamId && start.teamId !== end.teamId)) return end;
+  if (!end) return start;
+  const sameDown = end.down == null || end.down === start.down;
+  const distance = end.down == null ? start.distance ?? end.distance : end.distance;
+  return {
+    teamId:end.teamId ?? start.teamId, spot:end.spot || start.spot, yardsToGoal:end.yardsToGoal ?? start.yardsToGoal,
+    down:end.down ?? start.down, distance:distance ?? (sameDown ? start.distance : null),
+    downDistanceText:end.downDistanceText || (sameDown ? start.downDistanceText : ''),
+    shortDownDistanceText:end.shortDownDistanceText || (sameDown ? start.shortDownDistanceText : ''),
+  };
+}
+
+function footballLiveSituation(state, plays, board){
+  if (state !== 'in') return null;
+  const last = plays.at(-1);
+  // An official timeout or quarter break can follow a touchdown before the next kickoff.
+  const action = plays.findLast(p => p.scoring || (!footballTimeout(p) && !/^End Period$/i.test(p.label)));
+  const label = action?.label || '';
+  if (action?.scoring || /^(?:End of (?:Half|Regulation|Game)|Coin Toss)$/i.test(label)
       || /extra point|two-point|conversion|^PAT\b/i.test(label)) return null;
-  const end = last?.end;
+  // The timeout's end can have the correct yard line while only its start names the upcoming down.
+  const end = footballTimeout(last) ? footballTimeoutPosition(last.start, last.end) : last?.end;
   const boardTeam = footballId(board?.possession), boardPlayId = footballId(board?.lastPlay?.id);
-  const afterChange = end?.teamId && last.possessionTeamId && end.teamId !== last.possessionTeamId;
+  const from = action?.possessionTeamId, to = action?.end?.teamId;
+  const afterChange = from && to && from !== to;
   // The scoreboard can trail the summary, especially after a change of possession at the same score.
-  const boardBall = boardTeam && (!boardPlayId || !last?.id || boardPlayId === last.id) && (!afterChange || boardTeam === end.teamId)
+  const boardBall = boardTeam && (!boardPlayId || !last?.id || boardPlayId === last.id) && (!afterChange || boardTeam === to)
     ? footballBallState(board, boardTeam, board.yardLine) : null;
   const usable = ball => ball?.teamId && (ball.spot || ball.yardsToGoal != null);
   if (usable(boardBall)) return boardBall;
-  if (usable(end)) return end;
-  // A timeout's start can have the upcoming down when its end is missing.
-  return /timeout/i.test(label) && usable(last.start) ? last.start : null;
+  return usable(end) ? end : null;
 }
 
 // Board situation is optional. Callers with a scoreboard response should pass the situation only
@@ -138,7 +157,6 @@ function footballFromEspn(summary, boardSituation){
   if (!plays.length) for (const p of summary?.plays || []) addPlay(p);
   const scoringPlays = plays.filter(p => p.scoring);
   for (const [id, p] of scoresById) if (!playsById.has(id)) scoringPlays.push(footballPlay(p, null, p));
-  const last = plays.at(-1);
   const period = periodNumber(status?.period) ?? plays.findLast(p => p.period != null)?.period ?? null;
   const regulationPeriods = periodNumber(summary?.format?.regulation?.periods) ?? 4;
   const state = status?.type?.state ?? null;
@@ -147,6 +165,6 @@ function footballFromEspn(summary, boardSituation){
     status:{ state, period, overtime:period == null ? null : Math.max(0, period - regulationPeriods),
       clock:footballClock(status?.displayClock), label:status?.type?.shortDetail || status?.type?.detail || '' },
     drives, plays, scoringPlays,
-    situation:footballLiveSituation(state, last, boardSituation ?? comp?.situation),
+    situation:footballLiveSituation(state, plays, boardSituation ?? comp?.situation),
   };
 }

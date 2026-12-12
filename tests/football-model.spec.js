@@ -67,6 +67,38 @@ test('live situation prefers the receiving team after a punt and clears after a 
   expect(r.failedTry).toBeNull();
 });
 
+test('NFL official timeout after a touchdown keeps possession cleared until the kickoff', async ({ page }) => {
+  const r = await page.evaluate(s => {
+    const driveIndex = s.drives.previous.findIndex(d => d.id === '4018730815');
+    const previous = s.drives.previous.slice(0, driveIndex + 1);
+    const nextDrive = s.drives.previous[driveIndex + 1];
+    const kickoff = nextDrive.plays[0];
+    s.drives = { previous };
+    const stopped = footballFromEspn(s, { possession:'8', possessionText:'DET 35' });
+    s.drives.current = { ...nextDrive, plays:[kickoff] };
+    const resumed = footballFromEspn(s);
+    return { last:stopped.plays.at(-1), stopped:stopped.situation, resumed:resumed.situation };
+  }, nfl);
+  expect(r.last).toMatchObject({ id:'4018730811117', label:'Official Timeout' });
+  expect(r.stopped).toBeNull();
+  expect(r.resumed).toMatchObject({ teamId:'3', down:1 });
+});
+
+test('college timeout keeps the end position and fills in the upcoming down from the start', async ({ page }) => {
+  const r = await page.evaluate(s => {
+    const driveIndex = s.drives.previous.findIndex(d => d.plays.some(p => p.id === '401858541506'));
+    const drive = s.drives.previous[driveIndex];
+    const timeoutIndex = drive.plays.findIndex(p => p.id === '401858541506');
+    s.drives = { previous:s.drives.previous.slice(0, driveIndex), current:{ ...drive, plays:drive.plays.slice(0, timeoutIndex + 1) } };
+    s.header.competitions[0].status = { type:{ state:'in' }, period:3, displayClock:'3:14' };
+    const m = footballFromEspn(s);
+    return { last:m.plays.at(-1), situation:m.situation };
+  }, college);
+  expect(r.last.end).toMatchObject({ down:null, spot:'', yardsToGoal:74 });
+  expect(r.situation).toMatchObject({ teamId:'264', spot:'WASH 26', yardsToGoal:74, down:2, distance:4,
+    downDistanceText:'2nd & 4 at WASH 26', shortDownDistanceText:'2nd & 4' });
+});
+
 test('partial summaries preserve zero scores, omitted fields and a scoring-summary-only play', async ({ page }) => {
   const r = await page.evaluate(() => {
     const empty = footballFromEspn();
