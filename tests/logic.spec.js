@@ -1931,12 +1931,22 @@ test('team matchup form during a game comes from the teams\' schedules', async (
     events[3].competitions[0].status.type.completed = false;
     const recent = scheduleRecentEvents(events, '1');
     // the game page, live, with ESPN's summary no longer carrying lastFiveGames
-    const g = { league:'nhl', id:'live', state:'in', comp:{ date:'2026-12-12T18:00Z' }, s:{} };
-    recentFormFallback.set('nhl:1', { events:recent, at:Date.now() });
+    const g = { league:'nhl', id:'live', state:'in', comp:{ date:'2026-12-12T18:00Z' }, s:{ header:{ season:{ year:2027 } } } };
+    recentFormFallback.set(recentFormKey(g, '1'), { events:recent, at:Date.now() });
     const games = previewRecentGames(g, '1').map(x => `${x.result} ${x.scored}-${x.allowed}${x.scoreType ? ' ' + x.scoreType : ''} ${x.at} ${x.opponent}`);
-    recentFormFallback.delete('nhl:1');
-    return { recent:recent.map(e => `${e.id} ${e.gameResult} ${e.score} ${e.atVs}`), games };
+    // a past season's game keeps its own schedule (and asks for that season's)
+    const old = { ...g, id:'old', state:'post', comp:{ date:'2025-03-01T00:00Z' }, s:{ header:{ season:{ year:2025 } } } };
+    const urls = [];
+    const real = teamSchedule;
+    window.teamSchedule = async url => { urls.push(url.replace(/^.*\/teams\//, '')); return { value:{ events:[] } }; };
+    const oldGames = previewRecentGames(old, '1');
+    window.teamSchedule = real;
+    recentFormFallback.delete(recentFormKey(g, '1'));
+    return { recent:recent.map(e => `${e.id} ${e.gameResult} ${e.score} ${e.atVs}`), games, oldGames:oldGames.length, urls, keys:[recentFormKey(g, '1'), recentFormKey(old, '1')] };
   });
   expect(r.recent).toEqual(['a W 7-1 vs', 'b L 2-3 OT @', 'c W 4-2 vs']); // the game in progress isn't a result yet
   expect(r.games).toEqual(['W 4-2 vs DET', 'OTL 2-3 OT @ DET', 'W 7-1 vs DET']);
+  expect(r.oldGames).toBe(0); // not this season's games
+  expect(r.urls).toEqual(['1/schedule?seasontype=2&season=2025', '1/schedule?seasontype=3&season=2025']);
+  expect(r.keys).toEqual(['nhl:2027:1', 'nhl:2025:1']);
 });

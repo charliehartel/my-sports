@@ -27,7 +27,8 @@ const PREVIEW_RESULTS = { W:'Win', L:'Loss', OTL:'Overtime loss', T:'Tie', D:'Dr
 /* ESPN's summary drops lastFiveGames once a game starts, so during and after it each team's own schedule supplies its
    recent games, in the same shape: { id, gameDate, gameResult, score, homeTeamId, awayTeamId, homeTeamScore,
    awayTeamScore, opponent, atVs }. */
-const recentFormFallback = new Map(); // `${league}:${teamId}` → { events } once loaded, { loading:true } while loading
+const recentFormFallback = new Map(); // `${league}:${season}:${teamId}` → { events } once loaded, { loading:true } while loading
+const recentFormKey = (g, teamId) => `${g.league}:${g.s?.header?.season?.year ?? ''}:${teamId}`;
 function scheduleRecentEvents(events, teamId){
   const out = [];
   for (const e of events || []) {
@@ -46,11 +47,12 @@ function scheduleRecentEvents(events, teamId){
   return out;
 }
 function loadRecentFormFallback(g, teamId){
-  const key = `${g.league}:${teamId}`, game = view;
+  const key = recentFormKey(g, teamId), game = view, season = g.s?.header?.season?.year;
   if (recentFormFallback.get(key)?.loading) return;
   recentFormFallback.set(key, { loading:true });
   const base = `${API}/${SPORT[g.league]}/${g.league}/teams/${encodeURIComponent(teamId)}`;
-  Promise.allSettled(scheduleUrls(g.league, base).map(url => teamSchedule(url, teamId)))
+  // the game's own season: a past season's game is played out against that season's schedule
+  Promise.allSettled(scheduleUrls(g.league, base, season ? `season=${encodeURIComponent(season)}` : '').map(url => teamSchedule(url, teamId)))
     .then(all => {
       const events = all.flatMap(r => r.status === 'fulfilled' ? r.value?.value?.events || [] : []);
       recentFormFallback.set(key, { events:scheduleRecentEvents(events, teamId), at:Date.now() });
@@ -60,7 +62,7 @@ function loadRecentFormFallback(g, teamId){
 function previewRecentGames(g, teamId){
   let group = g.s.lastFiveGames?.find(row => String(row.team?.id) === teamId);
   if (!group?.events?.length && g.state !== 'pre') {
-    const fallback = recentFormFallback.get(`${g.league}:${teamId}`);
+    const fallback = recentFormFallback.get(recentFormKey(g, teamId));
     // a fresh load each hour at most: a finished game's result reaches the schedule
     if (!fallback || (!fallback.loading && Date.now() - fallback.at > H)) loadRecentFormFallback(g, teamId);
     group = { events:fallback?.events || [] };
