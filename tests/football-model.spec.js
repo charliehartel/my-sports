@@ -129,3 +129,46 @@ test('partial summaries preserve zero scores, omitted fields and a scoring-summa
   ]);
   expect(r.sourceUnchanged).toBe(true);
 });
+
+test('live NFL Gamecast and play-by-play share the current drive and the scoring ledger', async ({ page }) => {
+  const summary = structuredClone(nfl);
+  const comp = summary.header.competitions[0], drive = summary.drives.current;
+  summary.drives.previous.find(d => d.id === drive.id).plays.pop();
+  const call = drive.plays.at(-1);
+  await page.route(/\/summary\?event=/, route => route.fulfill({ json:summary }));
+  await page.route(/\/football\/nfl\/scoreboard(?:\?|$)/, route => route.fulfill({ json:{
+    events:[{ id:comp.id, competitions:[{ ...comp, situation:{ possession:'8', possessionText:'DET 40', homeTimeouts:2, awayTimeouts:3 } }] }],
+  } }));
+  await page.goto(`/#/g/nfl/${comp.id}`);
+  await expect(page.locator('.fbposs .fbword')).toHaveText('1st & 10 at DET 40');
+  await expect(page.getByText('Timeouts: CHI 3 · DET 2')).toBeVisible();
+  const latest = page.locator('.panel .box').filter({ has:page.getByRole('heading', { name:/^Latest plays/ }) });
+  await expect(latest.locator('li').first()).toContainText(call.text);
+  const scores = page.locator('.panel .box').filter({ has:page.getByRole('heading', { name:/^Scoring summary/ }) });
+  const safety = scores.locator('li').last();
+  await expect(safety.locator('.gstr')).toHaveText('Safety');
+  await expect(safety.locator('.scr')).toHaveText('10–12');
+  await expect(safety.locator('img')).toHaveAttribute('src', /\/det\.png/);
+  await page.getByRole('tab', { name:'Play-by-Play' }).click();
+  const current = page.locator('.drive[open]');
+  await expect(current).toHaveAttribute('data-id', 'd' + drive.id);
+  await expect(current.locator('li')).toHaveCount(drive.plays.length);
+  await expect(current.locator('li').first()).toContainText(call.text);
+  await expect(page.getByText('Punt from DET 20')).toBeVisible();
+});
+
+test('college football final shows the second overtime in the scoring summary and drive log', async ({ page }) => {
+  await page.route(/\/summary\?event=/, route => route.fulfill({ json:college }));
+  await page.goto(`/#/g/college-football/${college.header.id}`);
+  await page.getByRole('tab', { name:'Summary', exact:true }).click();
+  const scores = page.locator('.panel .box').filter({ has:page.getByRole('heading', { name:/^Scoring summary/ }) });
+  const touchdown = scores.locator('li').last();
+  await expect(touchdown.locator('.clk')).toHaveText('2OT 0:00');
+  await expect(touchdown.locator('.scr')).toHaveText('33–27');
+  await page.getByRole('tab', { name:'Play-by-Play' }).click();
+  const lastDrive = page.locator('.drive').last();
+  await expect(lastDrive.locator('summary')).toContainText('Downs at WASH 22 · 4th & 7');
+  await expect(lastDrive.locator('summary .small')).toHaveText('2OT');
+  await lastDrive.locator('summary').click();
+  await expect(lastDrive.locator('li').last()).toContainText('End of OT.');
+});

@@ -65,8 +65,8 @@ function loadGamePlayoffRound(game, g){
     if (isCurrentGame(game)) renderGame();
   }).catch(() => {});
 }
-function playIds(s){
-  if (s.drives) return [...(s.drives.previous || []), ...(s.drives.current ? [s.drives.current] : [])].flatMap(d => (d.plays || []).map(p => String(p.id)));
+function playIds(s, league){
+  if (fam(league) === 'nfl') return footballGame({ s, league }).plays.map(p => p.id).filter(id => id != null);
   return (s.plays || []).map(p => String(p.id));
 }
 const agoText = ms => { const sec = Math.max(0, Math.round(ms / 1000)); return sec < 60 ? `${sec}s ago` : `${Math.floor(sec / 60)}m ${sec % 60}s ago`; };
@@ -124,7 +124,7 @@ function timeoutCaller(g, play){
     const side = text.match(/^timeout\s*-\s*(home|away|visitor)$/i)?.[1]?.toLowerCase();
     return side ? (side === 'home' ? g.home : g.away) : null;
   }
-  if (fam(g.league) === 'nfl') return fbTimeoutTeam(g, play);
+  if (fam(g.league) === 'nfl') return fbTimeoutTeam(g, footballPlay(play));
   return play?.team?.id != null ? [g.away, g.home].find(c => String(c?.team?.id) === String(play.team.id)) || null : null;
 }
 function timeoutLength(g, plays, play, fallback){
@@ -269,10 +269,10 @@ function isCurrentGame(game){
   const r = currentRoute();
   return view === game && r.name === 'game' && r.league === game.league && r.id === game.id;
 }
-function footballChangeOfPossession(s){
-  const last = gameFlatPlays(s).at(-1);
-  const from = last?.start?.team?.id, to = last?.end?.team?.id;
-  return from != null && to != null && String(from) !== String(to) ? String(to) : '';
+function footballChangeOfPossession(g){
+  const last = footballGame(g).plays.at(-1);
+  const from = last?.start?.teamId, to = last?.end?.teamId;
+  return from != null && to != null && from !== to ? to : '';
 }
 
 async function loadGameSituation(game){
@@ -306,7 +306,7 @@ async function loadGameSituation(game){
     const situation = samePeriod && sameScore ? comp?.situation : null;
     const boardPlay = String(situation?.lastPlay?.id ?? '');
     const stalePlay = boardPlay !== game.lastPlayId && (playAtRequest !== game.lastPlayId || game.seen.has(boardPlay));
-    const receivingTeam = fam(game.league) === 'nfl' && situation?.possession && footballChangeOfPossession(game.s);
+    const receivingTeam = fam(game.league) === 'nfl' && situation?.possession && footballChangeOfPossession(game);
     const stalePossession = receivingTeam && receivingTeam !== String(situation.possession);
     setSitDelayed(game, !situation || stalePlay || !!stalePossession);
     if (!game.sitDelayed) {
@@ -336,7 +336,7 @@ async function showGame(league, id){
     const rawState = hc.status?.type?.state || 'pre';
     const previousState = game.s?.header.competitions[0].status?.type?.state;
     const date = new Date(hc.date || 0);
-    const ids = playIds(s);
+    const ids = playIds(s, league);
     game.fresh = game.seen ? new Set(ids.filter(x => !game.seen.has(x))) : new Set();
     game.seen = new Set(ids);
     game.s = s;
@@ -452,7 +452,7 @@ function gameCtx(){
   const rooting = localBias && view.rooting?.region === fanRegionId() ? view.rooting.items : [];
   const playoff = mergePlayoffs(playoffDetails.get(gameKey(view.league, view.id))?.value, view.playoff);
   const officialFinal = !!final || isConfirmedFinal(comp.status?.type, home, away);
-  return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, id:view.id, ac, hc, rooting, playoff,
+  return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, id:view.id, ac, hc, rooting, playoff, sit:view.sit,
     officialFinal, hockeyPlays:view.league === 'pwhl' ? pwhlModelPlays(view.s, view.pwhl) : null, byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
 }
 
@@ -585,8 +585,8 @@ function winBanner(g){
 function hero(g){
   const { comp, home, away, state } = g;
   const st = g.st || comp.status?.type || {}; // the normalized status: a decided game reads Final (see decidedFinal)
-  const possession = state === 'in' && fam(g.league) === 'nfl' &&
-    (view.sit?.possession || footballChangeOfPossession(g.s) || [home, away].find(c => c?.possession)?.team?.id);
+  const football = state === 'in' ? footballGame(g) : null;
+  const possession = football?.situation?.teamId || (football && !football.plays.length && [home, away].find(c => c?.possession)?.team?.id);
   const t = (c) => {
     if (!c) return '<div></div>';
     const cls = state === 'post' ? (c.winner ? 'win' : 'lose') : '';

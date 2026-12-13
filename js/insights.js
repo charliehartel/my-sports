@@ -41,7 +41,7 @@ function scoreEvents(plays, awayId, homeId){
   const out = [];
   let a = 0, h = 0;
   plays.forEach((p, i) => {
-    const na = Number(p.awayScore ?? p.score?.away), nh = Number(p.homeScore ?? p.score?.home);
+    const na = Number(p.awayScore ?? p.score?.away ?? NaN), nh = Number(p.homeScore ?? p.score?.home ?? NaN);
     if (!Number.isFinite(na) || !Number.isFinite(nh)) return;
     if (na > a) out.push({ team:String(awayId), pts:na - a, i });
     if (nh > h) out.push({ team:String(homeId), pts:nh - h, i });
@@ -102,7 +102,7 @@ function ballRuns(g){
 function fbRuns(g){
   if (g.state !== 'in') return [];
   const awayId = g.away?.team?.id, homeId = g.home?.team?.id;
-  const events = scoreEvents(g.s.scoringPlays || [], awayId, homeId), last = events.at(-1);
+  const events = scoreEvents(footballGame(g).scoringPlays, awayId, homeId), last = events.at(-1);
   if (!last) return [];
   let pts = 0, n = 0;
   for (let k = events.length - 1; k >= 0 && events[k].team === last.team; k--) { pts += events[k].pts; n++; }
@@ -316,16 +316,16 @@ function fbReturnYds(after){
 }
 const fbRetText = y => y == null ? '' : y === 'touchback' ? ' · touchback' : y > 0 ? ` · ${fbYd(y)} return` : y < 0 ? ` · ${fbYd(-y)} loss on return` : ' · no return';
 function fbPlayLabel(g, p){
-  const type = p.type?.text || '', text = fbCleanText(p.text).replace(/#\d+\s+/g, '');
+  const type = p.label, text = fbCleanText(p.text).replace(/#\d+\s+/g, '');
   // On a scoring play, a "NO PLAY" after the TOUCHDOWN belongs to a re-run conversion try, not to the touchdown
-  const ruled = p.scoringPlay ? text.split(/\bTOUCHDOWN\b/)[0] : text;
+  const ruled = p.scoring ? text.split(/\bTOUCHDOWN\b/)[0] : text;
   if (/no play/i.test(type) || /\bNO PLAY\b/.test(ruled)) return '';
   if (/two-point|2pt|extra point|conversion|pat\b/i.test(type)) return ''; // a conversion try, not a score or takeaway of its own
-  const yds = Number(p.statYardage) || 0, abbr = id => g.byId(id)?.team?.abbreviation || '';
+  const yds = p.yards ?? 0, abbr = id => g.byId(id)?.team?.abbreviation || '';
   const kickYds = () => Number((text.match(/(\d+)[ -]yards?\s+field goal|field goal attempt from\s+(\d+)\s+yards?/i) || []).slice(1).find(Boolean)) || yds;
   let tag = '';
   // ESPN sometimes files a touchdown as a plain "Pass Reception" or "Rush" with only the play text saying so
-  if (/touchdown/i.test(type) || (p.scoringPlay && /\bTOUCHDOWN\b/.test(text) && !/field goal|safety/i.test(type))) {
+  if (/touchdown/i.test(type) || (p.scoring && /\bTOUCHDOWN\b/.test(text) && !/field goal|safety/i.test(type))) {
     const kind = /passing|pass reception|pass completion/i.test(type) ? 'pass' : /rushing|^rush$/i.test(type) ? 'run' : /interception/i.test(type) ? 'INT return'
       : /fumble/i.test(type) ? 'fumble return' : /punt/i.test(type) ? (/blocked/i.test(type) ? 'blocked punt return' : 'punt return')
       : /kickoff/i.test(type) ? 'kickoff return' : /field goal/i.test(type) ? 'blocked FG return' : '';
@@ -334,14 +334,14 @@ function fbPlayLabel(g, p){
     tag = `Touchdown${kind ? ` · ${dist > 0 ? fbYd(dist) + ' ' : ''}${kind}` : ''}`;
   } else if (/field goal/i.test(type)) {
     tag = `${/blocked/i.test(type) ? 'Blocked FG' : /good/i.test(type) ? 'FG' : 'Missed FG'} · ${kickYds()} yd`;
-  } else if (/safety/i.test(type)) {
+  } else if (p.scoringKind === 'safety' || /safety/i.test(type)) {
     tag = 'Safety';
   } else if (/interception/i.test(type) || /\bintercepted by\b/i.test(text)) {
     const m = text.match(new RegExp(`intercepted by .*?\\bat (?:the )?${FB_SPOT}`, 'i'));
     tag = `Interception${m ? ' at ' + fbSpot(m) : ''}${m ? fbRetText(fbReturnYds(text.slice(m.index + m[0].length))) : ''}`;
   } else if (/fumble recovery/i.test(type)) {
     const m = text.match(new RegExp(`recovered by .*?\\bat (?:the )?${FB_SPOT}`, 'i')) || text.match(new RegExp(`\\brecovers at (?:the )?${FB_SPOT}`, 'i'));
-    const who = abbr(p.end?.team?.id), own = /\(own\)/i.test(type), spot = fbSpot(m);
+    const who = abbr(p.end?.teamId), own = /\(own\)/i.test(type), spot = fbSpot(m);
     tag = `Fumble${who ? ` · ${who} recovers` : own ? ' · recovered' : ' lost'}${spot ? ' at ' + spot : ''}${!own && m ? fbRetText(fbReturnYds(text.slice(m.index + m[0].length))) : ''}`;
   }
   return tag;
@@ -354,74 +354,58 @@ function fbPlayTag(g, p){
 function fbDriveResult(g, dr){
   const plays = dr.plays || [];
   for (let i = plays.length - 1; i >= 0; i--) {
-    if (/\(own\)/i.test(plays[i].type?.text || '')) continue; // the offense kept the ball: not how the drive ended
+    if (/\(own\)/i.test(plays[i].label)) continue; // the offense kept the ball: not how the drive ended
     const tag = fbPlayLabel(g, plays[i]);
     if (tag) return tag;
   }
-  const result = dr.displayResult || dr.result || '';
+  const result = dr.label || dr.result || '';
   if (/^punt$/i.test(result)) {
     // The punt's start is the line of scrimmage. The drive end also gives that spot when the play is missing it.
-    const punt = [...plays].reverse().find(p => {
-      const type = p.type?.text || '';
-      return /\bpunt\b/i.test(type) && !/\bno play\b/i.test(`${type} ${p.text || ''}`);
-    });
-    const spot = punt?.start?.possessionText || punt?.start?.downDistanceText?.match(/\s+at\s+(.+)$/i)?.[1] || dr.end?.text;
+    const punt = plays.findLast(p => /\bpunt\b/i.test(p.label) && !/\bno play\b/i.test(`${p.label} ${p.text}`));
+    const spot = punt?.start?.spot || dr.end?.spot;
     if (spot) return `Punt from ${spot}`;
   }
   // Turnover on downs: where the ball went over, and the down it failed on: "Downs at SMU 49 · 4th & 1"
-  if (/downs/i.test(result) && dr.end?.text) {
-    const last = [...plays].reverse().find(p => p.start?.downDistanceText && !/timeout|end of|penalty/i.test(p.type?.text || ''));
+  if (/downs/i.test(result) && dr.end?.spot) {
+    const last = plays.findLast(p => p.start?.downDistanceText && !/timeout|end of|penalty/i.test(p.label));
     const down = (last?.start.downDistanceText || '').replace(/\s+at\s+.*$/i, '');
-    return `Downs at ${dr.end.text}${/^4th/i.test(down) ? ' · ' + down : ''}`;
+    return `Downs at ${dr.end.spot}${/^4th/i.test(down) ? ' · ' + down : ''}`;
   }
   return '';
 }
 const FB_SCORE_WORD = { touchdown:'Touchdown', 'field-goal':'Field goal', safety:'Safety' };
 function nflField(g){
+  const m = footballGame(g), sit = m.situation;
   // ESPN files a kickoff as its own one-play drive, so the latest drive is the latest one with a snap
-  const isSnap = p => p.start?.yardsToEndzone != null && !/kickoff|timeout|end of|end period|extra point|two-point|coin toss/i.test(p.type?.text || '');
-  const drives = fbDriveList(g), dr = [...drives].reverse().find(d => (d.plays || []).some(isSnap)) || drives[drives.length - 1];
-  const plays = dr ? fbPlays(dr) : [];
-  const allLast = drives.length ? fbPlays(drives[drives.length - 1]) : [], last = allLast[allLast.length - 1] || plays[plays.length - 1];
-  const sit = view.sit || {};
+  const isSnap = p => p.start?.yardsToGoal != null && !/kickoff|timeout|end of|end period|extra point|two-point|coin toss/i.test(p.label);
+  const dr = m.drives.findLast(d => d.plays.some(isSnap)) || m.drives.at(-1);
+  const plays = dr?.plays || [];
   const awayAbbr = g.away?.team?.abbreviation, homeAbbr = g.home?.team?.abbreviation;
   // A score ends the latest drive: show it until the next drive starts
-  const scorePlay = dr?.isScore ? [...plays].reverse().find(p => p.scoringPlay && FB_SCORE_WORD[p.scoringType?.name]) : null;
-  const scoreTeam = scorePlay ? scorePlay.team.id : dr?.isScore ? String(dr.team?.id) : null;
-  // Who has the ball now: ESPN's live situation, else the end of the latest play
-  const possId = String(sit.possession || (scorePlay ? '' : last?.end?.team?.id || last?.possTeam || ''));
+  const scorePlay = dr?.scored ? plays.findLast(p => p.scoring && FB_SCORE_WORD[p.scoringKind]) : null;
+  const scoreTeam = scorePlay?.scoringTeamId ?? (dr?.scored ? dr.teamId : null);
+  const possId = sit?.teamId;
   const offense = possId ? g.byId(possId) : null;
-  let now = null;
-  const m = String(sit.possessionText || '').match(/^([A-Z&]+)\s+(\d+)$/);
-  if (sit.possession && m) now = m[1] === awayAbbr ? Number(m[2]) : 100 - Number(m[2]);
-  else if (sit.possession && sit.possessionText?.trim() === '50') now = 50;
-  else if (sit.possession && sit.yardLine != null) now = fbAbs(g, sit.possession, sit.yardLine);
-  else if (last?.end?.team?.id) now = fbAbs(g, last.end.team.id, last.end.yardsToEndzone);
-  // ESPN can omit the live down and distance. A timeout's start describes the upcoming down;
-  // a kickoff's end describes where the receiving team takes over.
-  const recentDD = () => {
-    for (const p of drives.slice(-2).flatMap(fbPlays).reverse()) {
-      const timeoutDD = /timeout/i.test(p.type?.text || '') ? p.start?.downDistanceText : '';
-      const dd = timeoutDD || p.end?.downDistanceText;
-      if (dd) return dd;
-    }
-    return '';
-  };
-  const ddText = scorePlay ? '' : (sit.possession && sit.downDistanceText) || recentDD();
-  const distance = sit.possession ? sit.distance : last?.end?.distance;
+  const spot = sit?.spot?.trim() || '', match = spot.match(/^([A-Z&]+)\s+(\d+)$/);
+  let now = fbAbs(g, possId, sit?.yardsToGoal);
+  if (spot === '50') now = 50;
+  else if (match && match[1] === awayAbbr) now = Number(match[2]);
+  else if (match && match[1] === homeAbbr) now = 100 - Number(match[2]);
+  const ddText = scorePlay ? '' : sit?.downDistanceText || '';
+  const distance = sit?.distance;
   // The drive: from where it started to the ball now (or the goal line, for a touchdown)
-  const driveTeam = String(dr?.team?.id || '');
+  const driveTeam = dr?.teamId;
   // ESPN starts a drive where the kickoff was caught (the end zone, on a touchback), so use its first snap when it has one
   // Shown for the team with the ball (or the drive that just scored); a new possession has no drive until its first snap
-  const snap = plays.find(p => p.possTeam === driveTeam && isSnap(p));
+  const snap = plays.find(p => p.possessionTeamId === driveTeam && isSnap(p));
   const showDrive = !!snap && (scoreTeam ? true : possId === driveTeam);
-  const start = showDrive ? fbAbs(g, driveTeam, snap.start.yardsToEndzone) : null;
+  const start = showDrive ? fbAbs(g, driveTeam, snap.start.yardsToGoal) : null;
   // A drive that scored ends at the goal line for its own touchdown; otherwise (a field goal, or a turnover the defense
   // returned for a score) at the spot of its last snap. ESPN's drive-level end yard line uses another coordinate system.
-  const lastSnap = [...plays].reverse().find(p => p.possTeam === driveTeam && isSnap(p));
-  const ownTd = scorePlay?.scoringType?.name === 'touchdown' && String(scoreTeam) === driveTeam;
+  const lastSnap = plays.findLast(p => p.possessionTeamId === driveTeam && isSnap(p));
+  const ownTd = scorePlay?.scoringKind === 'touchdown' && scoreTeam === driveTeam;
   const end = !showDrive ? null : ownTd ? (driveTeam === String(g.away?.team?.id) ? 100 : 0)
-    : scoreTeam ? fbAbs(g, driveTeam, lastSnap?.start?.yardsToEndzone) : now;
+    : scoreTeam ? fbAbs(g, driveTeam, lastSnap?.start?.yardsToGoal) : now;
   const W = 120, U = 6, X = y => (10 + y) * U;
   let marks = '';
   if (start != null && end != null && driveTeam) {
@@ -448,18 +432,18 @@ function nflField(g){
   let head;
   if (scoreTeam) {
     const c = g.byId(scoreTeam), mine = isMine(g.league, scoreTeam);
-    const word = FB_SCORE_WORD[scorePlay?.scoringType?.name] || dr.displayResult || 'Score';
+    const word = FB_SCORE_WORD[scorePlay?.scoringKind] || dr.label || 'Score';
     head = `<div class="fbscore${mine ? ' mine' : ''}" style="--tc:${fbColor(g, scoreTeam)}">${mine ? '<span class="goal-light" aria-hidden="true"></span>' : ''}${img(logoOf(c?.team), 'logo', c?.team?.abbreviation)}
       <div><div class="fbword">${esc(word)}${mine ? '!' : ''}</div>${scorePlay?.text ? `<div class="fbsub">${esc(fbScoreText(scorePlay.text))}</div>` : ''}</div></div>`;
   } else if (offense) {
-    const spot = ddText || (sit.possessionText ? `Ball at ${sit.possessionText}` : `${offense.team?.abbreviation || ''} ball`);
+    const ballLabel = ddText || (spot ? `Ball at ${spot}` : `${offense.team?.abbreviation || ''} ball`);
     const thisDrive = dr && possId === driveTeam ? dr : null;
-    head = `<div class="fbposs">${img(logoOf(offense.team), 'logo', offense.team?.abbreviation)}<div><div class="fbword">${esc(spot)}</div>${driveLine(thisDrive)}${starsLine(thisDrive)}</div></div>`;
-  } else head = `<div class="fbposs"><div><div class="fbword">${esc(dr?.displayResult ? `After the ${dr.displayResult.toLowerCase()}` : 'Between plays')}</div></div></div>`;
-  const lp = sit.lastPlay?.text || last?.text || '';
+    head = `<div class="fbposs">${img(logoOf(offense.team), 'logo', offense.team?.abbreviation)}<div><div class="fbword">${esc(ballLabel)}</div>${driveLine(thisDrive)}${starsLine(thisDrive)}</div></div>`;
+  } else head = `<div class="fbposs"><div><div class="fbword">${esc(dr?.label ? `After the ${dr.label.toLowerCase()}` : 'Between plays')}</div></div></div>`;
+  const lp = m.lastPlayText;
   return `<div class="box">${head}
-    <div class="small" style="margin:8px 0">Timeouts: ${esc(awayAbbr)} ${esc(sit.awayTimeouts ?? '–')} · ${esc(homeAbbr)} ${esc(sit.homeTimeouts ?? '–')}</div>
-    <svg viewBox="0 0 ${W*U} 160" width="100%" style="display:block;border-radius:8px;background:var(--field)" role="img" aria-label="${esc(offense ? `${offense.team?.abbreviation} ball${sit.possessionText ? ' at ' + sit.possessionText : ''}` : 'Field')}">
+    <div class="small" style="margin:8px 0">Timeouts: ${esc(awayAbbr)} ${esc(m.timeouts.away ?? '–')} · ${esc(homeAbbr)} ${esc(m.timeouts.home ?? '–')}</div>
+    <svg viewBox="0 0 ${W*U} 160" width="100%" style="display:block;border-radius:8px;background:var(--field)" role="img" aria-label="${esc(offense ? `${offense.team?.abbreviation} ball${spot ? ' at ' + spot : ''}` : 'Field')}">
       ${ez(0, awayAbbr, g.ac, -90)}${ez(110*U, homeAbbr, g.hc, 90)}${lines}${labels}${marks}</svg>
     <div class="legend">${start != null ? '<span><i style="background:#fff;outline:1px dashed var(--muted)"></i>Drive start</span>' : ''}${offense ? '<span><i style="background:#3b82f6"></i>Line of scrimmage</span><span><i style="background:#f5d90a"></i>First down</span>' : ''}</div>
     ${lp ? `<div class="lastplay" style="margin-top:12px"><span class="lbl">Last play</span>${esc(lp)}</div>` : ''}</div>`;
@@ -517,7 +501,7 @@ function nbaLive(g){
     if (p.team?.id === run.team) run.pts += p.scoreValue || 0; else break;
   }
   const runTeam = g.byId(run.team);
-  const lpLogo = isNeutralPlay(last) ? '' : teamLogoById(g, last.team?.id);
+  const lpLogo = isNeutralPlay(last.type?.text || '', last.text || '', last.scoringPlay) ? '' : teamLogoById(g, last.team?.id);
   return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(nbaPer(last.period?.number))} ${esc(last.clock?.displayValue || '')}</span>${lpLogo ? `<div class="lpline">${img(lpLogo, 'logo', '')}<div>${esc(last.text)}</div></div>` : esc(last.text)}</div>
     ${run.pts >= 6 ? `<div class="small" style="margin-top:8px"><b>${esc(runTeam?.team?.abbreviation)}</b> on a ${run.pts}–0 run</div>` : ''}</div>`;
 }
@@ -596,7 +580,7 @@ function nhlLive(g){
   };
   const stats = hit ? line(hit) : '';
   const clock = hockeyClk(m, last);
-  return `<div class="box"><div class="lastplay"><span class="lbl">Last play${clock ? ' · ' + esc(clock) : ''}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, { team:{ id:last.team } }) : ''}${hockeyGoalTag(last)}${esc(last.text)}</div></div>` : esc(last.text)}</div>
+  return `<div class="box"><div class="lastplay"><span class="lbl">Last play${clock ? ' · ' + esc(clock) : ''}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, last.team) : ''}${hockeyGoalTag(last)}${esc(last.text)}</div></div>` : esc(last.text)}</div>
     ${stats ? `<div class="small" style="margin-top:8px">${stats}</div>` : ''}</div>`;
 }
 // ESPN rink coordinates are feet from center ice (x −100…100, goal lines at ±89; y −42.5…42.5).

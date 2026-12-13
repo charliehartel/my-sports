@@ -12,10 +12,7 @@ function renderGamecast(g){
   return parts.filter(Boolean).join('') || (g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable.</div>' : '');
 }
 function lastPlays(g, n){
-  if (fam(g.league) === 'nfl') {
-    const d = g.s.drives || {};
-    return fbDriveList(g).flatMap(fbPlays).slice(-n).reverse();
-  }
+  if (fam(g.league) === 'nfl') return footballGame(g).plays.slice(-n).reverse();
   if (isHockey(g.league)) return (hockeyGame(g)?.plays || []).filter(p => !NHL_SKIP.test(p.label) && p.text).slice(-n).reverse();
   const ps = (g.s.plays || []).filter(p => g.league !== 'mlb' || (p.summaryType !== 'P' && p.text && !/batterpitcher|inning/.test(p.type?.type || '')));
   return ps.slice(-n).reverse();
@@ -25,7 +22,8 @@ function recentPlays(g){
   if (!ps.length) return '';
   const clk = p => g.league === 'mlb' ? `${p.period?.type === 'Bottom' ? 'B' : 'T'}${p.period?.number}` : fam(g.league) === 'nba' ? `${nbaPer(p.period?.number)} ${p.clock?.displayValue || ''}`
     : isSoccer(g.league) ? soccerClk(p) : `Q${p.period?.number} ${p.clock?.displayValue || ''}`;
-  return `<div class="box"><h3>Latest plays <span class="sub">new plays appear automatically</span></h3><ul class="plays">${ps.map(p => isHockey(g.league) ? hockeyPlayRow(g, p) : playRow(g, p, clk(p))).join('')}</ul></div>`;
+  return `<div class="box"><h3>Latest plays <span class="sub">new plays appear automatically</span></h3><ul class="plays">${ps.map(p =>
+    fam(g.league) === 'nfl' ? footballPlayRow(g, p) : isHockey(g.league) ? hockeyPlayRow(g, p) : playRow(g, p, clk(p))).join('')}</ul></div>`;
 }
 function quickCompare(g){
   const [a, h] = orderedTeams(g);
@@ -43,24 +41,9 @@ function quickCompare(g){
 
 /* NFL field */
 /* ---------- Football: possession, drives and scores ---------- */
-// Who has the ball on a play: the team at its start (ESPN), else the drive's team.
-const fbPossId = (p, dr) => String(p.start?.team?.id || dr?.team?.id || '');
 // Position on the field drawn left (away goal line, 0) to right (home goal line, 100), for a team yte yards from the end zone it attacks
 const fbAbs = (g, teamId, yte) => yte == null || yte === '' || !teamId ? null : String(teamId) === String(g.away?.team?.id) ? 100 - Number(yte) : Number(yte);
 const fbColor = (g, id) => String(id) === String(g.away?.team?.id) ? g.ac : g.hc;
-function fbDriveList(g){
-  const d = g.s.drives || {};
-  const list = [...(d.previous || [])];
-  if (d.current && !list.some(x => x.id === d.current.id)) list.push(d.current);
-  return list;
-}
-// Each play with possTeam (who had the ball) and team (who it counts for: the scorer on a scoring play, which can be the defense)
-function fbPlays(dr){
-  return (dr.plays || []).map(p => {
-    const poss = fbPossId(p, dr);
-    return { ...p, possTeam:poss, team:{ id:p.scoringPlay ? String(p.end?.team?.id || poss) : poss } };
-  });
-}
 // Play text without the clock and formation prefixes: "(12:40) No Huddle-Shotgun #4 D.Green rush…" → "#4 D.Green rush…"
 const fbCleanText = t => String(t || '').replace(/^\(\d{1,2}:\d{2}\)\s*/, '').replace(/^\((?:Shotgun|No Huddle(?:, Shotgun)?|No Huddle-Shotgun)\)\s*/i, '').replace(/^(?:No Huddle-)?Shotgun\s+|^No Huddle\s+/i, '').trim();
 // The scoring play for the banner: up to "TOUCHDOWN" or "GOOD" (not the extra point after it), without jersey numbers
@@ -74,9 +57,9 @@ function fbDriveStars(dr){
   const fumble = /\bfumble[ds]?\b/i;
   const add = (m, name, k, v = 1) => { if (!name) return; (m[name] ||= { name, n:0, att:0, yds:0, td:0 }); m[name][k] += v; };
   for (const p of dr?.plays || []) {
-    const type = p.type?.text || '', text = fbCleanText(p.text);
-    if (p.isPenalty || /no play|penalty/i.test(type) || /\bNO PLAY\b/.test(text)) continue;
-    const yds = Number(p.statYardage) || 0, td = /touchdown/i.test(type) ? 1 : 0;
+    const type = p.label, text = fbCleanText(p.text);
+    if (p.penalty || /no play|penalty/i.test(type) || /\bNO PLAY\b/.test(text)) continue;
+    const yds = p.yards ?? 0, td = /touchdown/i.test(type) ? 1 : 0;
     if (/pass/i.test(type) || /\bpass\b/.test(text)) {
       if (/sack/i.test(type)) continue;
       const qb = (text.match(new RegExp(FB_NAME + '\\s+pass\\b')) || [])[1];

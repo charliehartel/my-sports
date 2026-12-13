@@ -376,7 +376,11 @@ test('football scoring tags and hockey goal tags', async ({ page }) => {
   const r = await page.evaluate(() => {
     // hockey plays come from the model (js/hockey.js): ESPN's play in, hockeyGoalTag on the model's play
     const hockey = p => hockeyFromEspn({ plays:[{ type:{ text:'Goal' }, ...p }] }).plays[0];
-    const tag = (league, p) => { const el = document.createElement('div'); el.innerHTML = isHockey(league) ? hockeyGoalTag(hockey(p)) : fbScoreTag({ league }, p); return el.textContent; };
+    const tag = (league, p) => {
+      const el = document.createElement('div');
+      el.innerHTML = isHockey(league) ? hockeyGoalTag(hockey(p)) : scoringSummary({ league, s:{ scoringPlays:[p] }, byId:() => null });
+      return el.querySelector('.gstr')?.textContent || '';
+    };
     return {
       td: tag('nfl', { scoringType: { name: 'touchdown' } }), fg: tag('college-football', { scoringType: { name: 'field-goal' } }), safety: tag('nfl', { scoringType: { name: 'safety' } }),
       nbaNone: tag('nba', { scoringType: { name: 'touchdown' } }),
@@ -899,7 +903,7 @@ test('football field: score banner, who has the ball, the drive on the field, an
       x.byId = id => [x.away, x.home].find(c => String(c.team.id) === String(id));
       return x;
     };
-    const field = gg => { view.sit = {}; const el = document.createElement('div'); el.innerHTML = nflField(gg); return el; };
+    const field = gg => { const el = document.createElement('div'); el.innerHTML = nflField(gg); return el; };
     const out = {};
     // Ravens (away, attacking right) just scored from their 25: banner, drive band to the goal line, no ball carrier
     const td = { id: 'd1', team: BAL, isScore: true, displayResult: 'Touchdown', description: '8 plays, 75 yards, 2:23', start: { yardLine: 75 }, end: { yardLine: 3 },
@@ -915,7 +919,7 @@ test('football field: score banner, who has the ball, the drive on the field, an
     // a timeout: ESPN's live situation has the ball but no down and distance, so the timeout's own (the down coming up) is used
     const timeoutDrive = { id: 'dt', team: CLE, start: { yardLine: 75 }, description: '2 plays, 15 yards',
       plays: [play('t1', '5', 75, '5', 60, { dd: '1st & 10 at CLE 25' }), play('t2', '5', 60, '5', 60, { type: 'Timeout', dd: '2nd & 5 at CLE 40' })] };
-    { const gg = g({ previous: [timeoutDrive] }); view.sit = { possession: '5', possessionText: 'CLE 40' }; const e2 = document.createElement('div'); e2.innerHTML = nflField(gg); out.timeout = e2.querySelector('.fbposs .fbword')?.textContent; }
+    { const gg = g({ previous: [timeoutDrive] }); gg.sit = { possession: '5', possessionText: 'CLE 40' }; const e2 = document.createElement('div'); e2.innerHTML = nflField(gg); out.timeout = e2.querySelector('.fbposs .fbword')?.textContent; }
     // after a punt, the Browns have the ball but no snap yet: their spot, no drive drawn
     const punt = { id: 'dp', team: BAL, displayResult: 'Punt', start: { yardLine: 75 }, plays: [play('p1', '33', 75, '33', 70, { dd: '1st & 10 at BAL 25' }), play('p2', '33', 70, '5', 80, { type: 'Punt', endDd: '1st & 10 at CLE 20' })] };
     el = field(g({ previous: [punt] }));
@@ -1066,7 +1070,7 @@ test('football field shows the receiving spot after a kickoff without live situa
 test('football drive stars keep periods in surnames from ESPN', async ({ page }) => {
   const { drives } = require('./fixtures/nfl-live-summary.json');
   const drive = drives.previous.find(d => d.id === '4018730811');
-  const stars = await page.evaluate(d => fbDriveStars(d), drive);
+  const stars = await page.evaluate(d => fbDriveStars(footballFromEspn({ drives:{ current:d } }).drives[0]), drive);
   expect(stars).toContain('A.St. Brown 2 catches, 46 yds');
 });
 
@@ -1079,8 +1083,9 @@ test('football drive stars credit the gain before a receiver fumbles', async ({ 
       text: 'C.Williams pass short right to C.Loveland to DET 23 for -1 yard. FUMBLES, and recovers at DET 26.' };
     const noGain = { ...caughtFumble, statYardage: 15,
       text: 'C.Williams pass short right to C.Loveland for no gain. FUMBLES, RECOVERED by DET-M.Rodriguez for 15 yards.' };
-    return { drive: fbDriveStars(drive), catch: fbDriveStars({ plays: [caughtFumble] }),
-      loss: fbDriveStars({ plays: [loss] }), noGain: fbDriveStars({ plays: [noGain] }) };
+    const stars = d => fbDriveStars(footballFromEspn({ drives:{ current:d } }).drives[0]);
+    return { drive: stars(drive), catch: stars({ plays: [caughtFumble] }),
+      loss: stars({ plays: [loss] }), noGain: stars({ plays: [noGain] }) };
   }, { drive, caughtFumble });
   expect(results.drive[0]).toBe('C.Williams 4/4, 40 yds');
   expect(results.catch).toEqual(['C.Williams 1/1, 5 yds', 'C.Loveland 1 catch, 5 yds']);
@@ -1218,7 +1223,7 @@ test('football play tags describe scores and takeaways', async ({ page }) => {
     const g = { byId: id => ({ team: { abbreviation: { 24: 'STAN', 2567: 'SMU', 8: 'DET', 3: 'CHI' }[id] } }) };
     const tag = (type, text, statYardage, end) => {
       const el = document.createElement('div');
-      el.innerHTML = fbPlayTag(g, { type: { text: type }, text, statYardage, end: { team: { id: end } } });
+      el.innerHTML = fbPlayTag(g, footballPlay({ type: { text: type }, text, statYardage, end: { team: { id: end } } }));
       return el.textContent;
     };
     return [
@@ -1243,18 +1248,19 @@ test('football drive headers carry the scoring play or takeaway detail', async (
   const r = await page.evaluate(() => {
     const g = { byId: id => ({ team: { abbreviation: { 24: 'STAN', 2567: 'SMU' }[id] } }) };
     const play = (type, text, statYardage, end) => ({ type: { text: type }, text, statYardage, end: { team: { id: end } } });
+    const result = d => fbDriveResult(g, footballFromEspn({ drives:{ current:d } }).drives[0]);
     return [
-      fbDriveResult(g, { plays: [play('Rush', 'D.Green rush left for 9 yards', 9, 2567),
+      result({ plays: [play('Rush', 'D.Green rush left for 9 yards', 9, 2567),
         play('Passing Touchdown', '(01:33) #7 K.Jennings pass complete short middle to #2 J.Hale caught at STAN03, for 13 yards to the STAN00 TOUCHDOWN', 13, 2567),
         play('Extra Point Good', 'B.Baird kick attempt good', 0, 2567)] }),
-      fbDriveResult(g, { plays: [play('Fumble Recovery (Own)', 'M.Ford rush middle for 2 yards. FUMBLES, and recovers at STAN 30', 2, 24),
+      result({ plays: [play('Fumble Recovery (Own)', 'M.Ford rush middle for 2 yards. FUMBLES, and recovers at STAN 30', 2, 24),
         play('Interception', '(06:21) Shotgun #8 D.Warren pass intercepted by #8 M.Barnes Jr. at STAN47, End Of Play', 0, 2567)] }),
-      fbDriveResult(g, { plays: [{ ...play('Pass Reception', '(13:05) Shotgun #8 D.Warren pass complete short right to #0 C.High caught at SMU16, for 12 yards to the SMU00 QB hurried by #16 M.White TOUCHDOWN, clock 12:59, 1ST DOWN #8 D.Warren pass attempt failed PENALTY STAN Ineligible Downfield on Pass offsetting SMU Face Mask offsetting. NO PLAY #20 M.Ford rush attempt Successful', 12, 24), scoringPlay: true }] }),
-      fbDriveResult(g, { plays: [{ ...play('Passing Touchdown', 'D.Warren pass complete to C.High for 12 yards TOUCHDOWN', 12, 24), scoringPlay: true },
+      result({ plays: [{ ...play('Pass Reception', '(13:05) Shotgun #8 D.Warren pass complete short right to #0 C.High caught at SMU16, for 12 yards to the SMU00 QB hurried by #16 M.White TOUCHDOWN, clock 12:59, 1ST DOWN #8 D.Warren pass attempt failed PENALTY STAN Ineligible Downfield on Pass offsetting SMU Face Mask offsetting. NO PLAY #20 M.Ford rush attempt Successful', 12, 24), scoringPlay: true }] }),
+      result({ plays: [{ ...play('Passing Touchdown', 'D.Warren pass complete to C.High for 12 yards TOUCHDOWN', 12, 24), scoringPlay: true },
         play('Two-Point Pass', 'D.Warren pass intercepted by M.Barnes Jr. at SMU02', 0, 2567)] }),
-      fbDriveResult(g, { displayResult: 'Downs', end: { text: 'SMU 49' }, plays: [{ ...play('Rush', 'K.Raphael rush middle for 0 yards to the SMU49, TURNOVER ON DOWNS', 0, 24), start: { downDistanceText: '4th & 1 at SMU 49' } },
+      result({ displayResult: 'Downs', end: { text: 'SMU 49' }, plays: [{ ...play('Rush', 'K.Raphael rush middle for 0 yards to the SMU49, TURNOVER ON DOWNS', 0, 24), start: { downDistanceText: '4th & 1 at SMU 49' } },
         { type: { text: 'Timeout' }, text: 'Timeout Stanford' }] }),
-      fbDriveResult(g, { plays: [play('Fumble Recovery (Own)', 'M.Ford rush middle for 2 yards. FUMBLES, and recovers at STAN 30', 2, 24), play('Punt', 'R.Smith punts 40 yards', 40, 24)] }),
+      result({ plays: [play('Fumble Recovery (Own)', 'M.Ford rush middle for 2 yards. FUMBLES, and recovers at STAN 30', 2, 24), play('Punt', 'R.Smith punts 40 yards', 40, 24)] }),
     ];
   });
   expect(r).toEqual(['Touchdown · 13-yd pass', 'Interception at STAN 47 · no return', 'Touchdown · 12-yd pass', 'Touchdown · 12-yd pass', 'Downs at SMU 49 · 4th & 1', '']);
@@ -1265,14 +1271,14 @@ test('football punt drive headings show the spot of the punt snap', async ({ pag
   const drive = drives.previous.find(d => d.id === '4018730813');
   const result = await page.evaluate(d => {
     const punt = d.plays.find(p => p.type.text === 'Punt');
-    const puntReturn = { ...punt, type: { text: 'Punt Return' }, start: { downDistanceText: '4th & 6 at 50' } };
-    const nullified = { ...punt, start: { possessionText: 'DET 25' }, text: `${punt.text} No Play.` };
-    const missingSpot = { ...punt, start: {} };
+    const puntReturn = { ...punt, id:'punt-return', type: { text: 'Punt Return' }, start: { downDistanceText: '4th & 6 at 50' } };
+    const nullified = { ...punt, id:'nullified', start: { possessionText: 'DET 25' }, text: `${punt.text} No Play.` };
+    const missingSpot = { ...punt, id:'punt-missing', start: {} };
     const previous = [
       { ...d, plays: [...d.plays, nullified] },
       { ...d, id: 'midfield', end: undefined, plays: [puntReturn] },
       { ...d, id: 'drive-end', plays: [missingSpot] },
-      { ...d, id: 'missing-spot', end: undefined, plays: [missingSpot] },
+      { ...d, id: 'missing-spot', end: undefined, plays: [{ ...missingSpot, id:'punt-without-drive-end' }] },
     ];
     view.open = new Set();
     view.fresh = new Set();
@@ -1507,7 +1513,8 @@ test('football timeouts show the team that called them, not the team with the ba
     const sf = { team: { id: '25', abbreviation: 'SF', logo: 'https://a.espncdn.com/sf.png' } };
     const g = { league: 'nfl', away: sea, home: sf, byId: id => [sea, sf].find(c => c.team.id === String(id)) };
     const row = (text, type = 'Timeout') => { const el = document.createElement('ul');
-      el.innerHTML = playRow(g, { id: text, type: { text: type }, text, possTeam: '25', team: { id: '25' }, start: { team: { id: '25' }, downDistanceText: '3rd & 9 at SF 22' } }, 'Q4 1:10');
+      el.innerHTML = footballPlayRow(g, footballPlay({ id:text, type:{ text:type }, text,
+        start:{ team:{ id:'25' }, downDistanceText:'3rd & 9 at SF 22' } }));
       const li = el.firstElementChild; return [li.querySelector('.dd b')?.textContent || '', li.querySelector('img')?.getAttribute('src') || ''].join(' '); };
     return { sea: row('Timeout #2 by SEA at 01:10.'), sf: row('Timeout #2 by SF at 01:14.'), official: row('Official Timeout at 10:39.', 'Official Timeout') };
   });
@@ -1690,23 +1697,24 @@ test('local bias: my defense\'s takeaways (interceptions, fumble recoveries) get
     const g = { league: mine.league, away: them, home: me, byId: id => [me, them].find(c => String(c.team.id) === String(id)) };
     const pick = (offense, extra = {}) => ({ id: '1', type: { text: 'Pass Interception Return' }, start: { team: { id: offense } }, team: { id: offense }, possTeam: offense,
       text: 'S.Darnold pass short left INTERCEPTED by U.Stout at ME 47. U.Stout pushed ob at OPP 23 for 30 yards.', ...extra });
-    const row = p => { const el = document.createElement('ul'); el.innerHTML = playRow(g, p, 'Q4 14:35'); return el.firstElementChild; };
+    const row = p => { const el = document.createElement('ul'); el.innerHTML = footballPlayRow(g, footballPlay(p)); return el.firstElementChild; };
+    const takeaway = p => localTakeaway(g, footballPlay(p));
     const mineRow = row(pick('9991'));
     const out = {
       mine: { cls: mineRow.classList.contains('pick-mine'), banner: mineRow.querySelector('.pick-banner')?.textContent, tag: mineRow.querySelector('.fbtag')?.textContent, color: mineRow.style.getPropertyValue('--pc') },
       theirs: row(pick(mine.id)).classList.contains('pick-mine'),
-      pickSix: localTakeaway(g, pick('9991', { type: { text: 'Interception Return Touchdown' }, scoringPlay: true, scoringType: { name: 'touchdown' }, team: { id: mine.id } })),
-      run: localTakeaway(g, { type: { text: 'Rush' }, start: { team: { id: '9991' } }, text: 'J.Doe left tackle for 5 yards.' }),
+      pickSix: takeaway(pick('9991', { type: { text: 'Interception Return Touchdown' }, scoringPlay: true, scoringType: { name: 'touchdown' }, team: { id: mine.id } })),
+      run: takeaway({ type: { text: 'Rush' }, start: { team: { id: '9991' } }, text: 'J.Doe left tackle for 5 yards.' }),
     };
     // fumbles: who recovered it is end.team; "(Own)" means the offense kept it
     const fum = (offense, recover, extra = {}) => ({ id: '2', type: { text: 'Fumble Recovery (Opponent)' }, start: { team: { id: offense } }, end: { team: { id: recover } }, possTeam: offense,
       text: 'J.Doe left end to ME 30 for 3 yards. FUMBLES, RECOVERED by ME-F.Warner at ME 30. F.Warner to ME 42 for 12 yards.', ...extra });
     const fumRow = row(fum('9991', mine.id));
     out.fumble = { cls: fumRow.classList.contains('pick-mine'), banner: fumRow.querySelector('.pick-banner')?.textContent };
-    out.theirFumble = localTakeaway(g, fum(mine.id, '9991'));
-    out.ownFumble = localTakeaway(g, fum('9991', '9991', { type: { text: 'Fumble Recovery (Own)' } }));
-    out.fumbleSix = localTakeaway(g, fum('9991', mine.id, { type: { text: 'Fumble Return Touchdown' }, scoringPlay: true, scoringType: { name: 'touchdown' }, team: { id: mine.id } }));
-    setLocalBias(false); out.off = row(pick('9991')).classList.contains('pick-mine'); out.fumbleOff = localTakeaway(g, fum('9991', mine.id)); setLocalBias(true);
+    out.theirFumble = takeaway(fum(mine.id, '9991'));
+    out.ownFumble = takeaway(fum('9991', '9991', { type: { text: 'Fumble Recovery (Own)' } }));
+    out.fumbleSix = takeaway(fum('9991', mine.id, { type: { text: 'Fumble Return Touchdown' }, scoringPlay: true, scoringType: { name: 'touchdown' }, team: { id: mine.id } }));
+    setLocalBias(false); out.off = row(pick('9991')).classList.contains('pick-mine'); out.fumbleOff = takeaway(fum('9991', mine.id)); setLocalBias(true);
     return out;
   });
   expect(r.mine).toEqual({ cls: true, banner: 'Locals interception!', tag: 'Interception at ME 47 · 30-yd return', color: '#aa0000' });
