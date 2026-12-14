@@ -3,7 +3,7 @@
 
    FootballGame {
      teams:[{ id, side, abbr, name, score }],   away first, numeric scores or null
-     status:{ state, period, overtime, clock, label },
+     status:{ state, period, overtime, clock, label, breakKind },
      plays:[FootballPlay],                    in game order, unique by ID where available
      drives:[{ id, teamId, current, scored, result, label, description, yards, playCount, duration, start, end, plays, playIds }],
      scoringPlays:[FootballPlay],             scoring ledger in provider order, or scores from the play log
@@ -11,7 +11,8 @@
      timeouts:{ away, home }, lastPlayText
    }
    FootballPlay {
-     id, sequence, driveId, period, clock, label, text, yards, penalty,
+     id, sequence, driveId, period, clock, label, text, yards, penalty, wallclockMs,
+     stoppage:{ kind:'timeout'|'warning'|'period-end', callerAbbr, seconds }|null,
      start:BallState|null, end:BallState|null, possessionTeamId,
      scoring, scoringKind, scoringLabel, scoringTeamId, score:{ away, home }
    }
@@ -30,6 +31,19 @@ const footballId = value => value == null || value === '' ? null : String(value)
 const footballClock = value => typeof value === 'string' && /^\d+:[0-5]\d$/.test(value) ? value : null;
 const footballScore = value => footballInteger(scoreOf(value), 0);
 
+function footballStoppage(type, text){
+  const label = type?.text || '';
+  if (String(type?.id) === '75' || /^two[- ]minute (?:warning|timeout)$/i.test(label))
+    return { kind:'warning', callerAbbr:null, seconds:null };
+  if (PERIOD_END_PLAY.test(label)) return { kind:'period-end', callerAbbr:null, seconds:null };
+  // A review's description can mention a charged timeout without being a timeout play.
+  if (!/\btimeout\b/i.test(label) || /^end of\b/i.test(label)) return null;
+  const neutral = /\b(?:official|referee|tv|media|commercial|injury)\b/i.test(`${label} ${text}`);
+  const callerAbbr = neutral ? null : text.match(/\btimeout #\d+ by (\w+)\b/i)?.[1]?.toUpperCase() ?? null;
+  const short = /\b30[\s-]*(?:seconds?|secs?)\b/i.test(label) || /\b30[\s-]*(?:seconds?|secs?)\s+timeout\b/i.test(text);
+  return { kind:'timeout', callerAbbr, seconds:short ? 30 : null };
+}
+
 function footballBallState(raw, teamId = footballId(raw?.team?.id), yardsToGoal = raw?.yardsToEndzone){
   if (!raw) return null;
   const downDistanceText = raw.downDistanceText || '';
@@ -47,11 +61,13 @@ function footballPlay(raw = {}, drive, scoringSummary){
   const possessionTeamId = start?.teamId ?? footballId(drive?.team?.id ?? (!scoringSummary && !raw.scoringPlay ? raw.team?.id : null));
   const scoring = !!(raw.scoringPlay || scoringSummary);
   const scoringType = scoringSummary?.scoringType ?? raw.scoringType;
+  const text = raw.text || '', wallclockMs = Date.parse(raw.wallclock);
   return {
     id:footballId(raw.id), sequence:footballInteger(raw.sequenceNumber, 0), driveId:footballId(drive?.id),
     period:periodNumber(raw.period?.number), clock:footballClock(raw.clock?.displayValue),
-    label:raw.type?.text || '', text:raw.text || '', yards:footballInteger(raw.statYardage),
+    label:raw.type?.text || '', text, yards:footballInteger(raw.statYardage),
     penalty:!!raw.isPenalty,
+    stoppage:footballStoppage(raw.type, text), wallclockMs:Number.isFinite(wallclockMs) ? wallclockMs : null,
     start, end, possessionTeamId, scoring,
     scoringKind:scoring ? scoringType?.name || null : null,
     scoringLabel:scoring ? scoringType?.abbreviation || scoringType?.displayName || '' : '',
@@ -65,7 +81,7 @@ const footballDriveSpot = raw => raw ? {
   period:periodNumber(raw.period?.number), clock:footballClock(raw.clock?.displayValue), spot:raw.text || '',
 } : null;
 
-const footballTimeout = p => /timeout|two[- ]minute warning/i.test(p?.label || '');
+const footballTimeout = p => p?.stoppage?.kind === 'timeout' || p?.stoppage?.kind === 'warning';
 
 function footballTimeoutPosition(start, end){
   if (!start || (start.teamId && end?.teamId && start.teamId !== end.teamId)) return end;
@@ -188,13 +204,45 @@ function footballFromEspn(summary, boardSituation){
   const period = periodNumber(status?.period) ?? plays.findLast(p => p.period != null)?.period ?? null;
   const regulationPeriods = periodNumber(summary?.format?.regulation?.periods) ?? 4;
   const state = status?.type?.state ?? null;
+  const breakKind = status?.type?.name === 'STATUS_HALFTIME' ? 'halftime' : endedNumberedPeriod(status?.type) ? 'period-end' : null;
   return {
     teams,
     status:{ state, period, overtime:period == null ? null : Math.max(0, period - regulationPeriods),
-      clock:footballClock(status?.displayClock), label:status?.type?.shortDetail || status?.type?.detail || '' },
+      clock:footballClock(status?.displayClock), label:status?.type?.shortDetail || status?.type?.detail || '', breakKind },
     drives, plays, scoringPlays,
     ...footballLiveData(state, plays, boardSituation ?? comp?.situation),
   };
+}
+
+// A second charged NFL timeout by the other team during the same dead ball is 30 seconds.
+function footballConsecutiveTimeout(last, previous){
+  return last.label === 'Timeout' && previous?.label === 'Timeout'
+    && last.id != null && previous.id != null && last.id !== previous.id
+    && last.period != null && last.period === previous.period && last.clock && last.clock === previous.clock
+    && last.stoppage.callerAbbr && previous.stoppage?.callerAbbr && last.stoppage.callerAbbr !== previous.stoppage.callerAbbr;
+}
+
+function footballBreak(model, league, lengths){
+  const { status, plays, teams } = model;
+  const last = plays.at(-1), period = status.period;
+  const currentPeriod = last?.period == null || period == null || last.period === period;
+  const stop = { period, playId:last?.id, wallclockMs:currentPeriod ? last?.wallclockMs : null,
+    periodEnd:currentPeriod && last?.stoppage?.kind === 'period-end' };
+  if (status.breakKind === 'halftime') return { ...stop, kind:'Halftime', secs:lengths.half };
+  if (status.breakKind === 'period-end') return { ...stop, kind:'Break', secs:lengths.period };
+  if (!last || !currentPeriod) return null;
+
+  if (last.stoppage?.kind === 'warning') return { ...stop, kind:'Two-minute warning', secs:lengths.twoMin };
+  // While the warning is missing from the feed, the preceding snap can imply it. Its timestamp is too early.
+  if ((period === 2 || period === 4) && last.period === period && status.clock === '2:00' && last.clock) {
+    const [minutes, seconds] = last.clock.split(':').map(Number);
+    if (minutes * 60 + seconds > 120) return { ...stop, wallclockMs:null, kind:'Two-minute warning', secs:lengths.twoMin };
+  }
+
+  if (last.stoppage?.kind !== 'timeout') return null;
+  const caller = teams.find(t => t.abbr.toUpperCase() === last.stoppage.callerAbbr);
+  const short = league === 'nfl' && footballConsecutiveTimeout(last, plays.at(-2));
+  return { ...stop, kind:caller ? `${caller.abbr} timeout` : 'Timeout', secs:last.stoppage.seconds ?? (short ? 30 : lengths.timeout) };
 }
 
 // Reuse the parsed play log across the tabs and scoreboard refreshes for this summary.

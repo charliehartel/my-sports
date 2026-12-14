@@ -297,6 +297,7 @@ test('live summaries render and poll while the secondary scoreboard is stalled',
 
 for (const [league, period, status, label, breakSeconds, endPlay] of [
   ['nfl', 2, 'STATUS_HALFTIME', 'Halftime', 13*60, 'End of Half'],
+  ['college-football', 2, 'STATUS_HALFTIME', 'Halftime', 20*60, 'End of Half'],
   ['nhl', 1, 'STATUS_END_PERIOD', '1st Intermission', 18*60, 'Period End'],
 ]) {
   test(`${league} polls less during a long break and speeds up before play resumes`, async ({ page }) => {
@@ -306,22 +307,23 @@ for (const [league, period, status, label, breakSeconds, endPlay] of [
     const summary = nbaSummary();
     const competition = summary.header.competitions[0];
     competition.status = { period, displayClock:'0:00',
-      type:{ state:'in', name:status, shortDetail:league === 'nfl' ? 'Halftime' : 'End of 1st' } };
+      type:{ state:'in', name:status, shortDetail:status === 'STATUS_HALFTIME' ? 'Halftime' : 'End of 1st' } };
     const plays = [{ id:'end', period:{ number:period }, type:{ text:endPlay },
       wallclock:new Date(+pausedAt - (breakSeconds - 91)*1000).toISOString() }];
-    if (league === 'nfl') summary.drives = { previous:[{ plays }] };
+    const football = league !== 'nhl';
+    if (football) summary.drives = { previous:[{ plays }] };
     else summary.plays = plays;
     let summaries = 0, scoreboards = 0;
     await page.route(/\/summary\?event=/, route => {
       summaries++;
       return route.fulfill({ json:summary });
     });
-    await page.route(/\/nfl\/scoreboard(?:\?|$)/, route => {
+    await page.route(/\/(?:nfl|college-football)\/scoreboard(?:\?|$)/, route => {
       scoreboards++;
       return route.fulfill({ json:{ events:[{ id:EVENT, competitions:[{ status:competition.status, situation:{ possession:'5' } }] }] } });
     });
     const calls = () => [summaries, scoreboards];
-    const count = n => [n, league === 'nfl' ? n : 0];
+    const count = n => [n, football ? n : 0];
     const expectPoll = async (n, elapsedMs) => {
       await expect.poll(calls).toEqual(count(n));
       await expect.poll(() => page.evaluate(() => +view.fetchedAt)).toBe(+pausedAt + elapsedMs);

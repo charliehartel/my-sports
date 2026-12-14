@@ -28,7 +28,7 @@ test('NFL summary supplies live possession, punts and defensive scores without r
 test('college summary uses the same model for an untimed two-overtime final', async ({ page }) => {
   const m = await page.evaluate(s => footballFromEspn(s), college);
   expect(m.teams.map(t => [t.abbr, t.side, t.score])).toEqual([['WASH', 'away', 33], ['ORE', 'home', 27]]);
-  expect(m.status).toEqual({ state:'post', period:6, overtime:2, clock:null, label:'Final/2OT' });
+  expect(m.status).toEqual({ state:'post', period:6, overtime:2, clock:null, label:'Final/2OT', breakKind:null });
   expect(m.plays).toHaveLength(190);
   expect(m.drives).toHaveLength(26);
   expect(m.drives.at(-1)).toMatchObject({
@@ -155,6 +155,40 @@ test('live NFL Gamecast and play-by-play share the current drive and the scoring
   await expect(current.locator('li')).toHaveCount(drive.plays.length);
   await expect(current.locator('li').first()).toContainText(call.text);
   await expect(page.getByText('Punt from DET 20')).toBeVisible();
+});
+
+test('the NFL warning keeps its countdown when the current drive logs it and clears in the next quarter', async ({ page }) => {
+  const start = new Date('2026-11-26T19:19:03Z'), seenAt = new Date(+start + 1000);
+  await page.clock.install({ time:start });
+  await page.clock.pauseAt(seenAt);
+  const summary = structuredClone(nfl);
+  const comp = summary.header.competitions[0];
+  const drive = summary.drives.previous.find(d => d.id === '40187308110');
+  const [sack, warning] = drive.plays;
+  comp.status.displayClock = '2:00';
+  summary.drives = { previous:[{ ...drive, plays:[sack] }] };
+  let requests = 0;
+  await page.route(/\/summary\?event=/, route => {
+    requests++;
+    return route.fulfill({ json:summary });
+  });
+  await page.route(/\/football\/nfl\/scoreboard(?:\?|$)/, route => route.fulfill({ json:{ events:[{ id:comp.id, competitions:[comp] }] } }));
+  await page.goto(`/#/g/nfl/${comp.id}`);
+  const timer = page.locator('.brk');
+  await expect(timer).toHaveText('Two-minute warning · ~2:40 left');
+
+  const logged = { ...warning, type:{ id:75 }, wallclock:new Date(+seenAt + 5000).toISOString() };
+  summary.drives.current = { ...drive, plays:[sack, logged] };
+  await page.clock.runFor(5000);
+  await expect.poll(() => requests).toBe(2);
+  await expect.poll(() => page.evaluate(() => view.lastPlayId)).toBe(logged.id);
+  await expect(timer).toHaveText('Two-minute warning · ~2:35 left');
+
+  comp.status.period = 3;
+  comp.status.displayClock = '15:00';
+  await page.clock.runFor(5000);
+  await expect.poll(() => requests).toBe(3);
+  await expect(timer).toHaveCount(0);
 });
 
 test('college football final shows the second overtime in the scoring summary and drive log', async ({ page }) => {
