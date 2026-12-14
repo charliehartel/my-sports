@@ -506,15 +506,15 @@ function nbaLive(g){
     ${run.pts >= 6 ? `<div class="small" style="margin-top:8px"><b>${esc(runTeam?.team?.abbreviation)}</b> on a ${run.pts}–0 run</div>` : ''}</div>`;
 }
 function nbaShots(g){
-  const all = (g.s.plays || []).filter(p => p.shootingPlay && p.coordinate && Math.abs(p.coordinate.x) < 100 && Math.abs(p.coordinate.y) < 100 && !/free throw/i.test(p.type?.text || ''));
+  const all = (basketballGame(g)?.plays || []).filter(p => p.shot?.location);
   if (!all.length) return '';
-  const periods = all.map(p => p.period?.number);
-  const inPeriod = all.filter(p => view.period === 'all' || periodNumber(p.period?.number) === Number(view.period));
-  const shots = inPeriod.filter(p => view.shotTeam === 'all' || String(p.team?.id) === view.shotTeam);
+  const periods = all.map(p => p.period);
+  const inPeriod = all.filter(p => view.period === 'all' || p.period === Number(view.period));
+  const shots = inPeriod.filter(p => view.shotTeam === 'all' || p.teamId === view.shotTeam);
   const by = [g.away, g.home].map(c => ({ id:String(c?.team?.id), abbr:c?.team?.abbreviation, col:c === g.home ? g.hc : g.ac }));
   const colOf = id => by.find(b => b.id === String(id))?.col || 'var(--muted)';
   // Court: basket ≈ (25, 2), baseline ≈ y -3.25. Show only as deep as the shots go (at least past the arc).
-  const S = 10, deep = Math.min(44, Math.max(29, ...shots.map(p => p.coordinate.y + 3)));
+  const S = 10, deep = Math.min(44, Math.max(29, ...shots.map(p => p.shot.location.y + 3)));
   const X = x => x * S, Y = y => (y + 3.25) * S, H = Y(deep);
   const line = 'stroke="var(--court-line)" stroke-width="2" fill="none"';
   const court = `<rect x="0" y="0" width="${50*S}" height="${H}" fill="var(--court)"/>
@@ -526,22 +526,23 @@ function nbaShots(g){
     <circle cx="${X(25)}" cy="${Y(2)}" r="${0.75*S}" fill="none" stroke="#f08a24" stroke-width="2.5"/>
     <rect x="0" y="0" width="${50*S}" height="${H}" ${line}/>`;
   const marks = shots.map(p => {
-    const c = colOf(p.team?.id), x = X(p.coordinate.x), y = Y(p.coordinate.y);
+    const { location, made } = p.shot;
+    const c = colOf(p.teamId), x = X(location.x), y = Y(location.y);
     const tip = `<title>${esc(p.text)}</title>`;
-    return p.scoringPlay
+    return made
       ? `<circle cx="${x}" cy="${y}" r="8" fill="${c}" stroke="var(--surface)" stroke-width="2">${tip}</circle>`
       : `<g stroke="${c}" stroke-width="3" stroke-linecap="round">${tip}<line x1="${x-6}" y1="${y-6}" x2="${x+6}" y2="${y+6}"/><line x1="${x-6}" y1="${y+6}" x2="${x+6}" y2="${y-6}"/></g>`;
   }).join('');
   // per-team tally for the selected period: field goals and threes
   const tally = by.map(b => {
-    const t = inPeriod.filter(p => String(p.team?.id) === b.id), threes = t.filter(p => p.pointsAttempted === 3 || /three point/i.test(p.text || ''));
-    return `<span class="stally"><i style="background:${b.col}"></i><b>${esc(b.abbr)}</b> ${t.filter(p => p.scoringPlay).length}/${t.length} FG · ${threes.filter(p => p.scoringPlay).length}/${threes.length} 3PT</span>`;
+    const t = inPeriod.filter(p => p.teamId === b.id), threes = t.filter(p => p.shot.attemptedPoints === 3);
+    return `<span class="stally"><i style="background:${b.col}"></i><b>${esc(b.abbr)}</b> ${t.filter(p => p.shot.made).length}/${t.length} FG · ${threes.filter(p => p.shot.made).length}/${threes.length} 3PT</span>`;
   }).join('');
   return `<div class="box"><h3>Shot chart</h3>
     <div class="stallies">${tally}</div>
     <div class="pchips"><button class="chip" data-shot="all" aria-pressed="${view.shotTeam==='all'}">Both</button>${by.map(b => `<button class="chip" data-shot="${esc(b.id)}" aria-pressed="${view.shotTeam===b.id}"><span class="sw" style="background:${b.col}"></span>${esc(b.abbr)}</button>`).join('')}</div>
     ${periodChips(periods, nbaPer)}
-    <svg viewBox="-4 -4 ${50*S + 8} ${H + 8}" width="100%" style="max-width:520px;display:block;margin:4px auto 0" role="img" aria-label="Shot chart: ${shots.filter(p => p.scoringPlay).length} of ${shots.length} shots made">${court}${marks}</svg>
+    <svg viewBox="-4 -4 ${50*S + 8} ${H + 8}" width="100%" style="max-width:520px;display:block;margin:4px auto 0" role="img" aria-label="Shot chart: ${shots.filter(p => p.shot.made).length} of ${shots.length} shots made">${court}${marks}</svg>
     <div class="legend"><span><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="var(--muted)"/></svg>Make</span><span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2L10 10M2 10L10 2" stroke="var(--muted)" stroke-width="2.2" stroke-linecap="round"/></svg>Miss</span></div></div>`;
 }
 
