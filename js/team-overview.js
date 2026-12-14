@@ -1061,8 +1061,6 @@ function renderTeam(){
   const t = tview.info, league = tview.league;
   loadTeamAltColor(tview);
   const local = isLocal(league, tview.id), href = `#/t/${league}/${esc(t.id)}`;
-  const row = tview.tab === 'overview' ? tview.overview?.race?.positions[0]?.mine : null;
-  const rec = overviewRecord(league, row) || (league === 'pwhl' ? '' : t.recordSummary) || '';
   document.title = `${t.displayName} · ${APP_NAME}`;
   const body = tview.tab === 'overview' ? renderTeamOverview() : tview.tab === 'schedule' ? renderTeamSchedule() : tview.tab === 'standings' ? renderStandings()
     : tview.tab === 'news' ? newsBlock({ team:myTeamKey(), limit:200 }) : tview.tab === 'roster' ? renderRoster(tview)
@@ -1071,7 +1069,7 @@ function renderTeam(){
     <div class="team-hero team-banner" style="${bannerStyle(t, tview.altColor)}">
       ${img(logoOf(t), 'tlogo lhlogo', t.abbreviation)}
       <div><div class="tname">${esc(t.displayName)}</div>
-      <div class="small">${esc([rec, row || league === 'pwhl' ? '' : t.standingSummary].filter(Boolean).join(' · '))}</div></div>
+      <div class="small">${esc(teamHeaderLine(tview))}</div></div>
     </div>
     <div class="tabs" role="tablist">
       ${local ? `<a class="tab" role="tab" href="${href}" aria-selected="${tview.tab === 'overview'}">Overview</a>` : ''}

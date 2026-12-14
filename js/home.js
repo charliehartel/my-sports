@@ -472,6 +472,16 @@ async function fillCardStandings(games){
   return changed;
 }
 const cardStandingsTimers = new Map();
+// A scoreboard record as the cards show standings: NHL "18-13-1" → "18-13-1, 37 PTS"; soccer's W-D-L "10-4-1" →
+// "10-1-4, 34 PTS" (wins, losses, draws, like the standings)
+function scoreboardPointsRecord(league, rec){
+  const parts = String(rec || '').trim().split('-');
+  if (parts.length !== 3 || parts.some(x => !/^\d+$/.test(x))) return '';
+  const [a, b, c] = parts.map(Number);
+  if (league === 'nhl') return `${a}-${b}-${c}, ${2 * a + c} PTS`;
+  if (isSoccer(league)) return `${a}-${c}-${b}, ${3 * a + b} PTS`;
+  return '';
+}
 function teamRow(s, g){
   const showScore = g.state !== 'pre' && s.score != null;
   const cls = g.state === 'post' && showScore ? (s.winner ? 'win' : 'lose') : '';
@@ -481,7 +491,11 @@ function teamRow(s, g){
   // A local team on a winning run of 3 or more gets a flame
   const hot = !soccer && isMine(g.league, s.id) && /^(?:W|Won )(\d+)( straight)?$/.exec(streak || '')?.[1] >= 3;
   const sub = [sd?.rank, hot ? `🔥 ${streak}` : streak].filter(Boolean).join(' · ');
-  const record = (g.league === 'pwhl' || g.state !== 'post' && (isHockey(g.league) || soccer) ? sd?.record : '') || s.record || sd?.record || '';
+  // Points leagues show the standings record (with points). Once the standings count a finished game they're used for it
+  // too; until then, the scoreboard's record (which already counts it) with points worked out the same way.
+  const points = g.league === 'nhl' || soccer;
+  const record = (g.league === 'pwhl' || points && (g.state !== 'post' || !cardStandingsBehind(g)) ? sd?.record : '')
+    || (points && g.state === 'post' ? scoreboardPointsRecord(g.league, s.record) : '') || s.record || sd?.record || '';
   return `<div class="trow ${cls}">${teamLink(g.team.league, { id:s.id, displayName:s.name, abbreviation:s.abbr }, img(s.logo, '', s.abbr), true)}<span class="nm">${esc(s.short || s.name)}<span class="rec">${esc(record)}</span>${sub ? `<span class="tsub" title="Latest standings and streak for this season">${esc(sub)}</span>` : ''}</span>${showScore ? `<span class="sc">${esc(s.score)}</span>` : ''}</div>`;
 }
 // A finished home-card game that one of my teams won (only with Local bias on)

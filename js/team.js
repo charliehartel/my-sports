@@ -52,7 +52,7 @@ async function showTeam(league, id, tab, refresh = false){
   const team = tview = { ...tview, tab:tab || 'schedule' };
   if (team.l10?.loading || !team.stats) team.l10 = null;
   if (fresh) Object.assign(team, { league, id, altColor:undefined, schedCurrent:null, statCurrent:null, season:null, info:null, sched:null, stats:null, players:null, statSeason:null, stype:2, nba:null, l10:null, cat:null, sort:null, allCols:false, note:'',
-    stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null, overview:null, rookieLeadersOpen:false, roster:null });
+    stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null, overview:null, rookieLeadersOpen:false, roster:null, header:null });
   if (!tview.info) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading team…</div>`;
   const base = `${API}/${SPORT[league]}/${league}/teams/${id}`;
   const maxAge = refresh ? 0 : SCHEDULE_MS;
@@ -72,6 +72,7 @@ async function showTeam(league, id, tab, refresh = false){
     else if (league !== 'pwhl') await loadTeamStats(team, base, maxAge);
     if (!active() || (team.tab === 'overview' && document.hidden)) return;
     renderTeam();
+    loadTeamHeader(team, base, maxAge, active);
     if ((team.tab === 'schedule' && team.schedDelayed) || (team.tab === 'standings' && team.standDelayed)
       || (team.tab === 'overview' && team.overview.delayed) || (team.tab === 'roster' && team.rosterDelayed)) {
       $('#updated').textContent = 'ESPN updates delayed';
@@ -88,6 +89,48 @@ async function showTeam(league, id, tab, refresh = false){
     if (!active()) return;
     $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="err">Couldn't load this team (${esc(e.message)}). Pull to refresh or tap ↻.</div>`;
   }
+}
+/* The header line under the team name, the same on every tab: record (with points where the league counts them), place
+   in the standings, streak and the last five results. From the league standings and the team's schedule, both cached
+   and shared with the rest of the app. */
+function teamHeaderParts(team){
+  const h = team.header || {}, t = team.info || {};
+  const record = h.record || (team.league === 'pwhl' ? '' : t.recordSummary) || '';
+  return [record, h.rank || (team.league === 'pwhl' ? '' : t.standingSummary), h.streak, h.last5].filter(Boolean);
+}
+const teamHeaderLine = team => teamHeaderParts(team).join(' · ');
+function lastFiveText(league, events, id){
+  const games = scheduleRecentEvents(events, String(id)).sort((a, b) => Date.parse(b.gameDate) - Date.parse(a.gameDate))
+    .filter((e, i, all) => all.findIndex(x => x.id === e.id) === i).slice(0, 5);
+  if (games.length < 5) return '';
+  const otl = e => isHockey(league) && e.gameResult === 'L' && /\b(\d*OT|SO)\b/.test(e.score);
+  const n = f => games.filter(f).length, w = n(e => e.gameResult === 'W'), l = n(e => e.gameResult === 'L' && !otl(e));
+  const o = n(otl), t = n(e => e.gameResult === 'T');
+  return `Last 5: ${w}-${l}${isHockey(league) ? `-${o}` : t || isSoccer(league) ? `-${t}` : ''}`;
+}
+const TEAM_HEADER_LAG_MS = 60e3;
+async function loadTeamHeader(team, base, maxAge, active){
+  const { league, id } = team;
+  // A refresh asks ESPN for the standings again. The schedules come from the cache: the tab has just fetched them (and
+  // fetches them fresh itself on a refresh), and other tabs share the app's 5-minute copies.
+  const standings = age => getStandings(league, undefined, age).then(snap => standingsByTeam(league, snap.value).get(String(id)) || null);
+  const age = maxAge === 0 ? 0 : maxAge === TEAM_HEADER_LAG_MS ? TEAM_HEADER_LAG_MS : STANDINGS_MS;
+  const [stand, ...scheds] = await Promise.allSettled([standings(age), ...scheduleUrls(league, base).map(url => teamSchedule(url, id))]);
+  if (!active() || team !== tview) return;
+  const row = stand.status === 'fulfilled' ? stand.value : null;
+  const events = scheds.flatMap(r => r.status === 'fulfilled' ? r.value?.value?.events || [] : []);
+  // Standings lag a final: while they count fewer games than the regular-season schedule has finished, ask again each
+  // minute (like the home cards)
+  const finished = scheduleRecentEvents(scheds[0]?.status === 'fulfilled' ? scheds[0].value?.value?.events : [], String(id)).length;
+  clearTimeout(team.headerTimer);
+  if (row?.gp != null && row.gp < finished) team.headerTimer = setTimeout(() => {
+    if (active() && team === tview && !document.hidden) loadTeamHeader(team, base, TEAM_HEADER_LAG_MS, active);
+  }, TEAM_HEADER_LAG_MS);
+  const header = { record:row?.record?.replace(', ', ' · ') || '', rank:row?.rank || '', streak:row?.streak || '', last5:lastFiveText(league, events, id) };
+  if (JSON.stringify(header) === JSON.stringify(team.header || {})) return;
+  team.header = header;
+  const el = $('#app .team-hero .small');
+  if (el) el.textContent = teamHeaderLine(team);
 }
 function pseudoTeam(info, league){
   return { key:'t' + info.id, label:info.shortDisplayName || info.name, league, sport:SPORT[league], abbr:(info.abbreviation || '').toLowerCase(),
