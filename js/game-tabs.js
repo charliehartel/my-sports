@@ -353,6 +353,11 @@ function playRow(g, p, clk){
   const gk = goalKind(g, p), banner = gk === 'mine' ? goalBanner(g, p.team?.id) : '';
   return playEntry(g, p.id, p.text, clk, playScore(g, p), { scoring:p.scoringPlay, logo, gk, banner });
 }
+// Basketball: the team on the play (none for period ends and official timeouts)
+function basketballPlayRow(g, p, clk = basketballClk(p)){
+  const logo = isNeutralPlay(p.label, p.text, p.scoring) ? '' : teamLogoById(g, p.teamId ?? undefined);
+  return playEntry(g, p.id, p.text, clk, basketballPlayScore(p), { scoring:p.scoring, logo, gk:null, banner:'' });
+}
 function footballPlayRow(g, p){
   // A stoppage can carry the current possession without being a team's play.
   const neutral = isNeutralPlay(p.label, p.text, p.scoring);
@@ -431,13 +436,13 @@ function renderPlays(g){
     }).join('')}</div>`;
   }
   if (fam(g.league) === 'nba') {
-    const all = g.s.plays || [];
+    const all = basketballGame(g)?.plays || [];
     if (!all.length) return `<div class="empty">No plays yet.</div>`;
-    const periods = all.map(p => p.period?.number);
-    let list = view.period === 'all' ? all : all.filter(p => periodNumber(p.period?.number) === Number(view.period));
+    const periods = all.map(p => p.period);
+    let list = view.period === 'all' ? all : all.filter(p => p.period === Number(view.period));
     if (live) list = [...list].reverse();
     if (view.period === 'all' && list.length > 400) list = live ? list.slice(0, 400) : list;
-    return `<div class="box">${periodChips(periods, nbaPer)}<ul class="plays">${list.map(p => playRow(g, p, `${nbaPer(p.period?.number)} ${p.clock?.displayValue || ''}`)).join('')}</ul></div>`;
+    return `<div class="box">${periodChips(periods, basketballPer)}<ul class="plays">${list.map(p => basketballPlayRow(g, p)).join('')}</ul></div>`;
   }
   if (isSoccer(g.league)) {
     const all = g.s.plays || [];

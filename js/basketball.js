@@ -9,9 +9,11 @@
    }
    BasketballPlay {
      id, period, clock, remainingSeconds, elapsedSeconds, teamId, label, text,
-     scoring, points, score:{ away, home },
+     scoring, points, score:{ away, home }, wallclockMs,
      shot:{ attemptedPoints, made, location:{ x, y }|null }|null
    }
+   label is ESPN's play type ("Full Timeout", "Substitution", "End Period"); clock is ESPN's display ("6:01", "28.1").
+   wallclockMs is when the play was logged, or null.
    A shot location is in feet in ESPN's court coordinates (basket about 25, 2).
    Free throws and shots without a valid location still belong to the play log.
 */
@@ -78,6 +80,7 @@ function basketballFromEspn(summary, league){
     plays.push({
       id, ...time, teamId:basketballId(raw.team?.id), label, text, scoring, points:basketballScore(raw.scoreValue),
       score:{ away:basketballScore(raw.awayScore), home:basketballScore(raw.homeScore) },
+      wallclockMs:Number.isFinite(Date.parse(raw.wallclock)) ? Date.parse(raw.wallclock) : null,
       shot:basketballShot(raw, label, text, scoring),
     });
   }
@@ -90,6 +93,13 @@ function basketballFromEspn(summary, league){
     plays, scoringPlays:plays.filter(p => p.scoring),
   };
 }
+
+/* ---------- Labels from the model ---------- */
+// Q1–Q4, then OT, 2OT…
+const basketballPer = n => n == null ? '' : n <= 4 ? `Q${n}` : n === 5 ? 'OT' : `${n - 4}OT`;
+const basketballClk = p => `${basketballPer(p.period)} ${p.clock || ''}`;
+// The running score after a play
+const basketballPlayScore = p => `${esc(p.score.away ?? '')}–${esc(p.score.home ?? '')}`;
 
 // A new summary replaces the cache entry used by the renderer. Filter changes reuse the parsed plays.
 const basketballModels = new WeakMap();

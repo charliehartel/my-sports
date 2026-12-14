@@ -107,10 +107,6 @@ const BREAK_SECS = { // typical lengths, TV breaks included
   mlb:  { inning:140 },
   soccer: { half:15*60 },
 };
-function samePlayClock(a, b){
-  return a?.period?.number && a.clock?.displayValue &&
-    a.period.number === b?.period?.number && a.clock.displayValue === b.clock?.displayValue;
-}
 // Hockey logs "Timeout - Home" and basketball puts the team on the play.
 // Official, TV and media timeouts have no caller.
 function timeoutCaller(g, play){
@@ -122,6 +118,43 @@ function timeoutCaller(g, play){
   }
   return play?.team?.id != null ? [g.away, g.home].find(c => String(c?.team?.id) === String(play.team.id)) || null : null;
 }
+/* Basketball breaks from the model: halftime and period breaks from the game status, timeouts from the last play.
+   ESPN logs substitutions after a timeout at the same moment, so the timeout behind them counts. Mandatory and extra
+   team timeouts share one label ("Full Timeout"): a period's third or later is short; otherwise national TV runs
+   longer. */
+function basketballBreak(g, m, L){
+  const period = g.comp.status?.period || 0, plays = m?.plays || [];
+  let last = plays.at(-1), kind = null, secs = 0;
+  if (g.st.name === 'STATUS_HALFTIME' && L.half) [kind, secs] = ['Halftime', L.half];
+  else if (endOfPeriod(g)) { if (L.period) [kind, secs] = ['Break', period === 2 ? L.half : L.period]; }
+  else if (L.timeout && last) {
+    if (last.label === 'Substitution') {
+      let i = plays.length - 1;
+      while (plays[i]?.label === 'Substitution') i--;
+      const before = plays[i];
+      if (last.period && last.clock && before?.period === last.period && before?.clock === last.clock) last = before;
+    }
+    if (!last.period || !period || last.period === period) {
+      secs = basketballTimeoutLength(g, plays, last, L.timeout);
+      const caller = secs && !/official|\btv\b|media/i.test(`${last.label} ${last.text}`) && last.teamId != null
+        ? [g.away, g.home].find(c => String(c?.team?.id) === last.teamId)?.team?.abbreviation : '';
+      if (secs) kind = caller ? `${caller} timeout` : 'Timeout';
+    }
+  }
+  if (!kind) return null;
+  return { kind, secs, period, playId:last?.id, wallclockMs:last?.wallclockMs ?? null,
+    periodEnd:PERIOD_END_PLAY.test(last?.label || '') && (!last?.period || !period || last.period === period) };
+}
+function basketballTimeoutLength(g, plays, play, fallback){
+  const type = play.label, description = play.text;
+  if (/^end of\b/i.test(type) || !/\btimeout\b/i.test(type)) return 0;
+  if (/\b30[\s-]*(?:seconds?|secs?)\b/i.test(type) || /\b30[\s-]*(?:seconds?|secs?)\s+timeout\b/i.test(description)) return 30;
+  if (g.league === 'nba' && type === 'Full Timeout' && play.period) {
+    if (plays.filter(p => p.period === play.period && p.label === 'Full Timeout').length > 2) return 75;
+    if (play.period <= 4) return bcList(g.comp).some(b => b.market === 'national' && !isPackage(g.league, b.name)) ? 195 : 165;
+  }
+  return fallback;
+}
 function timeoutLength(g, plays, play, fallback){
   const type = play?.type?.text || '', description = play?.text || '';
   const nhlTeam = g.league === 'nhl' && (/^timeout\s*-\s*(home|away|visitor)$/i.test(description) || /^team timeout$/i.test(type));
@@ -129,15 +162,6 @@ function timeoutLength(g, plays, play, fallback){
   // Hockey TV timeouts are typed as Stoppage. Elsewhere use the play type so a review that mentions a timeout doesn't start a clock.
   if (/^end of\b/i.test(type) || (!/\btimeout\b/i.test(type) && !(g.league === 'nhl' && /^tv timeout$/i.test(description)))) return 0;
   if (/\b30[\s-]*(?:seconds?|secs?)\b/i.test(type) || /\b30[\s-]*(?:seconds?|secs?)\s+timeout\b/i.test(description)) return 30;
-  if (g.league === 'nba' && type === 'Full Timeout' && play.period?.number) {
-    // ESPN gives mandatory and additional team timeouts the same label.
-    const timeouts = plays.filter(p => p.period?.number === play.period.number && p.type?.text === 'Full Timeout');
-    if (timeouts.length > 2) return 75;
-    if (play.period.number <= 4) {
-      const national = bcList(g.comp).some(b => b.market === 'national' && !isPackage(g.league, b.name));
-      return national ? 195 : 165;
-    }
-  }
   return fallback;
 }
 /* NHL TV timeouts come at the first stoppage after 6, 10 and 14 minutes of each period, but ESPN often doesn't log them.
@@ -185,6 +209,10 @@ function breakInfo(g){
     const stop = footballBreak(footballGame(g), g.league, L);
     return stop && trackGameBreak(stop);
   }
+  if (fam(g.league) === 'nba') {
+    const stop = basketballBreak(g, basketballGame(g), L);
+    return stop && trackGameBreak(stop);
+  }
   const period = g.comp.status?.period || 0;
   const plays = g.s.plays || [];
   let last = plays[plays.length - 1];
@@ -197,14 +225,9 @@ function breakInfo(g){
       // A tied game can continue after regulation or overtime. The shootout ends a regular-season game.
       if (ot && (away == null || away !== home || !playoffs && period >= 5)) return null;
       [kind, secs] = ['Intermission', !ot ? L.period : playoffs ? L.playoffOt : L.ot];
-    } else if (L.period) [kind, secs] = ['Break', fam(g.league) === 'nba' && period === 2 ? L.half : L.period];
+    } else if (L.period) [kind, secs] = ['Break', L.period];
   } else if (g.league === 'mlb' && /^(mid|middle|end)\b/i.test(st.shortDetail || '')) [kind, secs] = ['Between innings', L.inning];
   else if (L.timeout && last) {
-    if (fam(g.league) === 'nba' && last.type?.text === 'Substitution') {
-      let i = plays.length - 1;
-      while (plays[i]?.type?.text === 'Substitution') i--;
-      if (samePlayClock(last, plays[i])) last = plays[i];
-    }
     if (!last.period?.number || !period || last.period.number === period) {
       secs = timeoutLength(g, plays, last, L.timeout);
       const caller = secs ? timeoutCaller(g, last)?.team?.abbreviation : '';
@@ -519,11 +542,10 @@ function timeoutsLeft(g, c){
     const n = view.sit?.[side + 'Timeouts'];
     return n == null || n < 0 ? null : { left:Math.min(n, 3), max:3 };
   }
-  const plays = g.s?.plays || [];
   if (fam(g.league) === 'nba') {
     // NBA: 7 a game, at most 4 in the 4th quarter; WNBA: 5 a game. Each overtime: 2 more; unused ones don't carry over.
-    const mine = plays.filter(p => /^(full |20 sec\.? |short )?timeout$/i.test(p.type?.text || '') && String(p.team?.id) === String(c.team?.id));
-    const used = f => mine.filter(p => f(Number(p.period?.number) || 0)).length;
+    const mine = (basketballGame(g)?.plays || []).filter(p => /^(full |20 sec\.? |short )?timeout$/i.test(p.label) && p.teamId === String(c.team?.id));
+    const used = f => mine.filter(p => f(p.period || 0)).length;
     if (per > 4) return { left:Math.max(0, 2 - used(n => n === per)), max:2 };
     const max = g.league === 'wnba' ? 5 : 7;
     let left = Math.max(0, max - used(n => n <= 4));
@@ -532,7 +554,7 @@ function timeoutsLeft(g, c){
   }
   if (g.league === 'nhl') { // one a game; ESPN logs it as a stoppage: "Timeout - Home"
     const re = new RegExp(`^timeout\\s*-\\s*(${side === 'away' ? 'away|visitor' : 'home'})$`, 'i'); // ESPN writes the away side as Away or Visitor
-    return { left:plays.some(p => re.test(String(p.text || '').trim())) ? 0 : 1, max:1 };
+    return { left:(hockeyGame(g)?.plays || []).some(p => re.test(p.text.trim())) ? 0 : 1, max:1 };
   }
   return null;
 }

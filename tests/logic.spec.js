@@ -1928,8 +1928,9 @@ test('live basketball runs cope with plays missing a clock or period', async ({ 
       { period:{ number:-1 }, awayScore:0, homeScore:12 }];
     return ballRuns({ league:'nba', state:'in', away, home, s:{ plays }, byId:id => [away, home].find(c => c.team.id === String(id)) }).map(f => f.text);
   });
-  // no crash; a play without both scores is skipped, a bad period counts as the 1st and a missing clock as its end
-  expect(r).toEqual(['B is on a 12–0 run since 5:37 in the 1st.', 'A hasn\'t scored in 12:00.']);
+  // no crash; a play without both scores is skipped, and without a valid period or clock the basketball model gives no
+  // time, so neither a "since" nor a drought is made up
+  expect(r).toEqual(['B is on a 12–0 run.']);
 });
 
 test('team matchup form during a game comes from the teams\' schedules', async ({ page }) => {
