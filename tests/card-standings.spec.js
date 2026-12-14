@@ -65,3 +65,30 @@ test('scoreboard records count games', async ({ page }) => {
   const r = await page.evaluate(() => ['1-1-0', '14-18-3', '10-5', '', 'abc', undefined].map(recordGames));
   expect(r).toEqual([2, 35, 15, null, null, null]);
 });
+
+test('final NHL and soccer cards show points, from the scoreboard until the standings count the game', async ({ page }) => {
+  await page.route(/site\.api\.espn\.com/, route => route.fulfill({ json:{ events:[] } }));
+  await page.goto('/#/');
+  await page.waitForFunction(() => typeof teamRow === 'function');
+  const r = await page.evaluate(() => {
+    const text = html => { const el = document.createElement('div'); el.innerHTML = html; return el.querySelector('.rec').textContent; };
+    const team = { league:'nhl', color:'#000' };
+    const g = { league:'nhl', season:2027, seasonType:2, state:'post', date:new Date(Date.now() - 3 * 3600e3), team,
+      away:{ id:'1', record:'18-13-1', score:'1', name:'Bruins', abbr:'BOS' }, home:{ id:'7', record:'25-4-3', score:'4', name:'Hurricanes', abbr:'CAR' } };
+    const key = cardStandingsKey(g), before = cardStandings.get(key);
+    const out = { none:text(teamRow(g.away, g)) };
+    // standings from before the game (31 played): the scoreboard's record, with points
+    cardStandings.set(key, { at:Date.now(), value:new Map([['1', { record:'18-12-1, 37 PTS', gp:31 }], ['7', { record:'24-4-3, 51 PTS', gp:31 }]]) });
+    out.behind = [text(teamRow(g.away, g)), text(teamRow(g.home, g))];
+    // standings that count it
+    cardStandings.set(key, { at:Date.now(), value:new Map([['1', { record:'18-13-1, 37 PTS', gp:32 }], ['7', { record:'25-4-3, 53 PTS', gp:32 }]]) });
+    out.current = [text(teamRow(g.away, g)), text(teamRow(g.home, g))];
+    if (before) cardStandings.set(key, before); else cardStandings.delete(key);
+    out.parse = [['nhl', '18-13-1'], ['usa.1', '10-4-1'], ['nba', '10-4'], ['nhl', ''], ['nhl', '1-2']].map(([l, rec]) => scoreboardPointsRecord(l, rec));
+    return out;
+  });
+  expect(r.none).toBe('18-13-1, 37 PTS'); // no standings loaded yet
+  expect(r.behind).toEqual(['18-13-1, 37 PTS', '25-4-3, 53 PTS']);
+  expect(r.current).toEqual(['18-13-1, 37 PTS', '25-4-3, 53 PTS']);
+  expect(r.parse).toEqual(['18-13-1, 37 PTS', '10-1-4, 34 PTS', '', '', '']);
+});
