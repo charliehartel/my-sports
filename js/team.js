@@ -108,12 +108,24 @@ function lastFiveText(league, events, id){
   const o = n(otl), t = n(e => e.gameResult === 'T');
   return `Last 5: ${w}-${l}${isHockey(league) ? `-${o}` : t || isSoccer(league) ? `-${t}` : ''}`;
 }
+const TEAM_HEADER_LAG_MS = 60e3;
 async function loadTeamHeader(team, base, maxAge, active){
   const { league, id } = team;
-  const [stand, ...scheds] = await Promise.allSettled([getStandings(league, undefined), ...scheduleUrls(league, base).map(url => teamSchedule(url, id, maxAge))]);
+  // A refresh asks ESPN for the standings again. The schedules come from the cache: the tab has just fetched them (and
+  // fetches them fresh itself on a refresh), and other tabs share the app's 5-minute copies.
+  const standings = age => getStandings(league, undefined, age).then(snap => standingsByTeam(league, snap.value).get(String(id)) || null);
+  const age = maxAge === 0 ? 0 : maxAge === TEAM_HEADER_LAG_MS ? TEAM_HEADER_LAG_MS : STANDINGS_MS;
+  const [stand, ...scheds] = await Promise.allSettled([standings(age), ...scheduleUrls(league, base).map(url => teamSchedule(url, id))]);
   if (!active() || team !== tview) return;
-  const row = stand.status === 'fulfilled' ? standingsByTeam(league, stand.value.value).get(String(id)) : null;
+  const row = stand.status === 'fulfilled' ? stand.value : null;
   const events = scheds.flatMap(r => r.status === 'fulfilled' ? r.value?.value?.events || [] : []);
+  // Standings lag a final: while they count fewer games than the regular-season schedule has finished, ask again each
+  // minute (like the home cards)
+  const finished = scheduleRecentEvents(scheds[0]?.status === 'fulfilled' ? scheds[0].value?.value?.events : [], String(id)).length;
+  clearTimeout(team.headerTimer);
+  if (row?.gp != null && row.gp < finished) team.headerTimer = setTimeout(() => {
+    if (active() && team === tview && !document.hidden) loadTeamHeader(team, base, TEAM_HEADER_LAG_MS, active);
+  }, TEAM_HEADER_LAG_MS);
   const header = { record:row?.record?.replace(', ', ' · ') || '', rank:row?.rank || '', streak:row?.streak || '', last5:lastFiveText(league, events, id) };
   if (JSON.stringify(header) === JSON.stringify(team.header || {})) return;
   team.header = header;
