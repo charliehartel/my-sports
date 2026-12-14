@@ -107,16 +107,12 @@ const BREAK_SECS = { // typical lengths, TV breaks included
   mlb:  { inning:140 },
   soccer: { half:15*60 },
 };
-function gameFlatPlays(s){
-  if (s.drives) return [...(s.drives.previous || []), ...(s.drives.current ? [s.drives.current] : [])].flatMap(d => d.plays || []);
-  return s.plays || [];
-}
 function samePlayClock(a, b){
   return a?.period?.number && a.clock?.displayValue &&
     a.period.number === b?.period?.number && a.clock.displayValue === b.clock?.displayValue;
 }
-// Who called a team timeout, for the header ("NJ timeout"): hockey logs "Timeout - Home", football "Timeout #2 by SEA",
-// basketball puts the team on the play. Official, TV and media timeouts have no caller.
+// Hockey logs "Timeout - Home" and basketball puts the team on the play.
+// Official, TV and media timeouts have no caller.
 function timeoutCaller(g, play){
   const type = play?.type?.text || '', text = play?.text || '';
   if (/official|\btv\b|media/i.test(`${type} ${text}`)) return null;
@@ -124,7 +120,6 @@ function timeoutCaller(g, play){
     const side = text.match(/^timeout\s*-\s*(home|away|visitor)$/i)?.[1]?.toLowerCase();
     return side ? (side === 'home' ? g.home : g.away) : null;
   }
-  if (fam(g.league) === 'nfl') return fbTimeoutTeam(g, footballPlay(play));
   return play?.team?.id != null ? [g.away, g.home].find(c => String(c?.team?.id) === String(play.team.id)) || null : null;
 }
 function timeoutLength(g, plays, play, fallback){
@@ -142,14 +137,6 @@ function timeoutLength(g, plays, play, fallback){
       const national = bcList(g.comp).some(b => b.market === 'national' && !isPackage(g.league, b.name));
       return national ? 195 : 165;
     }
-  }
-  const previous = plays[plays.length - 2];
-  if (g.league === 'nfl' && type === 'Timeout' && previous?.type?.text === 'Timeout' &&
-      previous.id && play.id && previous.id !== play.id && samePlayClock(play, previous)) {
-    // A second charged team timeout during the same dead ball is 30 seconds.
-    const chargedTeam = /^timeout #\d+ by (\w+) at /i;
-    const firstTeam = previous.text?.match(chargedTeam)?.[1], secondTeam = description.match(chargedTeam)?.[1];
-    if (firstTeam && secondTeam && firstTeam !== secondTeam) return 30;
   }
   return fallback;
 }
@@ -176,22 +163,10 @@ function nhlLikelyTvTimeout(g, rawLast){
   if (earlier.length) return false;
   return !uneven(last);
 }
-/* Football two-minute warning, at 2:00 of the 2nd and 4th quarters. ESPN logs it as its own play; until it does, a clock
-   sitting at exactly 2:00 right after a play that started above 2:00 means the warning has just come. */
-const isTwoMinPlay = p => p?.type?.id === '75' || /^two[- ]minute warning$/i.test(p?.type?.text || '');
-function twoMinuteWarning(g, last){
-  if (fam(g.league) !== 'nfl' || !last) return false;
-  if (isTwoMinPlay(last)) return true;
-  const per = Number(g.comp.status?.period);
-  if (![2, 4].includes(per) || last.period?.number !== per || g.comp.status?.displayClock !== '2:00') return false;
-  const m = String(last.clock?.displayValue || '').match(/^(\d+):(\d{2})$/);
-  return !!m && +m[1] * 60 + +m[2] > 120;
-}
 function endOfPeriod(g){
   const { st } = g, detail = st.shortDetail || st.detail || '';
-  // ESPN sometimes leaves the status in progress and describes the break in the status text.
-  return st.name === 'STATUS_END_PERIOD' || (st.name === 'STATUS_IN_PROGRESS' &&
-    (/^end of \d/i.test(detail) || g.league === 'nhl' && /^end (?:of )?(?:regulation|ot|overtime|shootout)\b/i.test(detail)));
+  return endedNumberedPeriod(st) || (st.name === 'STATUS_IN_PROGRESS' &&
+    g.league === 'nhl' && /^end (?:of )?(?:regulation|ot|overtime|shootout)\b/i.test(detail));
 }
 function nhlIntermissionLabel(g){
   if (!endOfPeriod(g)) return '';
@@ -202,15 +177,18 @@ function nhlIntermissionLabel(g){
   if (period === 4) return 'End of OT';
   return g.s.header?.season?.type === 3 ? 'End of ' + (period - 3) + 'OT' : 'End of Shootout';
 }
-const PERIOD_END_PLAY = /^(?:end (?:of )?(?:(?:\d+(?:st|nd|rd|th)|first|second) )?(?:period|quarter|half)|(?:period|quarter|half) end|half[- ]?time)$/i;
 function breakInfo(g){
   if (g.state !== 'in') return null;
   const st = g.st, L = BREAK_SECS[g.league] || (SPORT[g.league] === 'soccer' ? BREAK_SECS.soccer : null);
   if (!L) return null;
+  if (fam(g.league) === 'nfl') {
+    const stop = footballBreak(footballGame(g), g.league, L);
+    return stop && trackGameBreak(stop);
+  }
   const period = g.comp.status?.period || 0;
-  const plays = gameFlatPlays(g.s);
+  const plays = g.s.plays || [];
   let last = plays[plays.length - 1];
-  let kind = null, secs = 0, inferred = false;
+  let kind = null, secs = 0;
   if (st.name === 'STATUS_HALFTIME' && L.half) [kind, secs] = ['Halftime', L.half];
   else if (endOfPeriod(g)) {
     if (g.league === 'nhl') {
@@ -227,8 +205,7 @@ function breakInfo(g){
       while (plays[i]?.type?.text === 'Substitution') i--;
       if (samePlayClock(last, plays[i])) last = plays[i];
     }
-    if (L.twoMin && twoMinuteWarning(g, last)) { [kind, secs] = ['Two-minute warning', L.twoMin]; inferred = !isTwoMinPlay(last); }
-    else if (!last.period?.number || !period || last.period.number === period) {
+    if (!last.period?.number || !period || last.period.number === period) {
       secs = timeoutLength(g, plays, last, L.timeout);
       const caller = secs ? timeoutCaller(g, last)?.team?.abbreviation : '';
       if (secs) kind = caller ? `${caller} timeout` : 'Timeout';
@@ -236,16 +213,20 @@ function breakInfo(g){
     }
   }
   if (!kind) return null;
+  return trackGameBreak({
+    kind, secs, period, playId:last?.id, wallclockMs:last?.wallclock ? Date.parse(last.wallclock) : null,
+    periodEnd:PERIOD_END_PLAY.test(last?.type?.text || '') &&
+      (!last?.period?.number || !period || Number(last.period.number) === Number(period)),
+  });
+}
+function trackGameBreak({ kind, secs, period, playId, wallclockMs:wall, periodEnd }){
   // One two-minute warning a half: the same key before and after ESPN logs it, so the clock doesn't restart.
-  // Inferred, the last play is the one before the warning, so its wallclock is too early: start from when this page saw it.
-  const key = kind === 'Two-minute warning' ? `${kind}|${period}` : `${kind}|${period}|${last?.id || ''}`;
-  const wall = !inferred && last?.wallclock ? Date.parse(last.wallclock) : NaN;
+  const key = kind === 'Two-minute warning' ? `${kind}|${period}` : `${kind}|${period}|${playId ?? ''}`;
   // A wallclock in the future or over an hour old isn't a useful start; use when this page first saw the break.
   const now = Date.now(), seen = (view.breakSeen ||= {})[key] ||= now;
   const hasWallclock = Number.isFinite(wall) && wall <= now + 5e3 && now - wall < H;
   const start = hasWallclock ? Math.min(wall, seen) : seen;
-  const timedEndPlay = hasWallclock && PERIOD_END_PLAY.test(last?.type?.text || '') &&
-    (!last.period?.number || !period || Number(last.period.number) === Number(period));
+  const timedEndPlay = hasWallclock && periodEnd;
   return { kind, start, secs, timedEndPlay };
 }
 function gamePollDelay(brk){

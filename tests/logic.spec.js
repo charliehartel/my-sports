@@ -600,8 +600,9 @@ test('break clock: halftime, intermissions, quarter and inning breaks, and timeo
     const now = Date.now(), ago = sec => new Date(now - sec * 1000).toISOString();
     view.breakSeen = {};
     const g = (league, name, period, plays, extra = {}) => {
-      const s = { header: { season: { type: extra.playoffs ? 3 : 2 } }, ...(extra.drives ? { drives: { previous: [{ plays }] } } : { plays }) };
-      return { league, state: 'in', s, st: { name, shortDetail: extra.detail || '' }, comp: { status: { period } }, home: { score: '2' }, away: { score: '2' } };
+      const st = { state:'in', name, shortDetail:extra.detail || '' }, comp = { status:{ period, type:st } };
+      const s = { header:{ season:{ type:extra.playoffs ? 3 : 2 }, competitions:[comp] }, ...(extra.drives ? { drives:{ previous:[{ plays }] } } : { plays }) };
+      return { league, state:'in', s, st, comp, home:{ score:'2' }, away:{ score:'2' } };
     };
     const show = league => { const b = breakInfo(league); return b && `${b.kind} ${breakText(b, now)}`; };
     return {
@@ -676,10 +677,11 @@ test('NFL two-minute warning counts down, logged or not yet logged', async ({ pa
   const r = await page.evaluate(() => {
     const now = Date.now();
     const play = (id, type, clock, period = 4, typeId = '5') => ({ id, type: { id: typeId, text: type }, period: { number: period }, clock: { displayValue: clock }, text: type, wallclock: new Date(now - 10_000).toISOString() });
-    const show = (plays, displayClock = '2:00', period = 4, league = 'nfl') => {
-      const g = { league, state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period, displayClock } }, s: { drives: { previous: [{ plays }] } } };
-      const b = breakInfo(g); return b && `${b.kind} ${breakText(b, now)}`;
+    const game = (plays, displayClock = '2:00', period = 4, league = 'nfl') => {
+      const comp = { status:{ period, displayClock, type:{ name:'STATUS_IN_PROGRESS', state:'in' } } };
+      return { league, state:'in', comp, s:{ header:{ competitions:[comp] }, drives:{ previous:[{ plays }] } } };
     };
+    const show = (...args) => { const b = breakInfo(game(...args)); return b && `${b.kind} ${breakText(b, now)}`; };
     const rush = play('1', 'Rush', '2:34'), warn = play('2', 'Two-minute warning', '2:00', 4, '75');
     return {
       logged: show([rush, warn]),
@@ -690,9 +692,9 @@ test('NFL two-minute warning counts down, logged or not yet logged', async ({ pa
       afterSnap: show([rush, warn, play('3', 'Rush', '2:00')], '1:55'),
       // inferred: the play before the warning ended 40 s ago, but the countdown starts when the page first sees the warning
       inferredStart: (() => { view.breakSeen = {}; const old = play('9', 'Sack', '2:20', 2); old.wallclock = new Date(now - 40_000).toISOString();
-        const b = breakInfo({ league: 'nfl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: 2, displayClock: '2:00' } }, s: { drives: { previous: [{ plays: [old] }] } } });
+        const b = breakInfo(game([old], '2:00', 2));
         return now - b.start < 5000; })(),
-      label: (() => { view.brk = null; const html = breakClock({ league: 'nfl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: 4, displayClock: '2:00' } }, s: { drives: { previous: [{ plays: [rush, warn] }] } } }); return html.includes('Two-minute warning · '); })(),
+      label: breakClock(game([rush, warn])).includes('Two-minute warning · '),
     };
   });
   expect(r).toEqual({ logged: 'Two-minute warning ~2:30 left', firstHalf: 'Two-minute warning ~2:30 left', notYetLogged: 'Two-minute warning ~2:40 left',
@@ -740,7 +742,8 @@ test('break clock uses the NFL short timeout when it can distinguish one', async
     });
     const show = (plays, current) => {
       const drives = { previous: [{ plays }], current };
-      const g = { league: 'nfl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: 4 } }, s: { drives } };
+      const comp = { status:{ period:4, type:{ state:'in', name:'STATUS_IN_PROGRESS' } } };
+      const g = { league:'nfl', state:'in', comp, s:{ header:{ competitions:[comp] }, drives } };
       const b = breakInfo(g);
       return b && breakText(b, now);
     };
@@ -1556,7 +1559,7 @@ test('a team timeout in the header names the team that called it', async ({ page
       nhlHome:caller('nhl', { type:{ text:'Stoppage' }, text:'Timeout - Home' }),
       nhlAway:caller('nhl', { type:{ text:'Stoppage' }, text:'Timeout - Away' }),
       nhlTv:caller('nhl', { type:{ text:'Stoppage' }, text:'TV Timeout' }),
-      nfl:caller('nfl', { type:{ text:'Timeout' }, text:'Timeout #2 by SJ at 01:10.' }),
+      nfl:fbTimeoutTeam(g('nfl'), footballPlay({ type:{ text:'Timeout' }, text:'Timeout #2 by SJ at 01:10.' }))?.team.abbreviation,
       nba:caller('nba', { type:{ text:'Full Timeout' }, text:'Devils Full timeout', team:{ id:'1' } }),
       nbaOfficial:caller('nba', { type:{ text:'Official Timeout' }, text:'Official timeout', team:{ id:'1' } }),
       header:breakInfo(nhlGame)?.kind,

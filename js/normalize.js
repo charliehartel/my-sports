@@ -5,6 +5,12 @@ function periodNumber(value){
   const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
+// ESPN sometimes leaves a period break marked in progress and puts the break in the status text.
+function endedNumberedPeriod(status){
+  return status?.name === 'STATUS_END_PERIOD' || status?.name === 'STATUS_IN_PROGRESS' &&
+    /^end of \d/i.test(status.shortDetail || status.detail || '');
+}
+const PERIOD_END_PLAY = /^(?:end (?:of )?(?:(?:\d+(?:st|nd|rd|th)|first|second) )?(?:period|quarter|half)|(?:period|quarter|half) end|half[- ]?time)$/i;
 function recOf(x){
   const r = x.records || x.record;
   if (Array.isArray(r) && r.length) { const t = r.find(z => z.type === 'total') || r[0]; return t.summary || t.displayValue || ''; }

@@ -343,11 +343,8 @@ function isNeutralPlay(label, text, scoring){
   return /^(?:start|end)(?: of)? (?:[1-4](?:st|nd|rd|th) )?(?:period|quarter|half|game|match|regulation|regular time|overtime|shootout|inning)$/i.test(type)
     || /^(?:period|quarter|game|shootout|inning) (?:start|end)$/i.test(type);
 }
-// Football team timeouts: ESPN gives the play no team and carries the possession along, so the caller comes from the
-// text ("Timeout #2 by SEA at 01:10.")
 function fbTimeoutTeam(g, p){
-  if (!/timeout/i.test(p.label)) return null;
-  const abbr = String(p.text || '').match(/\btimeout #\d+ by ([A-Za-z]+)\b/i)?.[1]?.toUpperCase();
+  const abbr = p.stoppage?.callerAbbr;
   return abbr ? [g.away, g.home].find(c => String(c?.team?.abbreviation || '').toUpperCase() === abbr) || null : null;
 }
 function playRow(g, p, clk){
