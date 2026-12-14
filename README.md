@@ -13,6 +13,8 @@ It's a static page that reads ESPN's public scoreboard data in the browser. No s
 
 For NFL and college football, `football.js` maps ESPN summaries to the common model used by Gamecast, play-by-play and the scoring summary. Scoreboard possession and timeout counts are combined with the game's drives and plays in that model.
 
+`basketball.js` gives the NBA and WNBA a shared model for plays, scores, game clocks and shot locations. The Gamecast shot chart reads that model.
+
 The Bay Area view has the Sharks and Sea Lions. NHL pages include the wild-card race and live shot charts. PWHL pages use ESPN for schedules, scores and the clock. For games matched in `data/pwhl-games.json`, the league's Game Center fills in missing box scores, team stats and plays. The map covers the 2026–27 regular season. Run `node scripts/pwhl-games.mjs` to rebuild it from the published schedules.
 
 **Regions:** pick Cleveland, Bay Area, Chicago, NYC Cool or NYC Lame from the picker next to "My Sports" in the header. Cleveland is the default; the others open `?view=bayarea`, `?view=chicago`, `?view=nyccool` and `?view=nyclame` (shortcuts: [`bayarea/`](https://charliehartel.github.io/my-sports/bayarea/), [`chicago/`](https://charliehartel.github.io/my-sports/chicago/)). Each region remembers its own team filter and shows news for its own teams.
