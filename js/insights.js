@@ -65,33 +65,29 @@ function currentRun(events, margin){
 }
 // Basketball game time in minutes from the start: 12-minute quarters (10 in the WNBA), 5-minute overtimes; the clock
 // counts down ("6:01", "45.2")
-function ballElapsed(league, p){
-  const q = league === 'wnba' ? 10 : 12, n = Math.max(1, Math.floor(Number(p?.period?.number)) || 1), len = n <= 4 ? q : 5;
-  const clock = String(p?.clock?.displayValue ?? '');
-  const [m, s] = clock.includes(':') ? clock.split(':').map(Number) : [0, Number(clock) || 0];
-  return (n <= 4 ? (n - 1) * q : 4 * q + (n - 5) * 5) + len - ((m || 0) + (s || 0) / 60);
-}
 const ballPeriodName = n => n <= 4 ? `the ${ordinal(n)}` : n === 5 ? 'overtime' : `${ordinal(n - 4)} overtime`;
 const fmtGap = mins => { const secs = Math.round(mins * 60); return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`; };
 function ballRuns(g){
   if (g.state !== 'in') return [];
-  const plays = g.s.plays || [], awayId = g.away?.team?.id, homeId = g.home?.team?.id;
+  const plays = basketballGame(g)?.plays || [], awayId = g.away?.team?.id, homeId = g.home?.team?.id;
   if (!plays.length || awayId == null || homeId == null) return [];
+  // game minutes at a play: the model's elapsed time, or the last play before it that has one
+  const mins = i => { for (let k = i; k >= 0; k--) if (plays[k].elapsedSeconds != null) return plays[k].elapsedSeconds / 60; return 0; };
   const ab = id => g.byId(id)?.team?.abbreviation || '', found = [];
   const events = scoreEvents(plays, awayId, homeId);
   const run = currentRun(events, 10);
   if (run) {
     // the clock where the run began; under a minute ESPN shows tenths ("28.1"), read here as 0:28
-    const p = plays[run.from.i], raw = String(p.clock?.displayValue || ''), clock = raw && !raw.includes(':') ? `0:${String(Math.floor(Number(raw) || 0)).padStart(2, '0')}` : raw;
-    const since = clock ? ` since ${clock} in ${ballPeriodName(Number(p.period?.number) || 1)}` : '';
+    const p = plays[run.from.i], raw = p.clock || '', clock = raw && !raw.includes(':') ? `0:${String(Math.floor(Number(raw) || 0)).padStart(2, '0')}` : raw;
+    const since = clock && p.period ? ` since ${clock} in ${ballPeriodName(p.period)}` : '';
     found.push({ who:'run', teamId:run.team, positive:true, score:3.5 + (run.mine - run.theirs - 10) / 3 + (run.theirs ? 0 : 1),
       text:`${ab(run.team)} is on a ${run.mine}–${run.theirs} run${since}.` });
   }
   // droughts: time since a team's last points, or its last field goal (a single score worth 2 or 3)
-  const now = ballElapsed(g.league, plays.at(-1));
+  const now = mins(plays.length - 1);
   if (events.length) for (const id of [String(awayId), String(homeId)]) {
     const mine = events.filter(e => e.team === id), last = mine.at(-1), lastFg = mine.filter(e => e.pts >= 2).at(-1);
-    const gap = now - (last ? ballElapsed(g.league, plays[last.i]) : 0), fgGap = now - (lastFg ? ballElapsed(g.league, plays[lastFg.i]) : 0);
+    const gap = now - (last ? mins(last.i) : 0), fgGap = now - (lastFg ? mins(lastFg.i) : 0);
     if (gap >= 3) found.push({ who:'dry' + id, teamId:id, positive:false, score:3 + (gap - 3), text:`${ab(id)} hasn't scored in ${fmtGap(gap)}.` });
     else if (fgGap >= 4) found.push({ who:'dry' + id, teamId:id, positive:false, score:2.5 + (fgGap - 4) / 2,
       text:`${ab(id)} has gone ${fmtGap(fgGap)} without a field goal (free throws only).` });
@@ -489,20 +485,20 @@ function mlbDiamond(g){
 
 /* NBA live + shot chart */
 function nbaLive(g){
-  const plays = g.s.plays || [];
-  const last = plays[plays.length - 1];
+  const plays = basketballGame(g)?.plays || [];
+  const last = plays.at(-1);
   if (!last) return '';
   // Current run: consecutive points by one team
   let run = { team:null, pts:0, opp:0 };
   for (let i = plays.length - 1; i >= 0; i--) {
     const p = plays[i];
-    if (!p.scoringPlay) continue;
-    if (!run.team) run.team = p.team?.id;
-    if (p.team?.id === run.team) run.pts += p.scoreValue || 0; else break;
+    if (!p.scoring) continue;
+    if (!run.team) run.team = p.teamId;
+    if (p.teamId === run.team) run.pts += p.points || 0; else break;
   }
   const runTeam = g.byId(run.team);
-  const lpLogo = isNeutralPlay(last.type?.text || '', last.text || '', last.scoringPlay) ? '' : teamLogoById(g, last.team?.id);
-  return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(nbaPer(last.period?.number))} ${esc(last.clock?.displayValue || '')}</span>${lpLogo ? `<div class="lpline">${img(lpLogo, 'logo', '')}<div>${esc(last.text)}</div></div>` : esc(last.text)}</div>
+  const lpLogo = isNeutralPlay(last.label, last.text, last.scoring) ? '' : teamLogoById(g, last.teamId ?? undefined);
+  return `<div class="box"><div class="lastplay"><span class="lbl">Last play · ${esc(basketballPer(last.period))} ${esc(last.clock || '')}</span>${lpLogo ? `<div class="lpline">${img(lpLogo, 'logo', '')}<div>${esc(last.text)}</div></div>` : esc(last.text)}</div>
     ${run.pts >= 6 ? `<div class="small" style="margin-top:8px"><b>${esc(runTeam?.team?.abbreviation)}</b> on a ${run.pts}–0 run</div>` : ''}</div>`;
 }
 function nbaShots(g){

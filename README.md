@@ -9,11 +9,15 @@ Open it at **https://charliehartel.github.io/my-sports/**.
 - **Roster tab (team pages):** every player with a photo, the sport's key stats, age, birthplace, college, draft position and, where ESPN lists one, the current contract.
 - **Game page:** full box scores and team stats for both teams, play-by-play, win probability, and a live Gamecast (field position for football, shot chart for basketball, count, bases and strike zone for baseball).
 
-It's a static page that reads ESPN's public scoreboard data in the browser. No server, build step or API key. `index.html` loads `css/app.css` and the scripts in `js/` in order: `config.js` (regions and teams), `core.js` (helpers and the data layer), then one file per area (`home.js`, `game.js`, `nhl-live.js`, `team-overview.js`, …). `hockey.js` turns a hockey game into the app's own model (`hockeyGame(g)`): plays, box score lines, stars, whatever the source (ESPN for the NHL, the PWHL's Game Center for its plays). Hockey features read the model, never a provider's reply, with `router.js` last to start the app. They're classic scripts sharing one global scope, so the order matters; issue #90 has the plan for where the architecture goes next. Hosted with GitHub Pages; add it to your phone's home screen from Safari's Share menu.
+It's a static page that reads ESPN's public scoreboard data in the browser. No server, build step or API key. `index.html` loads `css/app.css` and the scripts in `js/` in order: `config.js` (regions and teams), `core.js` (helpers and the data layer), then one file per area (`home.js`, `game.js`, `nhl-live.js`, `team-overview.js`, …), with `router.js` last to start the app. They're classic scripts sharing one global scope, so the order matters; issue #90 has the plan for where the architecture goes next. Hosted with GitHub Pages; add it to your phone's home screen from Safari's Share menu.
 
-For NFL and college football, `football.js` maps ESPN summaries to the common model used by Gamecast, play-by-play and the scoring summary. Scoreboard possession and timeout counts are combined with the game's drives and plays in that model.
+Game pages read each sport's own model of a game rather than ESPN's reply, so a change in ESPN's format is handled in one place:
 
-`basketball.js` gives the NBA and WNBA a shared model for plays, scores, game clocks and shot locations. The Gamecast shot chart reads that model.
+- `hockey.js` (`hockeyGame(g)`): plays, box score lines, three stars and who's on the ice, whatever the source (ESPN for the NHL, the PWHL's Game Center for its plays).
+- `football.js` (`footballGame(g)`): NFL and college football plays, drives, scoring and the ball's situation, with the scoreboard's possession and timeouts.
+- `basketball.js` (`basketballGame(g)`): NBA and WNBA plays, scores, game clocks and shot locations. Play-by-play, latest plays, the last play, runs and droughts, the break clock, timeouts left and the shot chart read it.
+
+Tests keep hockey and basketball feature code off ESPN's raw data. Soccer and MLB still read ESPN's reply directly, as do the box score and team stats tables every sport shares (issue #90, steps 2 and 3).
 
 The Bay Area view has the Sharks and Sea Lions. NHL pages include the wild-card race and live shot charts. PWHL pages use ESPN for schedules, scores and the clock. For games matched in `data/pwhl-games.json`, the league's Game Center fills in missing box scores, team stats and plays. The map covers the 2026–27 regular season. Run `node scripts/pwhl-games.mjs` to rebuild it from the published schedules.
 
