@@ -345,15 +345,20 @@ const nhlPos = (tid, aid, fallback) => fallback || nhlPlayer(tid, aid)?.p?.pos |
 const shortDate = d => d.toLocaleDateString([], { month:'short', day:'numeric' });
 const twoCols = (g, fn) => `<div class="two">${nhlSides(g).map(t => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.name)}</div>${fn(t)}</div>`).join('')}</div>`;
 
-// The goalie who started for a team: the one in net for the first shot against it, or else the one who has played
+/* The goalie who started for a team: the only one who has played, or else the one named in net for the first shot
+   against it. ESPN's goal plays don't name the goalie, so when goals against came before that first named save and
+   two have played, the starter may have been pulled unnamed: then it's unknown (null) rather than a guess. */
 function hockeyStarter(m, tid){
-  const ids = new Set((m?.goalies[tid] || []).map(x => x.id));
+  const list = m?.goalies[tid] || [], ids = new Set(list.map(x => x.id)), played = list.filter(x => mins(x.toi) > 0);
+  if (played.length === 1) return played[0].id;
+  let goalsAgainst = 0;
   for (const p of m?.plays || []) {
     if (p.shootout) break;
+    if (p.kind === 'goal' && p.team && p.team !== tid) goalsAgainst++;
     const gk = p.players.find(x => x.role === 'goalie' && ids.has(x.id));
-    if (gk) return gk.id;
+    if (gk) return goalsAgainst && played.length > 1 ? null : gk.id;
   }
-  return (m?.goalies[tid] || []).find(x => mins(x.toi) > 0)?.id || null;
+  return played.length ? null : list[0]?.id || null;
 }
 function nhlGoaliesInGame(g){
   const m = hockeyGame(g), body = t => {
@@ -361,10 +366,11 @@ function nhlGoaliesInGame(g){
     if (!list.length) return `<div class="empty">No goalies listed yet.</div>`;
     const starter = hockeyStarter(m, t.id);
     const played = x => x.id === starter || mins(x.toi) > 0;
+    // with the starter unknown, everyone who played gets no tag rather than a wrong one
     // the starter first, then anyone who came on in relief, then the backup
     const order = [...list].sort((a, b) => (b.id === starter) - (a.id === starter) || played(b) - played(a));
     return `<ul class="pvl">${order.map(x => {
-      const tag = x.id === starter ? '<span class="tagx ok">Started</span>' : played(x) ? '<span class="tagx">In relief</span>' : '';
+      const tag = x.id === starter ? '<span class="tagx ok">Started</span>' : played(x) && starter ? '<span class="tagx">In relief</span>' : '';
       const pct = x.svPct == null ? '' : ` (${x.svPct.toFixed(3).replace(/^0/, '')})`;
       const tonight = played(x) ? `Tonight: ${x.sv ?? 0}/${x.sa ?? 0} saves${pct}${x.toi ? ` · ${x.toi} TOI` : ''}` : g.state === 'post' ? 'Did not play' : 'Backup';
       const season = nhlStatLine(t.id, x.id);
