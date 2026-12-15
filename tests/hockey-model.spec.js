@@ -240,6 +240,27 @@ test('NHL feature code reads the hockey model, not ESPN\'s summary', () => {
   expect(hits.map(String)).toEqual([]);
 });
 
+test('insights: a team finishing well and the other goalie allowing more than expected are one story, unless he was pulled', async ({ page }) => {
+  const r = await page.evaluate(([s0, mk]) => {
+    const g = eval(mk)(s0), sj = String(g.away.team.id), pit = String(g.home.team.id);
+    g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
+    view.nx = null;
+    const by = { [sj]:{ att:30, evAtt:20, evAdj:20, xg:1.7, hd:3, shots:20, goals:4 }, [pit]:{ att:30, evAtt:20, evAdj:20, xg:2.7, hd:3, shots:20, goals:1 } };
+    const real = nhlChances, run = goalies => { window.nhlChances = () => ({ by, goalies, shot:new Map(), dir:{} });
+      const el = document.createElement('div'); el.innerHTML = nhlInsights(g); window.nhlChances = real;
+      return [...el.querySelectorAll('li')].map(li => li.textContent).filter(t => /finishing|more than expected/.test(t)); };
+    // one PIT goalie faced every SJ shot: the same numbers twice
+    const one = run([{ id:'1', name:'Tristan Jarry', team:pit, xga:1.7, ga:4, faced:20 }, { id:'2', name:'Yaroslav Askarov', team:sj, xga:2.7, ga:1, faced:20 }]);
+    // PIT pulled him after 3: SJ's finishing covers both goalies, so both lines say something
+    const two = run([{ id:'1', name:'Tristan Jarry', team:pit, xga:1.0, ga:3, faced:12 }, { id:'3', name:'Alex Nedeljkovic', team:pit, xga:0.7, ga:1, faced:8 },
+      { id:'2', name:'Yaroslav Askarov', team:sj, xga:2.7, ga:1, faced:20 }]);
+    view.s = null;
+    return { one, two };
+  }, [final, asGame()]);
+  expect(r.one).toEqual(['Tristan Jarry (PIT) has allowed 2.3 more than expected (4 on 1.7 xG).']);
+  expect(r.two).toEqual(expect.arrayContaining(['Tristan Jarry (PIT) has allowed 2.0 more than expected (3 on 1.0 xG).', 'SJ is finishing well: 4 goals on 1.7 expected.']));
+});
+
 test('Goalies card once the game is on: who started, who came on in relief, tonight\'s saves', async ({ page }) => {
   const r = await page.evaluate(([s0, mk]) => {
     const s = JSON.parse(JSON.stringify(s0));

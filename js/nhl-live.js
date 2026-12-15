@@ -329,11 +329,15 @@ function nhlInsights(g){
     const a1 = lead(att, 'shot attempts', 10);
     if (a1 && a1.share >= .55) add(a1.w.id, 2.5 + (a1.share - .55) * 20, 'possession', `${ab(a1.w)} is out-attempting ${ab(a1.l)} ${a1.wv}–${a1.lv} (${Math.round(a1.share * 100)}% of shot attempts).`);
   }
+  const leakyGoalie = {}; // shooting team → the goalie whose "allowed more than expected" line was added against it
   for (const r of chs.goalies) {
     const v = r.xga - r.ga, t = sides.find(x => x.id === r.team);
     if (!t || r.faced < 10) continue;
     if (v >= 1.5) add(t.id, 3.5 + v, 'g' + r.id, `${r.name} (${ab(t)}) is stealing goals: ${fmtGsax(v)} saved above expected (${r.ga} allowed on ${r.xga.toFixed(1)} xG).`);
-    else if (v <= -1.5) add(t.id, 3.5 - v, 'g' + r.id, `${r.name} (${ab(t)}) has allowed ${Math.abs(v).toFixed(1)} more than expected (${r.ga} on ${r.xga.toFixed(1)} xG).`, false);
+    else if (v <= -1.5) {
+      add(t.id, 3.5 - v, 'g' + r.id, `${r.name} (${ab(t)}) has allowed ${Math.abs(v).toFixed(1)} more than expected (${r.ga} on ${r.xga.toFixed(1)} xG).`, false);
+      leakyGoalie[sides.find(x => x.id !== r.team)?.id] = r;
+    }
   }
   const s1 = lead(sog, 'shots', 8);
   if (s1 && sc[s1.w.id] < sc[s1.l.id]) add(s1.w.id, 2.5, 'shots', `${ab(s1.w)} trails on the scoreboard but leads in shots on goal, ${s1.wv}–${s1.lv}.`);
@@ -346,6 +350,10 @@ function nhlInsights(g){
   // finishing: goals with a goalie in net against the expected goals on those same shots
   for (const t of sides) {
     const gl = ch.by[t.id]?.goals || 0, d = gl - xg[t.id];
+    // the same story as the other goalie's "allowed more than expected" when he faced all of those shots; it differs
+    // after a goalie change, when the finishing spans both goalies
+    const r = leakyGoalie[t.id];
+    if (r && r.ga === gl && Math.abs(r.xga - xg[t.id]) < 0.05) continue;
     if (d >= 1.5 && gl >= 3) add(t.id, 3 + d, 'finish' + t.id, `${ab(t)} is finishing well: ${gl} goals${gl < sc[t.id] ? ' (not counting empty-net goals)' : ''} on ${xg[t.id].toFixed(1)} expected.`);
   }
   const hl2 = lead(hd, 'high-danger chances', 5);
