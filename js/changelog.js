@@ -2,6 +2,9 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
+  { date:'2026-12-14', title:'No repeated insight about finishing and goaltending', by:['Kelly'], area:'Games', prs:[143],
+    why:'A team finishing well and the other goalie allowing more than expected were the same fact said twice.',
+    changes:['Only the goalie’s line shows, unless a goalie change makes the two different.'] },
   { date:'2026-12-13', title:'Points on final cards, and one team header for every tab', by:['Kelly'], area:'Home', prs:[138],
     why:'Finished NHL and soccer games dropped the points from records, and the team header showed different details on different tabs.',
     changes:['Final cards show points, like live and upcoming ones.', 'Every team tab shows record and points, place, streak and the last five results.'] },
