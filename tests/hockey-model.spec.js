@@ -239,3 +239,39 @@ test('NHL feature code reads the hockey model, not ESPN\'s summary', () => {
   const hits = espn.filter(re => src.split('\n').some(line => re.test(line) && !/\bd\.items\b|\bp\.personnel\b/.test(line)));
   expect(hits.map(String)).toEqual([]);
 });
+
+test('Goalies card once the game is on: who started, who came on in relief, tonight\'s saves', async ({ page }) => {
+  const r = await page.evaluate(([s0, mk]) => {
+    const s = JSON.parse(JSON.stringify(s0));
+    // a relief goalie for SJ, as ESPN lists one in the box score
+    const sjBox = s.boxscore.players.find(p => p.team.abbreviation === 'SJ').statistics.find(x => x.name === 'goalies');
+    const keys = sjBox.keys, row = Object.fromEntries(keys.map(k => [k, '0']));
+    Object.assign(row, { shotsAgainst:'4', saves:'4', savePct:'1.000', timeOnIce:'7:30' });
+    sjBox.athletes.push({ athlete:{ id:'999', displayName:'Relief Goalie' }, stats:keys.map(k => row[k]) });
+    const g = eval(mk)(s);
+    view.nx = null;
+    const el = document.createElement('div'); el.innerHTML = nhlGoalies(g);
+    const cols = [...el.querySelectorAll('.two > div')].map(c => [...c.querySelectorAll('li')].map(li =>
+      [li.querySelector('.nm').textContent, li.querySelector('.tagx')?.textContent || '', li.querySelector('.meta').textContent]));
+    const pre = { ...g, state:'pre', s:{ ...s, goalies:{ awayTeam:{ athletes:[{ id:'1', displayName:'A Goalie', statistics:[] }] }, homeTeam:{ athletes:[] } } } };
+    view.nx = { roster:{ [g.away.team.id]:[{ playerId:'1', starter:true }] }, logs:{}, players:{} };
+    const preEl = document.createElement('div'); preEl.innerHTML = nhlGoalies(pre);
+    // the starter pulled after goals, before any play names him: the reliever's first save mustn't make him the starter
+    const m = hockeyGame(g), pit = String(g.home.team.id), sj = String(g.away.team.id);
+    const askarov = m.goalies[sj].find(x => x.name === 'Yaroslav Askarov').id;
+    const firstNamed = m.plays.findIndex(p => p.players.some(x => x.role === 'goalie' && x.id === askarov));
+    const pulled = { ...m, plays:[{ kind:'goal', team:pit, players:[], shootout:false }, { kind:'goal', team:pit, players:[], shootout:false },
+      ...m.plays.slice(firstNamed).map(p => ({ ...p, players:p.players.map(x => x.id === askarov ? { ...x, id:'999' } : x) }))] };
+    const unknown = hockeyStarter(pulled, sj);
+    view.nx = null; view.s = null;
+    return { cols, unknown, preTags:preEl.querySelectorAll('.tagx').length, preName:preEl.querySelector('.nm')?.textContent };
+  }, [final, asGame()]);
+  // SJ is the away team (first column without Local bias favoring either here)
+  const sj = r.cols.find(c => c.some(x => x[0] === 'Yaroslav Askarov')), pit = r.cols.find(c => c !== sj);
+  expect(sj).toEqual([['Yaroslav Askarov', 'Started', 'Tonight: 30/33 saves (.909) · 63:05 TOI'], ['Relief Goalie', 'In relief', 'Tonight: 4/4 saves (1.000) · 7:30 TOI']]);
+  expect(pit).toEqual([['Sergei Murashov', 'Started', 'Tonight: 29/31 saves (.935) · 63:05 TOI']]);
+  expect(r.unknown).toBeNull();
+  // before the game: no starter badge (ESPN never sets it), just the goalies
+  expect(r.preName).toBe('A Goalie');
+  expect(r.preTags).toBe(0);
+});
