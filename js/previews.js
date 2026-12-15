@@ -181,7 +181,8 @@ function previewMatchup(g){
 //  - each team's player stats: numbers for injured and scratched players, and who to check for streaks
 //  - league ranks for the season leaders (core API)
 //  - recent game logs for each team's top scorers and goalies: hot and cold streaks
-// Show ESPN's starting goalie badge when available, along with each goalie's last start.
+// Goalies: before the game, each team's season numbers and last start (ESPN doesn't name starters ahead of time: its
+// roster's starter flag is never set for the NHL). Once the game is on, who started and who's in relief, from the box score.
 const NHL_CORE = 'https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl';
 // Both teams, my team first (otherwise away, then home)
 const nhlSides = g => [g.away, g.home].filter(Boolean).map(c => ({ id:String(c.team?.id), abbr:c.team?.abbreviation, name:c.team?.displayName, team:c.team }))
@@ -344,7 +345,37 @@ const nhlPos = (tid, aid, fallback) => fallback || nhlPlayer(tid, aid)?.p?.pos |
 const shortDate = d => d.toLocaleDateString([], { month:'short', day:'numeric' });
 const twoCols = (g, fn) => `<div class="two">${nhlSides(g).map(t => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.name)}</div>${fn(t)}</div>`).join('')}</div>`;
 
+// The goalie who started for a team: the one in net for the first shot against it, or else the one who has played
+function hockeyStarter(m, tid){
+  const ids = new Set((m?.goalies[tid] || []).map(x => x.id));
+  for (const p of m?.plays || []) {
+    if (p.shootout) break;
+    const gk = p.players.find(x => x.role === 'goalie' && ids.has(x.id));
+    if (gk) return gk.id;
+  }
+  return (m?.goalies[tid] || []).find(x => mins(x.toi) > 0)?.id || null;
+}
+function nhlGoaliesInGame(g){
+  const m = hockeyGame(g), body = t => {
+    const list = m?.goalies[t.id] || [];
+    if (!list.length) return `<div class="empty">No goalies listed yet.</div>`;
+    const starter = hockeyStarter(m, t.id);
+    const played = x => x.id === starter || mins(x.toi) > 0;
+    // the starter first, then anyone who came on in relief, then the backup
+    const order = [...list].sort((a, b) => (b.id === starter) - (a.id === starter) || played(b) - played(a));
+    return `<ul class="pvl">${order.map(x => {
+      const tag = x.id === starter ? '<span class="tagx ok">Started</span>' : played(x) ? '<span class="tagx">In relief</span>' : '';
+      const pct = x.svPct == null ? '' : ` (${x.svPct.toFixed(3).replace(/^0/, '')})`;
+      const tonight = played(x) ? `Tonight: ${x.sv ?? 0}/${x.sa ?? 0} saves${pct}${x.toi ? ` · ${x.toi} TOI` : ''}` : g.state === 'post' ? 'Did not play' : 'Backup';
+      const season = nhlStatLine(t.id, x.id);
+      return `<li><div class="top"><span class="nm">${playerLink('nhl', x.id, esc(x.name))}</span>${tag}</div>
+        <div class="meta">${esc(tonight)}</div>${season ? `<div class="meta">${esc(season)}</div>` : ''}</li>`;
+    }).join('')}</ul>`;
+  };
+  return `<div class="box"><h3>Goalies</h3>${twoCols(g, body)}</div>`;
+}
 function nhlGoalies(g){
+  if (g.state !== 'pre' && Object.values(hockeyGame(g)?.goalies || {}).some(list => list.length)) return nhlGoaliesInGame(g);
   const keyOf = t => String(g.home?.team?.id) === t.id ? 'homeTeam' : 'awayTeam';
   const x = view.nx;
   const body = t => {
@@ -355,7 +386,7 @@ function nhlGoalies(g){
     const roster = x?.roster[t.id] || [];
     return `<ul class="pvl">${list.map(a => {
       const r = roster.find(e => String(e.playerId) === String(a.id));
-      const tag = r?.starter ? '<span class="tagx ok">Starting</span>' : r?.scratched ? '<span class="tagx out">Scratched</span>' : '';
+      const tag = r?.scratched ? '<span class="tagx out">Scratched</span>' : '';
       const starts = (x?.logs[a.id] || []).filter(e => e.st.gameStarted === '1');
       const last = starts[0];
       const rest = last ? Math.round((new Date(g.comp.date) - last.date) / 864e5) : null;
@@ -581,7 +612,7 @@ function previewInfo(g){
   </dl></div>`;
 }
 function nhlPreview(g){
-  return [previewInfo(g), previewMatchup(g), g.state === 'pre' ? nhlGoalies(g) : '', // after puck drop, the starters are in the box score
+  return [previewInfo(g), previewMatchup(g), nhlGoalies(g),
     nhlOutTonight(g), nhlLeaders(g), nhlStreaks(g), nhlMilestones(g), previewSeries(g)].join('');
 }
 // Box score footer: each team's scratches, once ESPN lists them.
