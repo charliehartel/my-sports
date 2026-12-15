@@ -259,6 +259,7 @@ test('insights: a team finishing well and the other goalie allowing more than ex
   }, [final, asGame()]);
   expect(r.one).toEqual(['Tristan Jarry (PIT) has allowed 2.3 more than expected (4 on 1.7 xG).']);
   expect(r.two).toEqual(expect.arrayContaining(['Tristan Jarry (PIT) has allowed 2.0 more than expected (3 on 1.0 xG).', 'SJ is finishing well: 4 goals on 1.7 expected.']));
+});
 
 test('Goalies card once the game is on: who started, who came on in relief, tonight\'s saves', async ({ page }) => {
   const r = await page.evaluate(([s0, mk]) => {
