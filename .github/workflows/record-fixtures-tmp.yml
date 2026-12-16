@@ -1,0 +1,23 @@
+name: Record fixtures (temporary)
+on:
+  push:
+    branches: [record-fixtures-tmp]
+permissions:
+  contents: write
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/record-fixture.mjs usa.1 761558 mls-own-goals 761568 mls-penalty-red
+      - run: node scripts/record-fixture.mjs usa.nwsl 401853925 nwsl-final
+      - run: node scripts/record-fixture.mjs mlb 401817116 mlb-extra-innings
+      - run: |
+          ls -la tests/fixtures
+          git add tests/fixtures
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Recorded fixtures" -- tests/fixtures
+          git push -q origin HEAD:record-fixtures-tmp
