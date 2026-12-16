@@ -857,8 +857,8 @@ test('MLS: key events as plays, lineups, team stats, standings order, draws and 
       { team: { id: '191' }, statistics: [{ name: 'possessionPct', displayValue: '56' }, { name: 'passPct', displayValue: '0.9' }, { name: 'totalShots', displayValue: '4' }] },
       { team: { id: '6077' }, statistics: [{ name: 'possessionPct', displayValue: '44' }, { name: 'passPct', displayValue: '0.8' }, { name: 'totalShots', displayValue: '9' }] },
     ] } };
-    soccerPlays(s);
-    out.plays = s.plays.map(p => `${p.clock.displayValue}|${p.text}|${p.scoringPlay}`);
+    const m = soccerFromEspn(s);
+    out.plays = m.plays.map(p => `${p.clock}|${p.text}|${p.scoring}`);
     const g = { league: 'usa.1', state: 'in', s, st: { name: 'STATUS_SECOND_HALF' }, comp: { status: { period: 2 } },
       away: { team: { id: '191', abbreviation: 'SJ' } }, home: { team: { id: '6077', abbreviation: 'HOU' } }, ac: '#00f', hc: '#f80' };
     g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
@@ -869,8 +869,9 @@ test('MLS: key events as plays, lineups, team stats, standings order, draws and 
     out.teamStats = [...el.querySelectorAll('.cmp .lbl')].map(l => `${l.previousElementSibling.textContent} ${l.textContent} ${l.nextElementSibling.textContent}`);
     el.innerHTML = scoringSummary(g);
     out.scoring = [...el.querySelectorAll('li .clk')].map(c => c.textContent);
-    out.playScore = playScore(g, s.plays[1]);
-    out.goalKinds = s.plays.filter(p => p.scoringPlay).map(p => goalKind(g, p)); // the Quakes are on the Bay Area view; Cleveland here, so neither is mine
+    el.innerHTML = soccerPlayRow(g, m.plays[1]);
+    out.playScore = el.querySelector('.scr').textContent;
+    out.goalKinds = m.plays.filter(p => p.scoring).map(p => teamGoalKind(g, p.teamId)); // the Quakes are on the Bay Area view; Cleveland here, so neither is mine
     // standings: points, then wins, goal difference
     const row = (id, w, l, t, pts, gd) => ({ team: { id, abbreviation: id }, stats: [['wins', w], ['losses', l], ['ties', t], ['points', pts], ['gamesPlayed', w + l + t], ['pointDifferential', gd], ['pointsFor', 50]].map(([name, value]) => ({ name, value, displayValue: String(value) })) });
     const d = { children: [{ name: 'Western Conference', standings: { entries: [row('SEA', 12, 12, 10, 46, -2), row('POR', 13, 14, 7, 46, 1), row('SJ', 14, 10, 10, 52, 6)] } }] };
@@ -1156,9 +1157,9 @@ test('insights in every sport: basketball, baseball and soccer, three at most', 
     // soccer: a brace and a lopsided shots-on-target count by the team that isn't ahead
     const mls = { league: 'usa.1', state: 'in', away: { team: { id: '191' }, score: '1' }, home: { team: { id: '5' }, score: '2' },
       byId: id => [mls.away, mls.home].find(c => c.team.id === String(id)),
-      s: { plays: [{ scoringPlay: true, text: 'Goal! Earthquakes 1, Union 0. Cristian Espinoza (San Jose Earthquakes) right footed shot.' },
-                   { scoringPlay: true, text: 'Goal! Earthquakes 1, Union 1. Tai Baribo (Philadelphia Union) header.' },
-                   { scoringPlay: true, text: 'Goal! Earthquakes 1, Union 2. Tai Baribo (Philadelphia Union) left footed shot.' }],
+      s: { keyEvents: [{ id: 'g1', type: { text: 'Goal' }, team: { id: '191' }, scoringPlay: true, text: 'Goal! Earthquakes 1, Union 0. Cristian Espinoza (San Jose Earthquakes) right footed shot.' },
+                   { id: 'g2', type: { text: 'Goal' }, team: { id: '5' }, scoringPlay: true, text: 'Goal! Earthquakes 1, Union 1. Tai Baribo (Philadelphia Union) header.' },
+                   { id: 'g3', type: { text: 'Goal' }, team: { id: '5' }, scoringPlay: true, text: 'Goal! Earthquakes 1, Union 2. Tai Baribo (Philadelphia Union) left footed shot.' }],
            boxscore: { teams: [team('191', 'SJ', { possessionPct: 66, shotsOnTarget: 9, saves: 1 }), team('5', 'PHI', { possessionPct: 34, shotsOnTarget: 3, saves: 7 })] } } };
     const soccer = items(soccerInsights(mls));
     view.fbi = null;
@@ -1589,18 +1590,16 @@ test('soccer plays: the full commentary feed, merged with keyEvents for goals an
         com(5, 'd2', 'Start Delay', 20, HOU, 'Delay.'),
         com(6, 'c3', 'Yellow Card', 45, SJ, 'Booked.', at(47)),  // stoppage time: after 45' on the clock, before halftime
       ] };
-    soccerPlays(s);
-    const list = s.plays.map(p => `${p.id}:${p.team?.abbreviation || '-'}${p.scoringPlay ? ':goal' : ''}`);
-    const corrected = s.plays.find(p => p.id === 'g1').text;
-    const foul = s.plays.find(p => p.id === 'c2').text;
+    const m = soccerFromEspn(s), abbr = id => [HOU, SJ].find(t => t.id === id)?.abbreviation;
+    const list = m.plays.map(p => `${p.id}:${abbr(p.teamId) || '-'}${p.scoring ? ':goal' : ''}`);
+    const corrected = m.plays.find(p => p.id === 'g1').text;
+    const foul = m.plays.find(p => p.id === 'c2').text;
     // commentary behind: a second goal only in keyEvents still shows; the same card under another id doesn't double up
     const behind = { ...s, keyEvents:[...s.keyEvents, key('g2', 'Goal', 52, { team:SJ, scoringPlay:true }), key('y9', 'Yellow Card', 45, { team:SJ, wallclock:at(47) })] };
-    soccerPlays(behind);
-    const behindList = behind.plays.map(p => `${p.id}${p.scoringPlay ? ':goal' : ''}`);
-    const keyOnly = { header:s.header, keyEvents:s.keyEvents };
-    soccerPlays(keyOnly);
+    const behindList = soccerFromEspn(behind).plays.map(p => `${p.id}${p.scoring ? ':goal' : ''}`);
+    const keyOnly = soccerFromEspn({ header:s.header, keyEvents:s.keyEvents });
     // the tab: key events by default, All shows everything
-    const g = { league:'usa.1', state:'post', away:{ team:HOU }, home:{ team:SJ }, byId:id => [{ team:HOU }, { team:SJ }].find(c => c.team.id === String(id)), s:{ plays:s.plays } };
+    const g = { league:'usa.1', state:'post', away:{ team:HOU }, home:{ team:SJ }, byId:id => [{ team:HOU }, { team:SJ }].find(c => c.team.id === String(id)), s };
     const saved = view; view = { fresh:new Set() };
     const rows = () => { const el = document.createElement('div'); el.innerHTML = renderPlays(g); return { chips:[...el.querySelectorAll('[data-soccer-show]')].map(b => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`), n:el.querySelectorAll('.plays li').length }; };
     const keyView = rows(); view.soccerShow = 'all'; const allView = rows(); view = saved;
