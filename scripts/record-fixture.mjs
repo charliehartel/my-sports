@@ -3,8 +3,8 @@
 // Keeps the parts game pages read and drops links, logos, headshots and other bulk, so fixtures stay small and stable.
 import { writeFile } from 'node:fs/promises';
 
-const SPORT = { nhl:'hockey', nfl:'football', 'college-football':'football', nba:'basketball', wnba:'basketball', mlb:'baseball' };
-const KEEP = ['header', 'boxscore', 'gameInfo', 'format', 'plays', 'onIce', 'drives', 'scoringPlays'];
+const SPORT = { nhl:'hockey', nfl:'football', 'college-football':'football', nba:'basketball', wnba:'basketball', mlb:'baseball', 'usa.1':'soccer', 'usa.nwsl':'soccer' };
+const KEEP = ['header', 'boxscore', 'gameInfo', 'format', 'plays', 'onIce', 'drives', 'scoringPlays', 'situation', 'keyEvents', 'commentary', 'rosters'];
 const DROP = new Set(['links', 'logos', 'logo', 'darkLogo', 'headshot', '$ref', 'uid', 'guid', 'wallclock', 'modified', 'flag', 'href', 'link',
   'images', 'video', 'videos', 'tickets', 'broadcasts', 'geoBroadcasts', 'venue', 'officials', 'attendance', 'odds', 'notes', 'leaders', 'record', 'records']);
 const clean = o => Array.isArray(o) ? o.map(clean)
