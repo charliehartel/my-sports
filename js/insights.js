@@ -445,19 +445,7 @@ function nflField(g){
 
 /* MLB diamond + strike zone */
 function mlbDiamond(g){
-  const plays = g.s.plays || [];
-  const sit = view.sit || {};
-  const pitches = plays.filter(p => p.summaryType === 'P');
-  const lastPitch = pitches[pitches.length - 1];
-  const abId = sit.lastPlay?.atBatId || lastPitch?.atBatId;
-  const abPitches = pitches.filter(p => p.atBatId === abId);
-  const balls = sit.balls ?? lastPitch?.resultCount?.balls ?? 0;
-  const strikes = sit.strikes ?? lastPitch?.resultCount?.strikes ?? 0;
-  const outs = sit.outs ?? plays[plays.length - 1]?.outs ?? 0;
-  const on = [sit.onFirst, sit.onSecond, sit.onThird].map(Boolean);
-  const startAB = [...plays].reverse().find(p => p.type?.type === 'start-batterpitcher');
-  const batter = sit.batter?.athlete?.displayName, pitcher = sit.pitcher?.athlete?.displayName;
-  const matchup = batter && pitcher ? `${batter} vs. ${pitcher}` : (startAB?.text || '');
+  const { balls, strikes, outs, bases:on, matchup, pitches:abPitches, lastResult:lp } = baseballSituation(baseballGame(g), view.sit || {});
   const dots = (n, max) => `<span class="dots">${Array.from({ length:max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
   const base = (x, y, lit) => `<rect x="${x-13}" y="${y-13}" width="26" height="26" transform="rotate(45 ${x} ${y})" fill="${lit ? 'var(--accent)' : 'none'}" stroke="var(--muted)" stroke-width="2"/>`;
   const diamond = `<svg viewBox="0 0 140 120" width="140" height="120" role="img" aria-label="Runners on base">
@@ -465,12 +453,11 @@ function mlbDiamond(g){
   // Strike zone: ESPN pitch coordinates, zone approx x 85–145, y 145–200
   const zx = x => (x - 20) * 1.1, zy = y => (y - 80) * 1.1;
   const color = t => /ball/.test(t) ? '#3b82f6' : /strike|foul/.test(t) ? '#e11d48' : '#16a34a';
-  const pts = abPitches.filter(p => p.pitchCoordinate).map((p, i) =>
-    `<g><circle cx="${zx(p.pitchCoordinate.x).toFixed(1)}" cy="${zy(p.pitchCoordinate.y).toFixed(1)}" r="9" fill="${color(p.type?.type || '')}" opacity=".9"/><text x="${zx(p.pitchCoordinate.x).toFixed(1)}" y="${zy(p.pitchCoordinate.y).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="10" fill="#fff" font-weight="700">${i+1}</text></g>`).join('');
+  const pts = abPitches.filter(p => p.x != null && p.y != null).map((p, i) =>
+    `<g><circle cx="${zx(p.x).toFixed(1)}" cy="${zy(p.y).toFixed(1)}" r="9" fill="${color(p.resultType)}" opacity=".9"/><text x="${zx(p.x).toFixed(1)}" y="${zy(p.y).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="10" fill="#fff" font-weight="700">${i+1}</text></g>`).join('');
   const zone = `<svg viewBox="0 0 190 200" width="190" height="200" role="img" aria-label="Pitch locations for the current at-bat">
     <rect x="${zx(85)}" y="${zy(145)}" width="${66}" height="${60.5}" fill="none" stroke="var(--zone)" stroke-width="2"/>${pts}</svg>`;
-  const list = abPitches.map((p, i) => `<li>${i+1}. ${esc(p.type?.text)}${p.pitchType?.text ? ` · ${esc(p.pitchType.text)}` : ''}${p.pitchVelocity ? ` ${esc(p.pitchVelocity)} mph` : ''}</li>`).join('');
-  const lp = [...plays].reverse().find(p => p.type?.type === 'play-result');
+  const list = abPitches.map((p, i) => `<li>${i+1}. ${baseballPitchText(p)}</li>`).join('');
   return `<div class="box"><h3>${esc(g.st?.detail || g.comp.status?.type?.detail || '')}</h3>
     <div class="situ">${diamond}
       <div><div class="count"><span>B ${dots(balls, 4)}</span><span>S ${dots(strikes, 3)}</span><span>O ${dots(outs, 3)}</span></div>
