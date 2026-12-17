@@ -29,6 +29,7 @@
      loadExtras(game, g, state, fail),  start loading the sport's extra game data: the NHL's API, the PWHL's game
                           center, season stats and logs for player streaks
      loadPreview(g),      start loading what the Pregame tab adds when it opens (a promise), or null
+     finalNote(g),        a few words after a final's status on the game page ("5 rounds" after Final/SO), or ''
    }
    The Gamecast and Summary sections are arrays of HTML ('' to skip one), each called when its place on the page comes up.
    Methods call the sport files' functions when they run, so this file can load in any order. */
@@ -39,7 +40,7 @@ const SPORT_DEFAULTS = {
   gamecastLive:() => [], gamecastCharts:() => [], gamecastEnd:() => [], gamecastEmpty:() => '',
   summaryTop:() => [], summaryEnd:() => [],
   preview:() => null, previewTeamStats:() => [], insightPlayers:() => [], insightLogs:false, liveSituation:false,
-  loadExtras:() => {}, loadPreview:() => null,
+  loadExtras:() => {}, loadPreview:() => null, finalNote:() => '',
 };
 // Football, basketball and baseball: player streaks, milestones and the preview from season stats and game logs (pxLoad)
 const PLAYER_STREAKS = {
@@ -100,15 +101,17 @@ const SPORT_ADAPTERS = {
     breakStop:(g, L) => hockeyBreak(g, L),
     keyStats:['shotsTotal', 'powerPlayGoals', 'powerPlayOpportunities', 'faceoffPercent', 'hits', 'blockedShots', 'takeaways', 'giveaways', 'penaltyMinutes'],
     // The NHL's extras come from its own API; the PWHL has only the plays and box score
-    gamecastLive:g => g.league === 'nhl' ? [nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g)] : [],
-    gamecastEnd:g => g.league === 'nhl' ? [nhlPenaltySummary(g)] : [],
+    // the shootout, when there is one, comes first
+    gamecastLive:g => [hockeyShootoutBox(g), ...g.league === 'nhl' ? [nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g)] : []],
+    gamecastEnd:g => [hockeyShootoutSummary(g), ...g.league === 'nhl' ? [nhlPenaltySummary(g)] : []],
     gamecastEmpty:g => g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable.</div>' : '',
-    summaryTop:g => g.league === 'nhl' ? [nhlThreeStars(g), nhlChancesBox(g), nhlInsights(g)] : [],
-    summaryEnd:g => g.league === 'nhl' ? [nhlPenaltySummary(g), nhlStreaks(g), nhlMilestones(g)] : [],
+    summaryTop:g => [...g.league === 'nhl' ? [nhlThreeStars(g)] : [], hockeyShootoutBox(g), ...g.league === 'nhl' ? [nhlChancesBox(g), nhlInsights(g)] : []],
+    summaryEnd:g => [hockeyShootoutSummary(g), ...g.league === 'nhl' ? [nhlPenaltySummary(g), nhlStreaks(g), nhlMilestones(g)] : []],
     preview:g => g.league === 'nhl' ? nhlPreview(g) : null,
     previewTeamStats:g => g.league === 'nhl' ? [['avgGoals', 'Goals / game'], ['avgGoalsAgainst', 'Goals allowed / game'], ['powerPlayPct', 'Power play', '%'], ['penaltyKillPct', 'Penalty kill', '%']] : [],
     loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(g, state).catch(fail); else if (g.league === 'pwhl') loadPwhlDetails(game, g); },
     loadPreview:g => g.league === 'nhl' ? loadNhlLeaderRanks(g) : null,
+    finalNote:g => { const n = hockeyShootout(hockeyGame(g))?.rounds.length; return n ? `${n} round${n === 1 ? '' : 's'}` : ''; },
   },
   soccer: {
     key:'soccer',

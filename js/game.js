@@ -572,7 +572,7 @@ function hero(g){
   const intermission = isHockey(g.league) && state === 'in' ? nhlIntermissionLabel(g) : '';
   const mid = state === 'pre'
     ? `<div class="st">${esc(fmtTime(date))}</div><div>${esc(fmtDay(date))}</div>`
-    : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}${sogMid(g)}` : `<div class="st">${esc(st.detail || 'Final')}</div><div>${esc(fmtDay(date))}</div>${sogMid(g)}`;
+    : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}${sogMid(g)}` : `<div class="st">${esc([st.detail || 'Final', sportOrDefaults(g.league).finalNote(g)].filter(Boolean).join(' · '))}</div><div>${esc(fmtDay(date))}</div>${sogMid(g)}`;
   const venue = view.s.gameInfo?.venue?.fullName;
   const bc = bcOf(comp), watch = g.league === 'pwhl' && showBayTV && state !== 'post'
     ? '<div class="baynote"><a class="plink" href="https://www.thepwhl.com/en/where-to-watch">PWHL broadcast listings</a></div>' : '';
