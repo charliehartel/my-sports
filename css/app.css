@@ -635,3 +635,19 @@ table.roster td:not(:first-child),table.roster th:not(:first-child){text-align:l
 .lstats .rkn{display:inline-block;min-width:1.9em;color:var(--faint);font-size:12px;font-variant-numeric:tabular-nums}
 .lstats td.pl{max-width:220px}
 .lstats .tlink{gap:8px}
+/* Shootout tracker: a row per team, a column per round */
+.so-grid{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-bottom:8px}
+.so-grid th,.so-grid td{text-align:center;padding:6px 4px;border-bottom:1px solid var(--border)}
+.so-grid thead th{font-size:12px;color:var(--muted);font-weight:600}
+.so-grid tbody th{text-align:left;white-space:nowrap;font-weight:700}
+.so-team{display:inline-flex;align-items:center;gap:6px}
+.so-box h3 .sub b{color:var(--text)}
+.so-grid tbody th .logo{width:22px;height:22px}
+.so-grid td.so-t{font-weight:800;font-size:18px}
+.so-grid tr.so-win td.so-t{color:var(--good)}
+.so-grid .so-now{background:var(--surface-2)}
+.so-grid thead th.so-now{color:var(--text)}
+.so-grid td.so-up{box-shadow:inset 0 0 0 2px var(--accent);border-radius:6px}
+.so-mark{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font-weight:800;font-size:14px}
+.so-goal{background:color-mix(in srgb,var(--good) 20%,transparent);color:var(--good)}
+.so-miss{background:color-mix(in srgb,var(--live) 15%,transparent);color:var(--live)}

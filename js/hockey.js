@@ -228,3 +228,68 @@ function hockeyBreak(g, L){
       (!last?.period?.number || !period || Number(last.period.number) === Number(period)),
   };
 }
+
+/* The shootout, round by round, from the model's shootout plays (regular season only; playoff ties play on).
+   HockeyShootout = {
+     rounds:[{ n, [teamId]:Attempt }],   each team's nth attempt is round n: teams alternate, whoever shot first
+     goals:{ [teamId]:n }, first:teamId,  the team that shot first
+     next:teamId|null,                   who shoots next (null once it's over)
+     round,                              the round being shot (the last one once it's over); taken:{ [teamId]:n }
+     over:bool, winner:teamId|null,      over: the feed ended it, or one team can't catch up in the first 3 rounds
+   }
+   Attempt = { id, team, shooter, goalie, goal:bool, result:'Goal'|'Saved'|'Missed'|'Blocked' } */
+const HOCKEY_SO_RESULT = { goal:'Goal', shot:'Saved', miss:'Missed', block:'Blocked' };
+function hockeyShootout(m){
+  const plays = (m?.plays || []).filter(p => p.shootout);
+  const shots = plays.filter(p => HOCKEY_SO_RESULT[p.kind] && p.team);
+  if (!shots.length) return null;
+  const rounds = [], goals = {}, taken = {};
+  for (const p of shots) {
+    const n = taken[p.team] = (taken[p.team] || 0) + 1;
+    const who = role => p.players.find(x => x.role === role);
+    const shooter = who(p.kind === 'goal' ? 'scorer' : 'shooter') || who('shooter') || who('scorer');
+    (rounds[n - 1] ||= { n })[p.team] = { id:p.id, team:p.team, shooter:shooter?.name || '', goalie:who('goalie')?.name || '',
+      goal:p.kind === 'goal', result:HOCKEY_SO_RESULT[p.kind] };
+    goals[p.team] = (goals[p.team] || 0) + (p.kind === 'goal' ? 1 : 0);
+  }
+  const first = shots[0].team, teams = [...new Set([...(m.teams || []).map(t => String(t.id)), ...shots.map(p => p.team)])];
+  const second = teams.find(t => t !== first) || null;
+  for (const t of [first, second]) if (t) { goals[t] ||= 0; taken[t] ||= 0; }
+  const g1 = goals[first], g2 = second ? goals[second] : 0, t1 = taken[first], t2 = second ? taken[second] : 0;
+  // In the first 3 rounds a team is out when its goals plus its shots left can't reach the other's; after that, a round
+  // that ends with one team ahead decides it
+  const left = t => Math.max(0, 3 - t);
+  const clinched = (t1 <= 3 || t2 <= 3) ? g1 + left(t1) < g2 || g2 + left(t2) < g1 : t1 === t2 && g1 !== g2;
+  const over = plays.some(p => p.kind === 'shootout-end' || p.kind === 'game-end') || clinched;
+  const winner = over && g1 !== g2 ? (g1 > g2 ? first : second) : null;
+  const next = over ? null : t2 < t1 ? second : first;
+  return { rounds, goals, taken, first, next, over, winner, round:next ? taken[next] + 1 : rounds.length };
+}
+// The shootout box: a row per team (away first, like the line score), a column per round, the total
+function hockeyShootoutBox(g){
+  const so = hockeyShootout(hockeyGame(g));
+  if (!so) return '';
+  const sides = [g.away, g.home].filter(c => c?.team?.id != null).map(c => ({ id:String(c.team.id), team:c.team }));
+  const cols = Math.max(3, so.round);
+  const mark = a => !a ? '' : a.goal ? '<span class="so-mark so-goal" aria-label="Goal">✓</span>' : `<span class="so-mark so-miss" aria-label="${esc(a.result)}">✕</span>`;
+  const cell = (side, i) => {
+    const a = so.rounds[i]?.[side.id], up = so.next === side.id && i === so.taken[side.id];
+    return `<td class="${[up ? 'so-up' : '', i + 1 === so.round && !so.over ? 'so-now' : ''].filter(Boolean).join(' ')}"${a ? ` title="${esc(`${a.shooter}: ${a.result.toLowerCase()}${a.goalie && a.result === 'Saved' ? ` by ${a.goalie}` : ''}`)}"` : ''}>${mark(a)}</td>`;
+  };
+  const abbr = id => sides.find(s => s.id === id)?.team.abbreviation || '';
+  const [a, b] = sides.map(s => so.goals[s.id] || 0);
+  const score = `${Math.max(a, b)}–${Math.min(a, b)}`, rounds = n => `${n} round${n === 1 ? '' : 's'}`;
+  const lead = a === b ? `tied ${a}–${b}` : `${abbr(a > b ? sides[0].id : sides[1].id)} leads ${score}`;
+  // Sudden death once 3 rounds are done: a round decides it
+  const status = so.over ? (so.winner ? `${abbr(so.winner)} wins ${score} in ${rounds(so.rounds.length)}` : `over after ${rounds(so.rounds.length)}`)
+    : `Round ${so.round}${so.round > 3 ? ' (sudden death)' : ''} · ${lead} · ${abbr(so.next)} shooting`;
+  const head = `<tr><th></th>${Array.from({ length:cols }, (_, i) => `<th class="${i + 1 === so.round && !so.over ? 'so-now' : ''}">${i + 1}</th>`).join('')}<th>T</th></tr>`;
+  const rows = sides.map(s => `<tr class="${so.winner === s.id ? 'so-win' : ''}"><th scope="row"><span class="so-team">${img(logoOf(s.team), 'logo')}${esc(s.team.abbreviation || '')}</span></th>${Array.from({ length:cols }, (_, i) => cell(s, i)).join('')}<td class="so-t">${so.goals[s.id] || 0}</td></tr>`).join('');
+  const list = so.rounds.map(r => [so.first, ...sides.map(s => s.id).filter(id => id !== so.first)].map(id => r[id]).filter(Boolean)
+    .map(x => `<li><span class="clk">R${r.n}</span>${img(logoOf(sides.find(s => s.id === x.team)?.team), '', '')}<span class="txt">${esc(x.shooter)}${x.goal ? '' : `<span class="small"> · ${esc(x.result.toLowerCase())}${x.goalie && x.result === 'Saved' ? ` by ${esc(x.goalie)}` : ''}</span>`}</span><span class="scr">${x.goal ? '<span class="so-mark so-goal">✓</span>' : ''}</span></li>`).join('')).join('');
+  const [now, ...rest] = status.split(' · ');
+  const sub = so.over ? esc(status) : `<b>${esc(now)}</b>${rest.map(x => ` · ${esc(x)}`).join('')}`;
+  return `<div class="box so-box"><h3>Shootout <span class="sub">${sub}</span></h3>
+    <table class="so-grid" aria-label="Shootout by round"><thead>${head}</thead><tbody>${rows}</tbody></table>
+    <ul class="plays so-list">${list}</ul></div>`;
+}
