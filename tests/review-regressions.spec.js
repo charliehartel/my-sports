@@ -165,7 +165,8 @@ test('home fetches standings for final-only leagues and keeps each card in its s
     return { id, date, season:{ year, type:2 }, competitions:[{
       date, status:{ type:{ state:'post', completed:true, shortDetail:'Final' } },
       competitors:[{ team:TEAM_A, homeAway:'home', score:'100', winner:true,
-        records:[{ type:'total', summary:'11-8' }] }, { team:TEAM_B, homeAway:'away', score:'97' }],
+        records:[{ type:'total', summary:id === '102' ? '10-8' : '11-8' }] }, { team:TEAM_B, homeAway:'away', score:'97',
+        records:[{ type:'total', summary:id === '102' ? '10-8' : '10-9' }] }],
     }] };
   };
   await page.route(/\/nba\/teams\/cle\/schedule\?seasontype=2$/, r => r.fulfill({ json:{ team:TEAM_A, events:[
@@ -177,16 +178,16 @@ test('home fetches standings for final-only leagues and keeps each card in its s
     const year = Number(requested || 2027);
     requests.push(requested ? year : 'default');
     const entries = [TEAM_A, TEAM_B].map((team, i) => ({ team, stats:[
-      { name:'wins', value:12 - i }, { name:'losses', value:8 + i },
-      { name:'streak', displayValue:year === 2027 ? 'W2' : 'L3' },
+      { name:'wins', value:11 - i }, { name:'losses', value:8 + i },
+      { name:'streak', displayValue:i ? 'L3' : year === 2027 ? 'W2' : 'W1' },
     ] }));
     return r.fulfill({ json:{ season:{ year }, children:[{ name:'Central', standings:{ entries } }] } });
   });
   await page.goto('/#/');
   const card = id => page.locator(`.card[href="#/g/nba/${id}"]`);
-  await expect(card(101).locator('.tsub')).toHaveText(['2nd in Central · Won 2 straight', '1st in Central · Won 2 straight']);
-  await expect(card(102).locator('.tsub')).toHaveText(['2nd in Central · Won 2 straight', '1st in Central · Won 2 straight']);
-  await expect(card(103).locator('.tsub')).toHaveText(['2nd in Central · Lost 3 straight', '1st in Central · Lost 3 straight']);
+  await expect(card(101).locator('.tsub')).toHaveText(['2nd in Central · Lost 3 straight', '1st in Central · Won 2 straight']);
+  await expect(card(102).locator('.tsub')).toHaveText(['2nd in Central', '1st in Central']);
+  await expect(card(103).locator('.tsub')).toHaveText(['2nd in Central · Lost 3 straight', '1st in Central · Won last game']);
   await expect(card(101).locator('.win .rec')).toHaveText('11-8');
   await expect(card(104)).toHaveCount(0);
   expect(requests.sort()).toEqual([2026, 2027]);
@@ -224,11 +225,14 @@ test('MLS cards derive streaks from completed matches and reuse the tracked sche
       const games = [norm(current, tracked)];
       const first = await fillCardStandings(games), second = await fillCardStandings(games);
       const el = document.createElement('div');
-      el.innerHTML = card(games[0]);
-      return { first, second, streaks:[...el.querySelectorAll('.tsub')].map(e => e.textContent) };
+      const streaks = g => {
+        el.innerHTML = card(g);
+        return [...el.querySelectorAll('.tsub')].map(e => e.textContent);
+      };
+      return { first, second, streaks:streaks(games[0]), prior:streaks(norm(schedule.events[0], tracked)) };
     })();
   }, { current, schedule });
-  expect(output).toEqual({ first:true, second:false, streaks:['Won 2 straight', 'Lost 2 straight'] });
+  expect(output).toEqual({ first:true, second:false, streaks:['Won 2 straight', 'Lost 2 straight'], prior:['Lost last game', 'Won last game'] });
   expect(requests).toBe(1);
 });
 

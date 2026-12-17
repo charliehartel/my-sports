@@ -2,6 +2,51 @@
 // every minute until its standings count the finished game.
 const { test, expect } = require('./helpers');
 
+test('NHL league schedule advances streaks through a final while the standings catch up', async ({ page }) => {
+  const now = new Date('2026-12-17T04:47:00Z');
+  await page.clock.install({ time:now });
+  const away = { id:'12', abbreviation:'NYI', displayName:'New York Islanders' };
+  const home = { id:'17', abbreviation:'COL', displayName:'Colorado Avalanche' };
+  const id = '401892943', date = '2026-12-17T02:00:00Z';
+  const competitors = [
+    { homeAway:'away', team:away, score:'3', winner:false, records:[{ type:'ytd', summary:'15-12-7' }] },
+    { homeAway:'home', team:home, score:'5', winner:true, records:[{ type:'ytd', summary:'21-9-4' }] },
+  ];
+  const event = { id, date, season:{ year:2027, type:2 }, competitions:[{
+    date, competitors, status:{ type:{ name:'STATUS_FINAL', state:'post', completed:true, shortDetail:'Final' } },
+  }] };
+  let fresh = false, calls = 0;
+  const entry = (team, wins, losses, otLosses, streak) => ({ team, stats:[
+    { name:'wins', value:wins }, { name:'losses', value:losses }, { name:'otLosses', value:otLosses },
+    { name:'gamesPlayed', value:wins + losses + otLosses }, { name:'streak', displayValue:streak },
+  ] });
+  await page.route(/site\.api\.espn\.com/, route => {
+    const url = route.request().url();
+    if (/\/nhl\/scoreboard/.test(url)) return route.fulfill({ json:{ day:{ date:'2026-12-16' }, events:[event] } });
+    if (/\/nhl\/standings/.test(url)) {
+      calls++;
+      return route.fulfill({ json:{ season:{ year:2027 }, children:[
+        { name:'Metropolitan Division', standings:{ entries:[entry(away, 15, fresh ? 12 : 11, 7, fresh ? 'L1' : 'W1')] } },
+        { name:'Central Division', standings:{ entries:[entry(home, fresh ? 21 : 20, 9, 4, fresh ? 'W1' : 'L3')] } },
+      ] } });
+    }
+    return route.fulfill({ json:{ events:[] } });
+  });
+  await page.goto('/?view=bayarea#/l/nhl');
+  const card = page.locator(`.card[href="#/g/nhl/${id}"]`);
+  await expect(card.locator('.sc')).toHaveText(['3', '5']);
+  const labels = ['1st in Metro · Lost last game', '1st in Central · Won last game'];
+  await expect(card.locator('.tsub')).toHaveText(labels);
+  expect(calls).toBe(1);
+  fresh = true;
+  await page.clock.fastForward(61_000);
+  await expect.poll(() => calls).toBe(2);
+  await expect.poll(() => page.evaluate(() => cardStandingsBehind(lview.board.games[0]))).toBe(false);
+  await expect(card.locator('.tsub')).toHaveText(labels);
+  await page.clock.fastForward(61_000);
+  expect(calls).toBe(2);
+});
+
 test('home card standings catch up after a final', async ({ page }) => {
   await page.clock.install({ time:new Date('2026-12-10T07:30:00Z') });
   let fresh = false, third = false, calls = 0;
