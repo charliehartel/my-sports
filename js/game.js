@@ -475,7 +475,7 @@ function renderGame(){
 }
 
 function tabList(g){
-  const box = { key:'box', label:isSoccer(g.league) ? 'Lineups' : 'Box Score', render:renderBox };
+  const box = { key:'box', label:sportOrDefaults(g.league).boxLabel, render:renderBox };
   const team = { key:'team', label:'Team Stats', render:renderTeamStats };
   const plays = { key:'plays', label:'Play-by-Play', render:renderPlays };
   const summary = { key:'summary', label:'Summary', render:renderSummary };

@@ -13,9 +13,24 @@
      playIds(s, league),  every play id in a summary: new plays are the ids not seen before
      breakStop(g, L),     a break in play from the status and plays, for trackGameBreak; L is BREAK_SECS for the league
      playPeriod(p),       optional: a model play's period, for win probability's shading
+     boxLabel,            the box score tab's name
+     keyStats,            Gamecast's Key stats: ESPN team statistic names, in order (none: no Key stats box)
+     gamecastLive(g),     Gamecast's sections before the latest plays: the live situation, insights, streaks
+     gamecastCharts(g),   sections between the latest plays and win probability
+     gamecastEnd(g),      sections between the scoring summary and leaders
+     gamecastEmpty(g),    what Gamecast says when it has nothing to show ('' for nothing)
+     summaryTop(g),       the Summary tab's sections before win probability
+     summaryEnd(g),       its sections between the scoring summary and leaders
    }
+   The Gamecast and Summary sections are arrays of HTML ('' to skip one), each called when its place on the page comes up.
    Methods call the sport files' functions when they run, so this file can load in any order. */
 
+// What every adapter has unless it says otherwise
+const SPORT_DEFAULTS = {
+  boxLabel:'Box Score', keyStats:null,
+  gamecastLive:() => [], gamecastCharts:() => [], gamecastEnd:() => [], gamecastEmpty:() => '',
+  summaryTop:() => [], summaryEnd:() => [],
+};
 // Play ids straight from ESPN's summary: the sports whose models keep ESPN's play ids and order
 const espnPlayIds = s => (s.plays || []).map(p => String(p.id));
 
@@ -30,6 +45,10 @@ const SPORT_ADAPTERS = {
     playIds:(s, league) => footballGame({ s, league }).plays.map(p => p.id).filter(id => id != null),
     breakStop:(g, L) => footballBreak(footballGame(g), g.league, L),
     playPeriod:p => p.period,
+    keyStats:['totalYards', 'netPassingYards', 'rushingYards', 'thirdDownEff', 'turnovers', 'possessionTime', 'totalPenaltiesYards'],
+    gamecastLive:g => [nflField(g), fbInsights(g), pxStreaks(g)],
+    summaryTop:g => [fbInsights(g)],
+    summaryEnd:g => [pxStreaks(g)],
   },
   basketball: {
     key:'basketball',
@@ -40,6 +59,11 @@ const SPORT_ADAPTERS = {
     playRow:(g, p) => basketballPlayRow(g, p),
     playIds:espnPlayIds,
     breakStop:(g, L) => basketballBreak(g, basketballGame(g), L),
+    keyStats:['fieldGoalPct', 'threePointFieldGoalPct', 'totalRebounds', 'assists', 'totalTurnovers', 'pointsInPaint', 'fastBreakPoints'],
+    gamecastLive:g => [nbaLive(g), ballInsights(g), pxStreaks(g)],
+    gamecastCharts:g => [nbaShots(g)],
+    summaryTop:g => [ballInsights(g)],
+    summaryEnd:g => [pxStreaks(g)],
   },
   hockey: {
     key:'hockey',
@@ -50,6 +74,13 @@ const SPORT_ADAPTERS = {
     playRow:(g, p) => hockeyPlayRow(g, p),
     playIds:espnPlayIds,
     breakStop:(g, L) => hockeyBreak(g, L),
+    keyStats:['shotsTotal', 'powerPlayGoals', 'powerPlayOpportunities', 'faceoffPercent', 'hits', 'blockedShots', 'takeaways', 'giveaways', 'penaltyMinutes'],
+    // The NHL's extras come from its own API; the PWHL has only the plays and box score
+    gamecastLive:g => g.league === 'nhl' ? [nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g)] : [],
+    gamecastEnd:g => g.league === 'nhl' ? [nhlPenaltySummary(g)] : [],
+    gamecastEmpty:g => g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable.</div>' : '',
+    summaryTop:g => g.league === 'nhl' ? [nhlThreeStars(g), nhlChancesBox(g), nhlInsights(g)] : [],
+    summaryEnd:g => g.league === 'nhl' ? [nhlPenaltySummary(g), nhlStreaks(g), nhlMilestones(g)] : [],
   },
   soccer: {
     key:'soccer',
@@ -60,6 +91,9 @@ const SPORT_ADAPTERS = {
     playRow:(g, p) => soccerPlayRow(g, p),
     playIds:(s, league) => soccerGame({ s, league }).plays.map(p => p.id),
     breakStop:(g, L) => soccerBreak(g, soccerGame(g), L),
+    boxLabel:'Lineups',
+    gamecastLive:g => [soccerInsights(g)],
+    summaryTop:g => [soccerInsights(g)],
   },
   baseball: {
     key:'baseball',
@@ -71,7 +105,13 @@ const SPORT_ADAPTERS = {
     playIds:(s, league) => baseballGame({ s, league }).plays.map(p => p.id),
     breakStop:(g, L) => baseballBreak(g, baseballGame(g), L),
     playPeriod:p => p.inning,
+    gamecastLive:g => [mlbDiamond(g), baseInsights(g), pxStreaks(g)],
+    summaryTop:g => [baseInsights(g)],
+    summaryEnd:g => [pxStreaks(g)],
   },
 };
+for (const a of Object.values(SPORT_ADAPTERS)) Object.setPrototypeOf(a, SPORT_DEFAULTS);
 // The adapter for a league (SPORT in config.js names each league's family), or null for a league without one
 const sportOf = league => SPORT_ADAPTERS[SPORT[league]] || null;
+// For pages that draw every league: a league without an adapter gets the defaults
+const sportOrDefaults = league => sportOf(league) || SPORT_DEFAULTS;
