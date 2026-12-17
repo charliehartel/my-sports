@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-16', title:'Shootout tracker', by:['Kelly'], area:'Game page', prs:[0],
+  { date:'2026-12-16', title:'Shootout tracker', by:['Kelly'], area:'Game page', prs:[152],
     why:'In a shootout, the score alone doesn\'t say who has shot, who\'s up, or which round it is.',
     changes:['NHL and PWHL games show a shootout box at the top of Gamecast and the Summary tab: a row per team, a column per round, a check for each goal and an X for each miss, and the shootout score.',
       'The header shows the round being shot (sudden death after the third), who leads, and who shoots next, with the round\'s column highlighted and the next shooter\'s box outlined.',
