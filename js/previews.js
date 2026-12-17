@@ -486,11 +486,12 @@ function nhlStreaksFor(evs, goalie, teamRank){
     const w = run(starts, e => e.result === 'W'), nw = run(starts, e => e.result !== 'W');
     if (w >= 3) out.push({ hot:true, kind:'win', n:w, stats:['wins'], text:`won ${w} straight starts` });
     if (nw >= 4) out.push({ hot:false, kind:'winless', n:nw, stats:['wins'], text:`winless in ${nw} straight starts` });
-    const l5 = starts.slice(0, 5);
-    if (l5.length === 5) {
-      const pct5 = l5.reduce((s, e) => s + N(e, 'saves'), 0) / Math.max(1, l5.reduce((s, e) => s + N(e, 'shotsAgainst'), 0));
-      if (pct5 >= .925) out.push({ hot:true, kind:'sv', text:`${pct5.toFixed(3).replace(/^0/, '')} SV% over his last 5 starts` });
-      if (pct5 < .880) out.push({ hot:false, kind:'sv', text:`${pct5.toFixed(3).replace(/^0/, '')} SV% over his last 5 starts` });
+    const SV_STARTS = 3, recent = starts.slice(0, SV_STARTS);
+    if (recent.length === SV_STARTS) {
+      const pct = recent.reduce((s, e) => s + N(e, 'saves'), 0) / Math.max(1, recent.reduce((s, e) => s + N(e, 'shotsAgainst'), 0));
+      const text = `${pct.toFixed(3).replace(/^0/, '')} SV% over his last ${SV_STARTS} starts`;
+      if (pct >= .925) out.push({ hot:true, kind:'sv', text });
+      if (pct < .880) out.push({ hot:false, kind:'sv', text });
     }
     return out;
   }
