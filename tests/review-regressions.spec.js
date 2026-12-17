@@ -534,11 +534,12 @@ test('Local bias keeps the right insights in football, baseball, soccer, and hoc
     const mlb = list(baseInsights(makeGame('mlb', '26', '11', 'SF', {
       players:[hitter('26', 'SF', 'Local Hitter'), hitter('11', 'OPP', 'Opponent Hitter')],
     })));
-    const goals = (id, name) => [1, 2].map(n => ({ scoringPlay:true, team:id == null ? undefined : { id },
+    let goalId = 0;
+    const goals = (id, name) => [1, 2].map(n => ({ id:`g${++goalId}`, type:{ text:'Goal' }, scoringPlay:true, team:id == null ? undefined : { id },
       text:`Goal! Earthquakes ${n}, Visitors 0. ${name} (Team) right footed shot.` }));
-    const mls = list(soccerInsights(makeGame('usa.1', '191', '5', 'SJ', {}, [
-      ...goals(191, 'Local Scorer'), ...goals('5', 'Opponent Scorer'), ...goals(null, 'Unknown Scorer'),
-    ])));
+    const mlsGame = makeGame('usa.1', '191', '5', 'SJ', {});
+    mlsGame.s.keyEvents = [...goals(191, 'Local Scorer'), ...goals('5', 'Opponent Scorer'), ...goals(null, 'Unknown Scorer')];
+    const mls = list(soccerInsights(mlsGame));
     const goalie = (id, name, saves) => athlete(id, name, ['20', saves]);
     view.nx = { players:{
       18:{ goalkeeping:[{ id:'g1', vals:{ savePct:{ displayValue:'.920' } } }] },

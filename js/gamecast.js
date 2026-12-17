@@ -15,6 +15,7 @@ function lastPlays(g, n){
   if (fam(g.league) === 'nfl') return footballGame(g).plays.slice(-n).reverse();
   if (isHockey(g.league)) return (hockeyGame(g)?.plays || []).filter(p => !NHL_SKIP.test(p.label) && p.text).slice(-n).reverse();
   if (fam(g.league) === 'nba') return (basketballGame(g)?.plays || []).slice(-n).reverse();
+  if (isSoccer(g.league)) return (soccerGame(g)?.plays || []).slice(-n).reverse();
   const ps = (g.s.plays || []).filter(p => g.league !== 'mlb' || (p.summaryType !== 'P' && p.text && !/batterpitcher|inning/.test(p.type?.type || '')));
   return ps.slice(-n).reverse();
 }
@@ -22,10 +23,10 @@ function recentPlays(g){
   const ps = lastPlays(g, 8);
   if (!ps.length) return '';
   const clk = p => g.league === 'mlb' ? `${p.period?.type === 'Bottom' ? 'B' : 'T'}${p.period?.number}`
-    : isSoccer(g.league) ? soccerClk(p) : `Q${p.period?.number} ${p.clock?.displayValue || ''}`;
+    : `Q${p.period?.number} ${p.clock?.displayValue || ''}`;
   return `<div class="box"><h3>Latest plays <span class="sub">new plays appear automatically</span></h3><ul class="plays">${ps.map(p =>
     fam(g.league) === 'nfl' ? footballPlayRow(g, p) : isHockey(g.league) ? hockeyPlayRow(g, p) : fam(g.league) === 'nba' ? basketballPlayRow(g, p)
-      : playRow(g, p, clk(p))).join('')}</ul></div>`;
+      : isSoccer(g.league) ? soccerPlayRow(g, p) : playRow(g, p, clk(p))).join('')}</ul></div>`;
 }
 function quickCompare(g){
   const [a, h] = orderedTeams(g);

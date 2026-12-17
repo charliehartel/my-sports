@@ -283,15 +283,21 @@ function scoringSummary(g){
   let list = [];
   if (g.league === 'mlb') list = (g.s.plays || []).filter(p => p.scoringPlay && p.type?.type === 'play-result' || (p.scoringPlay && p.summaryType !== 'P'));
   else if (isHockey(g.league)) return hockeyScoringSummary(g);
-  else if (isSoccer(g.league)) list = (g.s.plays || []).filter(p => p.scoringPlay);
+  else if (isSoccer(g.league)) return soccerScoringSummary(g);
   else return '';
   if (!list.length) return '';
   const per = p => g.league === 'mlb' ? `${p.period?.type === 'Bottom' ? 'Bot' : 'Top'} ${ordinal(p.period?.number || 0)}`
-    : isSoccer(g.league) ? soccerClk(p) : `Q${p.period?.number}${p.clock?.displayValue ? ' ' + p.clock.displayValue : ''}`;
+    : `Q${p.period?.number}${p.clock?.displayValue ? ' ' + p.clock.displayValue : ''}`;
   const seen = new Set();
   const items = list.filter(p => { const k = p.id; if (seen.has(k)) return false; seen.add(k); return true; }).map(p =>
     `<li class="scoring"><span class="clk">${esc(per(p))}</span>${img(teamLogoById(g, p.team?.id), '', '')}<span class="txt">${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`).join(''); // plain list: the goal light is for the play-by-play
   return scoringBox(g, items);
+}
+// Soccer, from the model: every goal, own goals included (the texts carry the score)
+function soccerScoringSummary(g){
+  const list = (soccerGame(g)?.plays || []).filter(p => p.scoring);
+  if (!list.length) return '';
+  return scoringBox(g, list.map(p => `<li class="scoring"><span class="clk">${esc(soccerClk(p))}</span>${img(teamLogoById(g, p.teamId ?? undefined), '', '')}<span class="txt">${esc(p.text)}</span><span class="scr"></span></li>`).join(''));
 }
 const scoringBox = (g, items) => `<div class="box"><h3>Scoring summary <span class="sub">${esc(g.away?.team?.abbreviation)}–${esc(g.home?.team?.abbreviation)}</span></h3><ul class="plays">${items}</ul></div>`;
 // Hockey, from the model: every goal, the shootout's too (they carry no running score)
@@ -309,7 +315,7 @@ function renderSummary(g){
 /* ---------- Play-by-play ---------- */
 // Hockey goals: 'mine' when my team scores, 'opp' when the team I'm up against does, null otherwise
 function goalKind(g, p){
-  return p.scoringPlay && (isHockey(g.league) || isSoccer(g.league)) ? teamGoalKind(g, p.team?.id) : null;
+  return p.scoringPlay && isHockey(g.league) ? teamGoalKind(g, p.team?.id) : null;
 }
 function teamGoalKind(g, teamId){
   if (isMine(g.league, teamId)) return 'mine';
@@ -410,7 +416,6 @@ function hockeyPlayRow(g, p, clk = hockeyClk(hockeyGame(g), p)){
 }
 // During a shootout ESPN's play scores count shootout goals, not the game score: leave them out.
 function playScore(g, p){
-  if (isSoccer(g.league)) return ''; // soccer key events carry no running score (goal texts include it)
   return `${esc(p.awayScore ?? '')}–${esc(p.homeScore ?? '')}`;
 }
 const NHL_SKIP = /^(Stoppage|Period Start|Shootout Start)$/;
@@ -445,14 +450,14 @@ function renderPlays(g){
     return `<div class="box">${periodChips(periods, basketballPer)}<ul class="plays">${list.map(p => basketballPlayRow(g, p)).join('')}</ul></div>`;
   }
   if (isSoccer(g.league)) {
-    const all = g.s.plays || [];
+    const all = soccerGame(g)?.plays || [];
     if (!all.length) return `<div class="empty">No plays yet.</div>`;
     // Key events by default; All adds every shot, foul, corner and offside from ESPN's commentary
-    const show = view.soccerShow || 'key', shown = show === 'all' ? all : all.filter(soccerKeyPlay);
-    const chips = all.some(p => !soccerKeyPlay(p)) ? `<div class="pchips">${[['key', 'Key events'], ['all', 'All']].map(([k, label]) =>
+    const show = view.soccerShow || 'key', shown = show === 'all' ? all : all.filter(p => p.key);
+    const chips = all.some(p => !p.key) ? `<div class="pchips">${[['key', 'Key events'], ['all', 'All']].map(([k, label]) =>
       `<button class="chip" data-soccer-show="${k}" aria-pressed="${show === k}">${label}</button>`).join('')}</div>` : '';
     const list = live ? [...shown].reverse() : shown;
-    return `<div class="box">${chips}${list.length ? `<ul class="plays">${list.map(p => playRow(g, p, soccerClk(p))).join('')}</ul>`
+    return `<div class="box">${chips}${list.length ? `<ul class="plays">${list.map(p => soccerPlayRow(g, p)).join('')}</ul>`
       : '<div class="empty">No key events yet.</div>'}</div>`;
   }
   if (isHockey(g.league)) {

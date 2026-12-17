@@ -210,11 +210,9 @@ function soccerInsights(g){
   if (g.state === 'pre') return '';
   const found = [], [A, H] = orderedTeams(g);
   const goals = new Map();
-  for (const p of g.s.plays || []) {
-    if (!p.scoringPlay || /own goal/i.test(p.text || '')) continue;
-    const name = ((p.text || '').match(/^Goal!.*?\.\s*([^(]+?)\s*\(/)?.[1] || (p.text || '').split(/[(]/)[0]).trim();
-    if (!name) continue;
-    const teamId = p.team?.id, who = `${teamId ?? ''}:${name}`;
+  for (const p of soccerGame(g)?.plays || []) {
+    if (!p.scoring || p.ownGoal || !p.scorer) continue;
+    const name = p.scorer, teamId = p.teamId, who = `${teamId ?? ''}:${name}`;
     const scorer = goals.get(who) || { name, teamId, n:0 };
     scorer.n++;
     goals.set(who, scorer);

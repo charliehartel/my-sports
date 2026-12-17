@@ -67,6 +67,7 @@ function loadGamePlayoffRound(game, g){
 }
 function playIds(s, league){
   if (fam(league) === 'nfl') return footballGame({ s, league }).plays.map(p => p.id).filter(id => id != null);
+  if (isSoccer(league)) return soccerGame({ s, league }).plays.map(p => p.id);
   return (s.plays || []).map(p => String(p.id));
 }
 const agoText = ms => { const sec = Math.max(0, Math.round(ms / 1000)); return sec < 60 ? `${sec}s ago` : `${Math.floor(sec / 60)}m ${sec % 60}s ago`; };
@@ -213,6 +214,10 @@ function breakInfo(g){
     const stop = basketballBreak(g, basketballGame(g), L);
     return stop && trackGameBreak(stop);
   }
+  if (isSoccer(g.league)) {
+    const stop = soccerBreak(g, soccerGame(g), L);
+    return stop && trackGameBreak(stop);
+  }
   const period = g.comp.status?.period || 0;
   const plays = g.s.plays || [];
   let last = plays[plays.length - 1];
@@ -333,7 +338,6 @@ async function showGame(league, id){
   try {
     const [s] = await Promise.all([gameSummary(league, id), restoreFinals()]);
     if (!active()) return;
-    if (isSoccer(league)) soccerPlays(s);
     const hc = s?.header?.competitions?.[0];
     if (!Array.isArray(hc?.competitors)) throw new Error('Game data unavailable');
     rememberMatchupSeries(league, id, s.seasonseries);
