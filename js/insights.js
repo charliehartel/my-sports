@@ -15,12 +15,9 @@ function insightsBox(g, found, sub = 'this game against the season so far'){
   const seen = new Set(), top = eligible.sort((a, b) => b.score - a.score).filter(f => !seen.has(f.who) && seen.add(f.who)).slice(0, 3);
   return top.length ? `<div class="box"><h3>In-game insights <span class="sub">${esc(sub)}</span></h3><ul class="pvl">${top.map(f => `<li>${esc(f.text)}</li>`).join('')}</ul></div>` : '';
 }
-// Players whose game logs the insights need, by sport
+// Players whose game logs the insights need: the sport adapter picks them
 function insightPlayers(g){
-  if (fam(g.league) === 'nfl') return fbInsightPlayers(g);
-  if (fam(g.league) === 'nba') return ballInsightRows(g).filter(r => r.value >= r.min * .75).map(r => r.id);
-  if (g.league === 'mlb') return baseInsightRows(g).filter(r => r.value >= r.min).map(r => r.id);
-  return [];
+  return sportOrDefaults(g.league).insightPlayers(g);
 }
 // A player's number tonight against his season: a season high, or well above his average (min: the floor to mention)
 function vsSeason(r, log, key, one, many){

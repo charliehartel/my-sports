@@ -337,15 +337,14 @@ async function showGame(league, id){
     setUpdated(state === 'in' ? ' · live' : '');
     if (rawState === 'in') {
       schedule(() => showGame(league, id), gamePollDelay(game.brk));
-      if (state === 'in' && (fam(league) === 'nfl' || league === 'mlb')) loadGameSituation(game).catch(e => console.warn(e.message));
+      if (state === 'in' && sportOrDefaults(league).liveSituation) loadGameSituation(game).catch(e => console.warn(e.message));
     } else if (rawState === 'pre' && date - Date.now() < H) {
       schedule(() => showGame(league, id), 60e3);
     }
     const extraFail = e => console.warn(`Extra game data didn't load: ${e.message}`);
-    if (league === 'nhl') loadNhlExtra(g, state).catch(extraFail);
-    else if (league === 'pwhl') loadPwhlDetails(game, g);
-    else if (pxFamily(league)) pxLoad(g).catch(extraFail); // season stats and game logs: streaks on every tab, and the preview
-    if ((fam(league) === 'nfl' || fam(league) === 'nba' || league === 'mlb') && state !== 'pre') fbLoadInsights(g).catch(extraFail); // players' earlier games, for the insights
+    const sport = sportOrDefaults(league);
+    sport.loadExtras(game, g, state, extraFail);
+    if (sport.insightLogs && state !== 'pre') fbLoadInsights(g).catch(extraFail); // players' earlier games, for the insights
   } catch (e) {
     if (!active()) return;
     if (!$('#app .score-hero')) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="err">Couldn't load this game (${esc(e.message)}). Retrying…</div>`;
@@ -629,8 +628,7 @@ function wireGame(){
     game.fresh.clear(); game.tab = b.dataset.tab; renderGame();
     // Load preview details when the Pregame tab first opens.
     if (game.tab !== 'preview' || !game.s) return;
-    if (game.league === 'nhl') loadNhlLeaderRanks(gameCtx()).catch(e => console.warn(e.message));
-    else if (pxFamily(game.league)) pxLoad(gameCtx()).catch(e => console.warn(e.message));
+    sportOrDefaults(game.league).loadPreview(gameCtx())?.catch(e => console.warn(e.message));
   });
   $('#app').querySelectorAll('details[data-id]').forEach(d => d.addEventListener('toggle', () => {
     const id = d.dataset.id;

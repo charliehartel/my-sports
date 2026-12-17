@@ -21,6 +21,14 @@
      gamecastEmpty(g),    what Gamecast says when it has nothing to show ('' for nothing)
      summaryTop(g),       the Summary tab's sections before win probability
      summaryEnd(g),       its sections between the scoring summary and leaders
+     preview(g),          the Pregame tab, or null for the shared one (info, matchup, leaders, injuries, series)
+     previewTeamStats(g), the matchup's season stat rows before a game: [ESPN stat name, label, unit?]
+     insightPlayers(g),   ids of the players whose earlier games the in-game insights compare against
+     insightLogs,         true: load those players' game logs once a game starts
+     liveSituation,       true: poll the scoreboard's situation during the game (down and distance, count and runners)
+     loadExtras(game, g, state, fail),  start loading the sport's extra game data: the NHL's API, the PWHL's game
+                          center, season stats and logs for player streaks
+     loadPreview(g),      start loading what the Pregame tab adds when it opens (a promise), or null
    }
    The Gamecast and Summary sections are arrays of HTML ('' to skip one), each called when its place on the page comes up.
    Methods call the sport files' functions when they run, so this file can load in any order. */
@@ -30,6 +38,15 @@ const SPORT_DEFAULTS = {
   boxLabel:'Box Score', keyStats:null,
   gamecastLive:() => [], gamecastCharts:() => [], gamecastEnd:() => [], gamecastEmpty:() => '',
   summaryTop:() => [], summaryEnd:() => [],
+  preview:() => null, previewTeamStats:() => [], insightPlayers:() => [], insightLogs:false, liveSituation:false,
+  loadExtras:() => {}, loadPreview:() => null,
+};
+// Football, basketball and baseball: player streaks, milestones and the preview from season stats and game logs (pxLoad)
+const PLAYER_STREAKS = {
+  preview:g => pxPreview(g),
+  loadExtras:(game, g, state, fail) => { pxLoad(g).catch(fail); },
+  loadPreview:g => pxLoad(g),
+  insightLogs:true,
 };
 // Play ids straight from ESPN's summary: the sports whose models keep ESPN's play ids and order
 const espnPlayIds = s => (s.plays || []).map(p => String(p.id));
@@ -49,6 +66,10 @@ const SPORT_ADAPTERS = {
     gamecastLive:g => [nflField(g), fbInsights(g), pxStreaks(g)],
     summaryTop:g => [fbInsights(g)],
     summaryEnd:g => [pxStreaks(g)],
+    ...PLAYER_STREAKS,
+    previewTeamStats:() => [['totalPointsPerGame', 'Points / game'], ['totalPointsPerGameAllowed', 'Points allowed / game'], ['yardsPerGame', 'Yards / game'], ['yardsPerGameAllowed', 'Yards allowed / game']],
+    insightPlayers:g => fbInsightPlayers(g),
+    liveSituation:true,
   },
   basketball: {
     key:'basketball',
@@ -64,6 +85,9 @@ const SPORT_ADAPTERS = {
     gamecastCharts:g => [nbaShots(g)],
     summaryTop:g => [ballInsights(g)],
     summaryEnd:g => [pxStreaks(g)],
+    ...PLAYER_STREAKS,
+    previewTeamStats:() => [['avgPoints', 'Points / game'], ['avgPointsAgainst', 'Points allowed / game'], ['threePointFieldGoalPct', '3-point shooting', '%'], ['avgRebounds', 'Rebounds / game']],
+    insightPlayers:g => ballInsightRows(g).filter(r => r.value >= r.min * .75).map(r => r.id),
   },
   hockey: {
     key:'hockey',
@@ -81,6 +105,10 @@ const SPORT_ADAPTERS = {
     gamecastEmpty:g => g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable.</div>' : '',
     summaryTop:g => g.league === 'nhl' ? [nhlThreeStars(g), nhlChancesBox(g), nhlInsights(g)] : [],
     summaryEnd:g => g.league === 'nhl' ? [nhlPenaltySummary(g), nhlStreaks(g), nhlMilestones(g)] : [],
+    preview:g => g.league === 'nhl' ? nhlPreview(g) : null,
+    previewTeamStats:g => g.league === 'nhl' ? [['avgGoals', 'Goals / game'], ['avgGoalsAgainst', 'Goals allowed / game'], ['powerPlayPct', 'Power play', '%'], ['penaltyKillPct', 'Penalty kill', '%']] : [],
+    loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(g, state).catch(fail); else if (g.league === 'pwhl') loadPwhlDetails(game, g); },
+    loadPreview:g => g.league === 'nhl' ? loadNhlLeaderRanks(g) : null,
   },
   soccer: {
     key:'soccer',
@@ -108,6 +136,9 @@ const SPORT_ADAPTERS = {
     gamecastLive:g => [mlbDiamond(g), baseInsights(g), pxStreaks(g)],
     summaryTop:g => [baseInsights(g)],
     summaryEnd:g => [pxStreaks(g)],
+    ...PLAYER_STREAKS,
+    insightPlayers:g => baseInsightRows(g).filter(r => r.value >= r.min).map(r => r.id),
+    liveSituation:true,
   },
 };
 for (const a of Object.values(SPORT_ADAPTERS)) Object.setPrototypeOf(a, SPORT_DEFAULTS);
