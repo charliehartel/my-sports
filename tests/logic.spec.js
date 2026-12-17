@@ -1647,8 +1647,6 @@ test('local bias: on by default, saved per region, and it gates every bias', asy
     const order = () => { const el = document.createElement('div');
       el.innerHTML = leaders({ league: mine.league, away: team('9991', 'Visitors'), home: team(mine.id, 'Mine'), s: { leaders: [lead('9991'), lead(mine.id)] } });
       return [...el.querySelectorAll('.teamhead')].map(x => x.textContent.trim()); };
-    const play = { scoringPlay: true, team: { id: mine.id } };
-    const gk = () => goalKind({ league: 'nhl', away: { team: { id: '9991' } }, home: { team: { id: mine.id } } }, play);
     const out = { start: localBias, checked: document.getElementById('bias').checked, on: { order: order(), mine: isMine(mine.league, mine.id) } };
     setLocalBias(false);
     out.off = { order: order(), mine: isMine(mine.league, mine.id), local: isLocal(mine.league, mine.id), stored: localStorage.getItem(`localBias:${VIEW_KEY}`),

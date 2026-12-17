@@ -68,6 +68,7 @@ function loadGamePlayoffRound(game, g){
 function playIds(s, league){
   if (fam(league) === 'nfl') return footballGame({ s, league }).plays.map(p => p.id).filter(id => id != null);
   if (isSoccer(league)) return soccerGame({ s, league }).plays.map(p => p.id);
+  if (league === 'mlb') return baseballGame({ s, league }).plays.map(p => p.id);
   return (s.plays || []).map(p => String(p.id));
 }
 const agoText = ms => { const sec = Math.max(0, Math.round(ms / 1000)); return sec < 60 ? `${sec}s ago` : `${Math.floor(sec / 60)}m ${sec % 60}s ago`; };
@@ -218,6 +219,10 @@ function breakInfo(g){
     const stop = soccerBreak(g, soccerGame(g), L);
     return stop && trackGameBreak(stop);
   }
+  if (g.league === 'mlb') {
+    const stop = baseballBreak(g, baseballGame(g), L);
+    return stop && trackGameBreak(stop);
+  }
   const period = g.comp.status?.period || 0;
   const plays = g.s.plays || [];
   let last = plays[plays.length - 1];
@@ -231,8 +236,7 @@ function breakInfo(g){
       if (ot && (away == null || away !== home || !playoffs && period >= 5)) return null;
       [kind, secs] = ['Intermission', !ot ? L.period : playoffs ? L.playoffOt : L.ot];
     } else if (L.period) [kind, secs] = ['Break', L.period];
-  } else if (g.league === 'mlb' && /^(mid|middle|end)\b/i.test(st.shortDetail || '')) [kind, secs] = ['Between innings', L.inning];
-  else if (L.timeout && last) {
+  } else if (L.timeout && last) {
     if (!last.period?.number || !period || last.period.number === period) {
       secs = timeoutLength(g, plays, last, L.timeout);
       const caller = secs ? timeoutCaller(g, last)?.team?.abbreviation : '';
