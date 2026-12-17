@@ -198,8 +198,8 @@ function winProb(g){
   const line = wp.map((p, i) => `${i ? 'L' : 'M'}${xs(i).toFixed(1)},${ys(p.homeWinPercentage).toFixed(1)}`).join('');
   const area = `${line}L${W},${mid}L0,${mid}Z`;
   // period of each point, from the plays the points refer to
-  const football = footballGame(g);
-  const perOf = football ? new Map(football.plays.map(p => [p.id, p.period]))
+  const football = footballGame(g), baseball = baseballGame(g);
+  const perOf = football ? new Map(football.plays.map(p => [p.id, p.period])) : baseball ? new Map(baseball.plays.map(p => [p.id, p.inning]))
     : new Map((g.s.plays || []).map(p => [String(p.id), periodNumber(p.period?.number)]));
   const pers = wp.map(p => perOf.get(String(p.playId)) ?? null);
   for (let i = 1; i < n; i++) if (pers[i] == null) pers[i] = pers[i - 1];
@@ -280,18 +280,16 @@ function footballScoringSummary(g){
 }
 function scoringSummary(g){
   if (fam(g.league) === 'nfl') return footballScoringSummary(g);
-  let list = [];
-  if (g.league === 'mlb') list = (g.s.plays || []).filter(p => p.scoringPlay && p.type?.type === 'play-result' || (p.scoringPlay && p.summaryType !== 'P'));
-  else if (isHockey(g.league)) return hockeyScoringSummary(g);
-  else if (isSoccer(g.league)) return soccerScoringSummary(g);
-  else return '';
+  if (isHockey(g.league)) return hockeyScoringSummary(g);
+  if (isSoccer(g.league)) return soccerScoringSummary(g);
+  if (g.league === 'mlb') return baseballScoringSummary(g);
+  return '';
+}
+// Baseball, from the model: each play that scored a run, once
+function baseballScoringSummary(g){
+  const seen = new Set(), list = baseballScoringPlays(baseballGame(g)).filter(p => !seen.has(p.id) && seen.add(p.id));
   if (!list.length) return '';
-  const per = p => g.league === 'mlb' ? `${p.period?.type === 'Bottom' ? 'Bot' : 'Top'} ${ordinal(p.period?.number || 0)}`
-    : `Q${p.period?.number}${p.clock?.displayValue ? ' ' + p.clock.displayValue : ''}`;
-  const seen = new Set();
-  const items = list.filter(p => { const k = p.id; if (seen.has(k)) return false; seen.add(k); return true; }).map(p =>
-    `<li class="scoring"><span class="clk">${esc(per(p))}</span>${img(teamLogoById(g, p.team?.id), '', '')}<span class="txt">${esc(p.text)}</span><span class="scr">${playScore(g, p)}</span></li>`).join(''); // plain list: the goal light is for the play-by-play
-  return scoringBox(g, items);
+  return scoringBox(g, list.map(p => `<li class="scoring"><span class="clk">${esc(baseballHalf(p))}</span>${img(teamLogoById(g, p.teamId ?? undefined), '', '')}<span class="txt">${esc(p.text)}</span><span class="scr">${baseballPlayScore(p)}</span></li>`).join(''));
 }
 // Soccer, from the model: every goal, own goals included (the texts carry the score)
 function soccerScoringSummary(g){
@@ -313,10 +311,7 @@ function renderSummary(g){
 }
 
 /* ---------- Play-by-play ---------- */
-// Hockey goals: 'mine' when my team scores, 'opp' when the team I'm up against does, null otherwise
-function goalKind(g, p){
-  return p.scoringPlay && isHockey(g.league) ? teamGoalKind(g, p.team?.id) : null;
-}
+// A goal for a team: 'mine' when it's my team, 'opp' when it's the team I'm up against, null otherwise
 function teamGoalKind(g, teamId){
   if (isMine(g.league, teamId)) return 'mine';
   return [g.away, g.home].some(c => isMine(g.league, c?.team?.id)) ? 'opp' : null;
@@ -352,12 +347,6 @@ function isNeutralPlay(label, text, scoring){
 function fbTimeoutTeam(g, p){
   const abbr = p.stoppage?.callerAbbr;
   return abbr ? [g.away, g.home].find(c => String(c?.team?.abbreviation || '').toUpperCase() === abbr) || null : null;
-}
-function playRow(g, p, clk){
-  const neutral = isNeutralPlay(p.type?.text || '', p.text || '', p.scoringPlay);
-  const logo = neutral ? '' : teamLogoById(g, p.team?.id);
-  const gk = goalKind(g, p), banner = gk === 'mine' ? goalBanner(g, p.team?.id) : '';
-  return playEntry(g, p.id, p.text, clk, playScore(g, p), { scoring:p.scoringPlay, logo, gk, banner });
 }
 // Basketball: the team on the play (none for period ends and official timeouts)
 function basketballPlayRow(g, p, clk = basketballClk(p)){
@@ -414,10 +403,6 @@ function hockeyPlayRow(g, p, clk = hockeyClk(hockeyGame(g), p)){
   const tag = g.league === 'nhl' && p.penalty ? `<span class="penl">Penalty · ${esc(hockeyPenLabel(p.penalty))}</span>` : hockeyGoalTag(p);
   return `<li class="${p.kind === 'goal' ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${view.fresh?.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p.team) : ''}${tag}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`;
 }
-// During a shootout ESPN's play scores count shootout goals, not the game score: leave them out.
-function playScore(g, p){
-  return `${esc(p.awayScore ?? '')}–${esc(p.homeScore ?? '')}`;
-}
 const NHL_SKIP = /^(Stoppage|Period Start|Shootout Start)$/;
 function renderPlays(g){
   const live = g.state === 'in';
@@ -468,30 +453,32 @@ function renderPlays(g){
     if (live) list = [...list].reverse();
     return `<div class="box">${periodChips(periods, n => hockeyPerName(m, n))}<ul class="plays">${list.map(p => hockeyPlayRow(g, p)).join('')}</ul></div>`;
   }
-  // MLB: grouped by half-inning, each at-bat expandable to its pitches
-  const all = g.s.plays || [];
+  if (g.league === 'mlb') return baseballPlays(g, live);
+  return `<div class="empty">No plays yet.</div>`;
+}
+// MLB, from the model: grouped by half-inning, each at-bat expandable to its pitches
+function baseballPlays(g, live){
+  const all = baseballGame(g)?.plays || [];
   if (!all.length) return `<div class="empty">No plays yet.</div>`;
   const pitchesByAB = {};
-  all.forEach(p => { if (p.summaryType === 'P' && p.atBatId) (pitchesByAB[p.atBatId] ||= []).push(p); });
-  const skip = new Set(['start-batterpitcher', 'end-batterpitcher', 'start-inning', 'end-inning']);
-  const events = all.filter(p => p.summaryType !== 'P' && !skip.has(p.type?.type) && p.text);
+  all.forEach(p => { if (p.kind === 'pitch' && p.atBatId) (pitchesByAB[p.atBatId] ||= []).push(p.pitch); });
   const halves = [];
-  events.forEach(p => {
-    const key = `${p.period?.type}-${p.period?.number}`;
+  all.filter(baseballListed).forEach(p => {
+    const key = `${p.half}-${p.inning}`;
     let h = halves[halves.length - 1];
-    if (!h || h.key !== key) halves.push(h = { key, label:`${p.period?.type === 'Bottom' ? 'Bottom' : 'Top'} ${ordinal(p.period?.number || 0)}`, items:[] });
+    if (!h || h.key !== key) halves.push(h = { key, label:`${p.half === 'bottom' ? 'Bottom' : 'Top'} ${ordinal(p.inning || 0)}`, items:[] });
     h.items.push(p);
   });
   if (live) { halves.reverse(); halves.forEach(h => h.items.reverse()); }
   const used = new Set();
   return `<div class="box">${halves.map(h => `<div class="half">${esc(h.label)}</div><ul class="plays">${h.items.map(p => {
-    const pitches = p.type?.type === 'play-result' && p.atBatId && !used.has(p.atBatId) ? (used.add(p.atBatId), pitchesByAB[p.atBatId] || []) : [];
+    const pitches = p.kind === 'result' && p.atBatId && !used.has(p.atBatId) ? (used.add(p.atBatId), pitchesByAB[p.atBatId] || []) : [];
     const id = 'ab' + p.id;
     const body = pitches.length
       ? `<details class="ab" data-id="${esc(id)}" ${view.open.has(id) ? 'open' : ''}><summary>${esc(p.text)} <span class="small">· ${pitches.length} pitch${pitches.length === 1 ? '' : 'es'}</span></summary>
-         <ol class="pitchlist">${pitches.map(pi => `<li>${esc(pi.type?.text)}${pi.pitchType?.text ? ` · ${esc(pi.pitchType.text)}` : ''}${pi.pitchVelocity ? ` ${esc(pi.pitchVelocity)} mph` : ''}</li>`).join('')}</ol></details>`
+         <ol class="pitchlist">${pitches.map(pi => `<li>${baseballPitchText(pi)}</li>`).join('')}</ol></details>`
       : esc(p.text);
-    const logo = isNeutralPlay(p.type?.text || '', p.text || '', p.scoringPlay) ? '' : teamLogoById(g, p.team?.id);
-    return `<li class="${p.scoringPlay ? 'scoring' : ''}"><span class="clk">${esc(p.outs != null ? p.outs + ' out' : '')}</span>${img(logo, '', '')}<span class="txt">${body}</span><span class="scr">${esc(p.awayScore ?? '')}–${esc(p.homeScore ?? '')}</span></li>`;
+    const logo = isNeutralPlay(p.label, p.text, p.scoring) ? '' : teamLogoById(g, p.teamId ?? undefined);
+    return `<li class="${p.scoring ? 'scoring' : ''}"><span class="clk">${esc(p.outs != null ? p.outs + ' out' : '')}</span>${img(logo, '', '')}<span class="txt">${body}</span><span class="scr">${baseballPlayScore(p)}</span></li>`;
   }).join('')}</ul>`).join('')}</div>`;
 }

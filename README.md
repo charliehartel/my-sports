@@ -17,8 +17,9 @@ Game pages read each sport's own model of a game rather than ESPN's reply, so a 
 - `football.js` (`footballGame(g)`): NFL and college football plays, drives, scoring and the ball's situation, with the scoreboard's possession and timeouts.
 - `basketball.js` (`basketballGame(g)`): NBA and WNBA plays, scores, game clocks and shot locations. Play-by-play, latest plays, the last play, runs and droughts, the break clock, timeouts left and the shot chart read it.
 - `soccer.js` (`soccerGame(g)`): MLS and NWSL plays, ESPN's commentary and key events merged into one list, with goals, own goals, scorers and assists. Play-by-play, the scoring summary, latest plays, the last play, the halftime clock and the brace insight read it.
+- `baseball.js` (`baseballGame(g)`): MLB plays by kind (pitches, at-bat results, events like steals, inning markers), with half-innings, outs, running scores and each pitch's type, speed and location. Play-by-play, the scoring summary, latest plays, the diamond, the break between innings and win probability's innings read it.
 
-Tests keep hockey, basketball and soccer feature code off ESPN's raw data. MLB still reads ESPN's reply directly, as do the box score and team stats tables every sport shares (issue #90, steps 2 and 3).
+Tests keep every sport's feature code off ESPN's raw plays. The box score and team stats tables every sport shares still read ESPN's reply directly (issue #90, step 3).
 
 The Bay Area view has the Sharks and Sea Lions. NHL pages include the wild-card race and live shot charts. PWHL pages use ESPN for schedules, scores and the clock. For games matched in `data/pwhl-games.json`, the league's Game Center fills in missing box scores, team stats and plays. The map covers the 2026–27 regular season. Run `node scripts/pwhl-games.mjs` to rebuild it from the published schedules.
 
