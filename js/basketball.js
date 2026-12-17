@@ -111,3 +111,13 @@ function basketballGame(g){
   basketballModels.set(g.s, { league:g.league, model });
   return model;
 }
+// The Plays tab: every play, by quarter
+function basketballPlaysTab(g, live){
+  const all = basketballGame(g)?.plays || [];
+  if (!all.length) return `<div class="empty">No plays yet.</div>`;
+  const periods = all.map(p => p.period);
+  let list = view.period === 'all' ? all : all.filter(p => p.period === Number(view.period));
+  if (live) list = [...list].reverse();
+  if (view.period === 'all' && list.length > 400) list = live ? list.slice(0, 400) : list;
+  return `<div class="box">${periodChips(periods, basketballPer)}<ul class="plays">${list.map(p => basketballPlayRow(g, p)).join('')}</ul></div>`;
+}

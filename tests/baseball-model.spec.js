@@ -92,7 +92,7 @@ test('baseball feature code reads the baseball model, not ESPN\'s plays', () => 
   const espn = [/\bg\.s\.plays\b/, /\.summaryType\b/, /\.scoringPlay\b/, /\.type\?\.type\b/, /\.period\?\.(type|number)\b/, /\.pitchCoordinate\b/, /\.resultCount\b/, /\.awayScore\b/];
   const found = [];
   for (const [f, name] of [['baseball.js', 'baseballPlayRow'], ['baseball.js', 'baseballSituation'], ['baseball.js', 'baseballBreak'],
-    ['game-tabs.js', 'baseballPlays'], ['game-tabs.js', 'baseballScoringSummary'], ['insights.js', 'mlbDiamond'], ['gamecast.js', 'lastPlays'], ['gamecast.js', 'recentPlays']]) {
+    ['baseball.js', 'baseballPlaysTab'], ['baseball.js', 'baseballScoringSummary'], ['insights.js', 'mlbDiamond'], ['gamecast.js', 'lastPlays'], ['gamecast.js', 'recentPlays']]) {
     const b = body(f, name);
     if (b == null) found.push(`${name} missing`); else found.push(...espn.filter(re => re.test(b)).map(re => `${name}: ${re}`));
   }

@@ -183,3 +183,48 @@ function hockeyLine(m, id){
   }
   return null;
 }
+// The Plays tab: every play, by period
+function hockeyPlaysTab(g, live){
+  const m = hockeyGame(g), all = (m?.plays || []).filter(p => !NHL_SKIP.test(p.label));
+  if (!all.length) return `<div class="empty">No plays yet.</div>`;
+  const periods = all.map(p => p.period);
+  let list = view.period === 'all' ? all : all.filter(p => p.period === Number(view.period));
+  if (live) list = [...list].reverse();
+  return `<div class="box">${periodChips(periods, n => hockeyPerName(m, n))}<ul class="plays">${list.map(p => hockeyPlayRow(g, p)).join('')}</ul></div>`;
+}
+// Hockey, from the model: every goal, the shootout's too (they carry no running score)
+function hockeyScoringSummary(g){
+  const m = hockeyGame(g), seen = new Set();
+  const list = (m?.plays || []).filter(p => p.kind === 'goal' && !seen.has(p.id) && seen.add(p.id));
+  if (!list.length) return '';
+  return scoringBox(g, list.map(p => `<li class="scoring"><span class="clk">${esc(hockeyClk(m, p))}</span>${img(teamLogoById(g, p.team || undefined), '', '')}<span class="txt">${hockeyGoalTag(p)}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`).join(''));
+}
+// NHL intermissions and timeouts, from the status and ESPN's plays: what trackGameBreak needs, or null
+function hockeyBreak(g, L){
+  const period = g.comp.status?.period || 0;
+  const plays = g.s.plays || [];
+  let last = plays[plays.length - 1];
+  let kind = null, secs = 0;
+  if (endOfPeriod(g)) {
+    if (g.league === 'nhl') {
+      const ot = period >= 3, playoffs = g.s.header?.season?.type === 3;
+      const away = num(scoreOf(g.away?.score)), home = num(scoreOf(g.home?.score));
+      // A tied game can continue after regulation or overtime. The shootout ends a regular-season game.
+      if (ot && (away == null || away !== home || !playoffs && period >= 5)) return null;
+      [kind, secs] = ['Intermission', !ot ? L.period : playoffs ? L.playoffOt : L.ot];
+    } else if (L.period) [kind, secs] = ['Break', L.period];
+  } else if (L.timeout && last) {
+    if (!last.period?.number || !period || last.period.number === period) {
+      secs = timeoutLength(g, plays, last, L.timeout);
+      const caller = secs ? timeoutCaller(g, last)?.team?.abbreviation : '';
+      if (secs) kind = caller ? `${caller} timeout` : 'Timeout';
+      else if (nhlLikelyTvTimeout(g, last)) [kind, secs] = ['TV timeout', L.timeout];
+    }
+  }
+  if (!kind) return null;
+  return {
+    kind, secs, period, playId:last?.id, wallclockMs:last?.wallclock ? Date.parse(last.wallclock) : null,
+    periodEnd:PERIOD_END_PLAY.test(last?.type?.text || '') &&
+      (!last?.period?.number || !period || Number(last.period.number) === Number(period)),
+  };
+}
