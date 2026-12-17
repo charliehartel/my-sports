@@ -4,8 +4,8 @@ const previewInjuries = injuries => (injuries || []).map(t => ({ ...t,
 })).filter(t => t.injuries.length);
 
 function renderPreview(g){
-  if (g.league === 'nhl') return nhlPreview(g);
-  if (pxFamily(g.league)) return pxPreview(g);
+  const own = sportOrDefaults(g.league).preview(g);
+  if (own != null) return own;
   const s = g.s, out = [previewInfo(g), previewMatchup(g)];
   const ld = leaders(g); if (ld) out.push(ld.replace('Top performers', 'Season leaders'));
   const inj = previewInjuries(s.injuries);
@@ -16,11 +16,6 @@ function renderPreview(g){
   return out.join('');
 }
 
-const PREVIEW_TEAM_STATS = {
-  nhl:[['avgGoals', 'Goals / game'], ['avgGoalsAgainst', 'Goals allowed / game'], ['powerPlayPct', 'Power play', '%'], ['penaltyKillPct', 'Penalty kill', '%']],
-  nba:[['avgPoints', 'Points / game'], ['avgPointsAgainst', 'Points allowed / game'], ['threePointFieldGoalPct', '3-point shooting', '%'], ['avgRebounds', 'Rebounds / game']],
-  nfl:[['totalPointsPerGame', 'Points / game'], ['totalPointsPerGameAllowed', 'Points allowed / game'], ['yardsPerGame', 'Yards / game'], ['yardsPerGameAllowed', 'Yards allowed / game']],
-};
 const PREVIEW_LOWER_IS_BETTER = new Set(['avgGoalsAgainst', 'avgPointsAgainst', 'totalPointsPerGameAllowed', 'yardsPerGameAllowed']);
 const NHL_PREVIEW_TEAMS = 32;
 const PREVIEW_RESULTS = { W:'Win', L:'Loss', OTL:'Overtime loss', T:'Tie', D:'Draw' };
@@ -138,7 +133,7 @@ function previewMatchup(g){
     const box = g.s.boxscore?.teams?.find(row => String(row.team?.id) === String(t.id));
     return new Map((box?.statistics || []).map(stat => [stat.name, stat]));
   });
-  const leagueStats = g.state === 'pre' ? PREVIEW_TEAM_STATS[fam(g.league)] || [] : [];
+  const leagueStats = g.state === 'pre' ? sportOrDefaults(g.league).previewTeamStats(g) : [];
   const nhlRegular = g.league === 'nhl' && Number(g.s.header?.season?.type ?? 2) === 2;
   const rows = leagueStats.map(([key, label, unit]) => {
     const values = teams.map((t, i) => {
@@ -645,7 +640,6 @@ const pxCore = g => `https://sports.core.api.espn.com/v2/sports/${SPORT[g.league
 const pxWeb = g => `https://site.web.api.espn.com/apis/common/v3/sports/${SPORT[g.league]}/${g.league}`;
 const pxBall = g => fam(g.league) === 'nba';
 const pxBase = g => g.league === 'mlb';
-const pxFamily = league => fam(league) === 'nba' || fam(league) === 'nfl' || league === 'mlb'; // leagues with player streaks
 const PX_LEAGUE = { nba:'NBA', wnba:'WNBA', nfl:'NFL', 'college-football':'FBS', mlb:'MLB' };
 const pxSides = g => [g.away, g.home].filter(Boolean).map(c => ({ id:String(c.team?.id), abbr:c.team?.abbreviation, name:c.team?.displayName, team:c.team }))
   .sort((a, b) => isMine(g.league, b.id) - isMine(g.league, a.id));

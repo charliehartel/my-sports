@@ -5,7 +5,8 @@ test('every league has an adapter with every method', async ({ page }) => {
   await page.route(/espn\.com/, r => r.fulfill({ json:{ events:[] } }));
   await page.goto('/?view=bayarea#/changelog');
   const r = await page.evaluate(() => {
-    const methods = ['game', 'playsTab', 'scoringSummary', 'lastPlays', 'playRow', 'playIds', 'breakStop', 'gamecastLive', 'gamecastCharts', 'gamecastEnd', 'gamecastEmpty', 'summaryTop', 'summaryEnd'];
+    const methods = ['game', 'playsTab', 'scoringSummary', 'lastPlays', 'playRow', 'playIds', 'breakStop', 'gamecastLive', 'gamecastCharts', 'gamecastEnd', 'gamecastEmpty', 'summaryTop', 'summaryEnd',
+      'preview', 'previewTeamStats', 'insightPlayers', 'loadExtras', 'loadPreview'];
     return { leagues:Object.keys(SPORT).map(l => `${l}:${sportOf(l)?.key}`),
       missing:Object.values(SPORT_ADAPTERS).flatMap(a => methods.filter(m => typeof a[m] !== 'function').map(m => `${a.key}.${m}`)),
       none:sportOf('xfl'), boxLabels:Object.keys(SPORT).map(l => sportOrDefaults(l).boxLabel), defaults:sportOrDefaults('xfl') === SPORT_DEFAULTS,
@@ -19,19 +20,56 @@ test('every league has an adapter with every method', async ({ page }) => {
   expect(r.keyStats).toEqual(['football', 'basketball', 'hockey']);
 });
 
+// What each league loads on a game page: the NHL's own API, the PWHL's game center, season stats and game logs for player
+// streaks (pxLoad), the scoreboard's live situation, and players' earlier games for in-game insights
+test('each league loads its own extra game data', async ({ page }) => {
+  await page.route(/espn\.com/, r => r.fulfill({ json:{ events:[] } }));
+  await page.goto('/?view=bayarea#/changelog');
+  const r = await page.evaluate(() => {
+    const calls = [], loaders = ['loadNhlExtra', 'loadPwhlDetails', 'pxLoad', 'loadNhlLeaderRanks'], real = {};
+    for (const n of loaders) { real[n] = window[n]; window[n] = () => { calls.push(n); return Promise.resolve(); }; }
+    const out = {};
+    for (const league of [...Object.keys(SPORT), 'xfl']) {
+      const sport = sportOrDefaults(league), g = { league };
+      calls.length = 0; sport.loadExtras({}, g, 'in', () => {});
+      const extras = calls.join('+');
+      calls.length = 0; sport.loadPreview(g);
+      out[league] = [extras || '-', calls.join('+') || '-', sport.insightLogs ? 'logs' : '-', sport.liveSituation ? 'situation' : '-',
+        sport.previewTeamStats(g).map(x => x[0]).join(',') || '-'].join(' ');
+    }
+    for (const n of loaders) window[n] = real[n];
+    return out;
+  });
+  expect(r).toEqual({
+    nba:'pxLoad pxLoad logs - avgPoints,avgPointsAgainst,threePointFieldGoalPct,avgRebounds',
+    wnba:'pxLoad pxLoad logs - avgPoints,avgPointsAgainst,threePointFieldGoalPct,avgRebounds',
+    nfl:'pxLoad pxLoad logs situation totalPointsPerGame,totalPointsPerGameAllowed,yardsPerGame,yardsPerGameAllowed',
+    'college-football':'pxLoad pxLoad logs situation totalPointsPerGame,totalPointsPerGameAllowed,yardsPerGame,yardsPerGameAllowed',
+    mlb:'pxLoad pxLoad logs situation -',
+    nhl:'loadNhlExtra loadNhlLeaderRanks - - avgGoals,avgGoalsAgainst,powerPlayPct,penaltyKillPct',
+    pwhl:'loadPwhlDetails - - - -',
+    'usa.1':'- - - - -', 'usa.nwsl':'- - - - -', xfl:'- - - - -',
+  });
+});
+
 // The shared game-page code asks the adapter; it doesn't check the league itself
 test('play features, Gamecast and Summary dispatch through the sport adapter, not league checks', () => {
   const fs = require('fs'), path = require('path');
   const read = f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-  const body = (f, name) => { const src = read(f), i = src.search(new RegExp(`^function ${name}\\(`, 'm'));
+  const body = (f, name) => { const src = read(f), i = src.search(new RegExp(`^(async )?function ${name}\\(`, 'm'));
     return i < 0 ? null : src.slice(i, src.indexOf('\n}\n', i)); };
   const checks = [/\bfam\(/, /\bisHockey\(/, /\bisSoccer\(/, /league === '/, /\bpxFamily\(/, /\bfootballGame\(|\bbasketballGame\(|\bhockeyGame\(|\bsoccerGame\(|\bbaseballGame\(/];
   const found = [];
   for (const [f, name] of [['game-tabs.js', 'renderPlays'], ['game-tabs.js', 'scoringSummary'],
     ['gamecast.js', 'lastPlays'], ['gamecast.js', 'recentPlays'], ['game.js', 'playIds'], ['game.js', 'breakInfo'],
-    ['gamecast.js', 'renderGamecast'], ['gamecast.js', 'quickCompare'], ['game-tabs.js', 'renderSummary'], ['game.js', 'tabList']]) {
+    ['gamecast.js', 'renderGamecast'], ['gamecast.js', 'quickCompare'], ['game-tabs.js', 'renderSummary'], ['game.js', 'tabList'],
+    ['previews.js', 'renderPreview'], ['insights.js', 'insightPlayers'], ['game.js', 'wireGame']]) {
     const b = body(f, name);
     if (b == null) found.push(`${name} missing`); else found.push(...checks.filter(re => re.test(b)).map(re => `${name}: ${re}`));
   }
+  // the game loader starts each sport's loads through the adapter
+  const show = body('game.js', 'showGame') || '';
+  found.push(...[/\bloadNhlExtra\(/, /\bloadPwhlDetails\(/, /\bpxLoad\(/, /\bloadGameSituation\(game\)[^\n]*fam\(|fam\([^\n]*loadGameSituation/].filter(re => re.test(show)).map(re => `showGame: ${re}`));
+  if (!show) found.push('showGame missing');
   expect(found).toEqual([]);
 });
