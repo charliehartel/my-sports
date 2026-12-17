@@ -29,6 +29,7 @@
      loadExtras(game, g, state, fail),  start loading the sport's extra game data: the NHL's API, the PWHL's game
                           center, season stats and logs for player streaks
      loadPreview(g),      start loading what the Pregame tab adds when it opens (a promise), or null
+     finalNote(g),        a few words after a final's status on the game page ("5 rounds" after Final/SO), or ''
    }
    The Gamecast and Summary sections are arrays of HTML ('' to skip one), each called when its place on the page comes up.
    Methods call the sport files' functions when they run, so this file can load in any order. */
@@ -39,7 +40,7 @@ const SPORT_DEFAULTS = {
   gamecastLive:() => [], gamecastCharts:() => [], gamecastEnd:() => [], gamecastEmpty:() => '',
   summaryTop:() => [], summaryEnd:() => [],
   preview:() => null, previewTeamStats:() => [], insightPlayers:() => [], insightLogs:false, liveSituation:false,
-  loadExtras:() => {}, loadPreview:() => null,
+  loadExtras:() => {}, loadPreview:() => null, finalNote:() => '',
 };
 // Football, basketball and baseball: player streaks, milestones and the preview from season stats and game logs (pxLoad)
 const PLAYER_STREAKS = {
@@ -110,6 +111,7 @@ const SPORT_ADAPTERS = {
     previewTeamStats:g => g.league === 'nhl' ? [['avgGoals', 'Goals / game'], ['avgGoalsAgainst', 'Goals allowed / game'], ['powerPlayPct', 'Power play', '%'], ['penaltyKillPct', 'Penalty kill', '%']] : [],
     loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(g, state).catch(fail); else if (g.league === 'pwhl') loadPwhlDetails(game, g); },
     loadPreview:g => g.league === 'nhl' ? loadNhlLeaderRanks(g) : null,
+    finalNote:g => { const n = hockeyShootout(hockeyGame(g))?.rounds.length; return n ? `${n} round${n === 1 ? '' : 's'}` : ''; },
   },
   soccer: {
     key:'soccer',

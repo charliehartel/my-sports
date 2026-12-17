@@ -54,6 +54,15 @@ test('decided early: a team that can\'t catch up in the first 3 rounds', async (
     return { over:so.over, winner:so.winner, next:so.next, round:so.round };
   });
   expect(r).toEqual({ over:true, winner:'1', next:null, round:2 }); // 2–0 after two rounds: one shot left can't make it up
+  // Sudden death: the first shooter scoring in round 4 doesn't end it; the other team still shoots
+  const sd = await page.evaluate(() => {
+    const shot = (id, team, goal) => ({ id, kind:goal ? 'goal' : 'shot', team, shootout:true, players:[] });
+    const plays = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => shot(id, i % 2 ? '2' : '1', false));
+    const one = hockeyShootout({ teams:[{ id:'1' }, { id:'2' }], plays:[...plays, shot('g', '1', true)] });
+    const two = hockeyShootout({ teams:[{ id:'1' }, { id:'2' }], plays:[...plays, shot('g', '1', true), shot('h', '2', false)] });
+    return [one.over, one.next, one.round, two.over, two.winner];
+  });
+  expect(sd).toEqual([false, '2', 4, true, '1']);
 });
 
 test('Gamecast and the Summary tab show it; a game without a shootout doesn\'t', async ({ page }) => {
@@ -98,4 +107,20 @@ test('the shootout summary: goalies and shooters, tonight and this season', asyn
   expect(r.full.rows[1]).toBe('GKarel Vejmelka · stopped 3 of 5'); // Utah's players didn't load: tonight only
   expect(r.full.rows[7]).toBe('R3Ivar Stenberg · saved by Karel Vejmelka · first attempt this season✕');
   expect(r.full.rows[5]).toBe('R2Macklin Celebrini · season: 2 for 5✓');
+});
+
+test('a final that went to a shootout says how many rounds', async ({ page }) => {
+  const r = await page.evaluate(s0 => {
+    const s = JSON.parse(JSON.stringify(s0)), comp = s.header.competitions[0];
+    const side = h => comp.competitors.find(c => c.homeAway === h), away = side('away'), home = side('home');
+    const g = { league:'nhl', state:'post', st:{ ...comp.status.type, detail:'Final/SO' }, s, comp, away, home, byId:() => null };
+    view.s = s;
+    const el = document.createElement('div'); el.innerHTML = hero(g);
+    const none = { ...g, s:{ ...s, plays:s.plays.filter(p => Number(p.period?.number) < 5) } };
+    view.s = none.s;
+    const el2 = document.createElement('div'); el2.innerHTML = hero(none);
+    view.s = null;
+    return [el.querySelector('.st').textContent, el2.querySelector('.st').textContent];
+  }, fx);
+  expect(r).toEqual(['Final/SO · 5 rounds', 'Final/SO']);
 });

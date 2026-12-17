@@ -258,10 +258,10 @@ function hockeyShootout(m){
   const second = teams.find(t => t !== first) || null;
   for (const t of [first, second]) if (t) { goals[t] ||= 0; taken[t] ||= 0; }
   const g1 = goals[first], g2 = second ? goals[second] : 0, t1 = taken[first], t2 = second ? taken[second] : 0;
-  // In the first 3 rounds a team is out when its goals plus its shots left can't reach the other's; after that, a round
-  // that ends with one team ahead decides it
+  // In the first 3 rounds a team is out when its goals plus its shots left can't reach the other's. In sudden death
+  // (once either team has started a fourth round), only a finished round with one team ahead decides it.
   const left = t => Math.max(0, 3 - t);
-  const clinched = (t1 <= 3 || t2 <= 3) ? g1 + left(t1) < g2 || g2 + left(t2) < g1 : t1 === t2 && g1 !== g2;
+  const clinched = t1 <= 3 && t2 <= 3 ? g1 + left(t1) < g2 || g2 + left(t2) < g1 : t1 === t2 && g1 !== g2;
   const over = plays.some(p => p.kind === 'shootout-end' || p.kind === 'game-end') || clinched;
   const winner = over && g1 !== g2 ? (g1 > g2 ? first : second) : null;
   const next = over ? null : t2 < t1 ? second : first;
