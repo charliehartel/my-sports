@@ -66,10 +66,7 @@ function loadGamePlayoffRound(game, g){
   }).catch(() => {});
 }
 function playIds(s, league){
-  if (fam(league) === 'nfl') return footballGame({ s, league }).plays.map(p => p.id).filter(id => id != null);
-  if (isSoccer(league)) return soccerGame({ s, league }).plays.map(p => p.id);
-  if (league === 'mlb') return baseballGame({ s, league }).plays.map(p => p.id);
-  return (s.plays || []).map(p => String(p.id));
+  return (sportOf(league)?.playIds || espnPlayIds)(s, league);
 }
 const agoText = ms => { const sec = Math.max(0, Math.round(ms / 1000)); return sec < 60 ? `${sec}s ago` : `${Math.floor(sec / 60)}m ${sec % 60}s ago`; };
 const fmtClock = d => d.toLocaleTimeString([], { hour:'numeric', minute:'2-digit', second:'2-digit' });
@@ -205,51 +202,10 @@ function nhlIntermissionLabel(g){
 }
 function breakInfo(g){
   if (g.state !== 'in') return null;
-  const st = g.st, L = BREAK_SECS[g.league] || (SPORT[g.league] === 'soccer' ? BREAK_SECS.soccer : null);
-  if (!L) return null;
-  if (fam(g.league) === 'nfl') {
-    const stop = footballBreak(footballGame(g), g.league, L);
-    return stop && trackGameBreak(stop);
-  }
-  if (fam(g.league) === 'nba') {
-    const stop = basketballBreak(g, basketballGame(g), L);
-    return stop && trackGameBreak(stop);
-  }
-  if (isSoccer(g.league)) {
-    const stop = soccerBreak(g, soccerGame(g), L);
-    return stop && trackGameBreak(stop);
-  }
-  if (g.league === 'mlb') {
-    const stop = baseballBreak(g, baseballGame(g), L);
-    return stop && trackGameBreak(stop);
-  }
-  const period = g.comp.status?.period || 0;
-  const plays = g.s.plays || [];
-  let last = plays[plays.length - 1];
-  let kind = null, secs = 0;
-  if (st.name === 'STATUS_HALFTIME' && L.half) [kind, secs] = ['Halftime', L.half];
-  else if (endOfPeriod(g)) {
-    if (g.league === 'nhl') {
-      const ot = period >= 3, playoffs = g.s.header?.season?.type === 3;
-      const away = num(scoreOf(g.away?.score)), home = num(scoreOf(g.home?.score));
-      // A tied game can continue after regulation or overtime. The shootout ends a regular-season game.
-      if (ot && (away == null || away !== home || !playoffs && period >= 5)) return null;
-      [kind, secs] = ['Intermission', !ot ? L.period : playoffs ? L.playoffOt : L.ot];
-    } else if (L.period) [kind, secs] = ['Break', L.period];
-  } else if (L.timeout && last) {
-    if (!last.period?.number || !period || last.period.number === period) {
-      secs = timeoutLength(g, plays, last, L.timeout);
-      const caller = secs ? timeoutCaller(g, last)?.team?.abbreviation : '';
-      if (secs) kind = caller ? `${caller} timeout` : 'Timeout';
-      else if (nhlLikelyTvTimeout(g, last)) [kind, secs] = ['TV timeout', L.timeout];
-    }
-  }
-  if (!kind) return null;
-  return trackGameBreak({
-    kind, secs, period, playId:last?.id, wallclockMs:last?.wallclock ? Date.parse(last.wallclock) : null,
-    periodEnd:PERIOD_END_PLAY.test(last?.type?.text || '') &&
-      (!last?.period?.number || !period || Number(last.period.number) === Number(period)),
-  });
+  const L = BREAK_SECS[g.league] || (SPORT[g.league] === 'soccer' ? BREAK_SECS.soccer : null), sport = sportOf(g.league);
+  if (!L || !sport) return null;
+  const stop = sport.breakStop(g, L);
+  return stop && trackGameBreak(stop);
 }
 function trackGameBreak({ kind, secs, period, playId, wallclockMs:wall, periodEnd }){
   // One two-minute warning a half: the same key before and after ESPN logs it, so the clock doesn't restart.

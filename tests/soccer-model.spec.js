@@ -85,12 +85,9 @@ test('soccer feature code reads the soccer model, not ESPN\'s feeds', () => {
   const body = (f, name) => { const src = strip(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')), i = src.search(new RegExp(`^function ${name}\\(`, 'm'));
     return i < 0 ? null : src.slice(i, src.indexOf('\n}\n', i)); };
   const espn = [/\bg\.s\.plays\b/, /\.scoringPlay\b/, /\.type\?\.text/, /\bp\.team\?\.id\b/, /\bclock\?\.displayValue\b/];
-  for (const [f, name] of [['soccer.js', 'soccerPlayRow'], ['soccer.js', 'soccerBreak'], ['insights.js', 'soccerInsights'], ['game-tabs.js', 'soccerScoringSummary']]) {
+  for (const [f, name] of [['soccer.js', 'soccerPlayRow'], ['soccer.js', 'soccerBreak'], ['insights.js', 'soccerInsights'], ['soccer.js', 'soccerScoringSummary'], ['soccer.js', 'soccerPlaysTab']]) {
     const b = body(f, name);
     if (b == null) found.push(`${name} missing`); else found.push(...espn.filter(re => re.test(b)).map(re => `${name}: ${re}`));
   }
-  const tabs = strip(fs.readFileSync(path.join(__dirname, '..', 'js', 'game-tabs.js'), 'utf8')), i = tabs.indexOf('  if (isSoccer(g.league)) {\n    const all');
-  if (i < 0) found.push('play-by-play soccer branch missing');
-  else found.push(...espn.filter(re => re.test(tabs.slice(i, tabs.indexOf('\n  }', i)))).map(re => `play-by-play: ${re}`));
   expect(found).toEqual([]);
 });

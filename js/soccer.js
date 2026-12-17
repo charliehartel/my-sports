@@ -168,3 +168,21 @@ function soccerTeamStats(g, a, h, vars){
   }).join('');
   return rows ? `<div class="box">${cmpHead(g)}<div class="cmp" ${vars}>${rows}</div></div>` : '';
 }
+// The Plays tab: key events, or every commentary line
+function soccerPlaysTab(g, live){
+  const all = soccerGame(g)?.plays || [];
+  if (!all.length) return `<div class="empty">No plays yet.</div>`;
+  // Key events by default; All adds every shot, foul, corner and offside from ESPN's commentary
+  const show = view.soccerShow || 'key', shown = show === 'all' ? all : all.filter(p => p.key);
+  const chips = all.some(p => !p.key) ? `<div class="pchips">${[['key', 'Key events'], ['all', 'All']].map(([k, label]) =>
+    `<button class="chip" data-soccer-show="${k}" aria-pressed="${show === k}">${label}</button>`).join('')}</div>` : '';
+  const list = live ? [...shown].reverse() : shown;
+  return `<div class="box">${chips}${list.length ? `<ul class="plays">${list.map(p => soccerPlayRow(g, p)).join('')}</ul>`
+    : '<div class="empty">No key events yet.</div>'}</div>`;
+}
+// Soccer, from the model: every goal, own goals included (the texts carry the score)
+function soccerScoringSummary(g){
+  const list = (soccerGame(g)?.plays || []).filter(p => p.scoring);
+  if (!list.length) return '';
+  return scoringBox(g, list.map(p => `<li class="scoring"><span class="clk">${esc(soccerClk(p))}</span>${img(teamLogoById(g, p.teamId ?? undefined), '', '')}<span class="txt">${esc(p.text)}</span><span class="scr"></span></li>`).join(''));
+}

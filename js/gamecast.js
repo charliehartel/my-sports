@@ -12,19 +12,12 @@ function renderGamecast(g){
   return parts.filter(Boolean).join('') || (g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable.</div>' : '');
 }
 function lastPlays(g, n){
-  if (fam(g.league) === 'nfl') return footballGame(g).plays.slice(-n).reverse();
-  if (isHockey(g.league)) return (hockeyGame(g)?.plays || []).filter(p => !NHL_SKIP.test(p.label) && p.text).slice(-n).reverse();
-  if (fam(g.league) === 'nba') return (basketballGame(g)?.plays || []).slice(-n).reverse();
-  if (isSoccer(g.league)) return (soccerGame(g)?.plays || []).slice(-n).reverse();
-  if (g.league === 'mlb') return (baseballGame(g)?.plays || []).filter(baseballListed).slice(-n).reverse();
-  return [];
+  return sportOf(g.league)?.lastPlays(g, n) || [];
 }
 function recentPlays(g){
-  const ps = lastPlays(g, 8);
+  const sport = sportOf(g.league), ps = lastPlays(g, 8);
   if (!ps.length) return '';
-  return `<div class="box"><h3>Latest plays <span class="sub">new plays appear automatically</span></h3><ul class="plays">${ps.map(p =>
-    fam(g.league) === 'nfl' ? footballPlayRow(g, p) : isHockey(g.league) ? hockeyPlayRow(g, p) : fam(g.league) === 'nba' ? basketballPlayRow(g, p)
-      : isSoccer(g.league) ? soccerPlayRow(g, p) : baseballPlayRow(g, p)).join('')}</ul></div>`;
+  return `<div class="box"><h3>Latest plays <span class="sub">new plays appear automatically</span></h3><ul class="plays">${ps.map(p => sport.playRow(g, p)).join('')}</ul></div>`;
 }
 function quickCompare(g){
   const [a, h] = orderedTeams(g);

@@ -83,3 +83,35 @@ function baseballBreak(g, m, L){
   return { kind:'Between innings', secs:L.inning, period, playId:last?.id, wallclockMs:last?.wallclockMs ?? null,
     periodEnd:PERIOD_END_PLAY.test(last?.label || '') && (!last?.inning || !period || last.inning === Number(period)) };
 }
+// The Plays tab, from the model: grouped by half-inning, each at-bat expandable to its pitches
+function baseballPlaysTab(g, live){
+  const all = baseballGame(g)?.plays || [];
+  if (!all.length) return `<div class="empty">No plays yet.</div>`;
+  const pitchesByAB = {};
+  all.forEach(p => { if (p.kind === 'pitch' && p.atBatId) (pitchesByAB[p.atBatId] ||= []).push(p.pitch); });
+  const halves = [];
+  all.filter(baseballListed).forEach(p => {
+    const key = `${p.half}-${p.inning}`;
+    let h = halves[halves.length - 1];
+    if (!h || h.key !== key) halves.push(h = { key, label:`${p.half === 'bottom' ? 'Bottom' : 'Top'} ${ordinal(p.inning || 0)}`, items:[] });
+    h.items.push(p);
+  });
+  if (live) { halves.reverse(); halves.forEach(h => h.items.reverse()); }
+  const used = new Set();
+  return `<div class="box">${halves.map(h => `<div class="half">${esc(h.label)}</div><ul class="plays">${h.items.map(p => {
+    const pitches = p.kind === 'result' && p.atBatId && !used.has(p.atBatId) ? (used.add(p.atBatId), pitchesByAB[p.atBatId] || []) : [];
+    const id = 'ab' + p.id;
+    const body = pitches.length
+      ? `<details class="ab" data-id="${esc(id)}" ${view.open.has(id) ? 'open' : ''}><summary>${esc(p.text)} <span class="small">· ${pitches.length} pitch${pitches.length === 1 ? '' : 'es'}</span></summary>
+         <ol class="pitchlist">${pitches.map(pi => `<li>${baseballPitchText(pi)}</li>`).join('')}</ol></details>`
+      : esc(p.text);
+    const logo = isNeutralPlay(p.label, p.text, p.scoring) ? '' : teamLogoById(g, p.teamId ?? undefined);
+    return `<li class="${p.scoring ? 'scoring' : ''}"><span class="clk">${esc(p.outs != null ? p.outs + ' out' : '')}</span>${img(logo, '', '')}<span class="txt">${body}</span><span class="scr">${baseballPlayScore(p)}</span></li>`;
+  }).join('')}</ul>`).join('')}</div>`;
+}
+// Baseball, from the model: each play that scored a run, once
+function baseballScoringSummary(g){
+  const seen = new Set(), list = baseballScoringPlays(baseballGame(g)).filter(p => !seen.has(p.id) && seen.add(p.id));
+  if (!list.length) return '';
+  return scoringBox(g, list.map(p => `<li class="scoring"><span class="clk">${esc(baseballHalf(p))}</span>${img(teamLogoById(g, p.teamId ?? undefined), '', '')}<span class="txt">${esc(p.text)}</span><span class="scr">${baseballPlayScore(p)}</span></li>`).join(''));
+}

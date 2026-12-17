@@ -257,3 +257,32 @@ function footballGame(g){
   const state = g.state ?? model.status.state;
   return g.sit || state !== model.status.state ? { ...model, ...footballLiveData(state, model.plays, g.sit) } : model;
 }
+// The Plays tab: drives, each with its plays (live: newest first, the current drive open)
+function footballPlaysTab(g, live){
+  const m = footballGame(g), drives = live ? [...m.drives].reverse() : m.drives;
+  if (!drives.some(d => d.plays.length) && m.plays.length) {
+    const plays = live ? [...m.plays].reverse() : m.plays;
+    return `<div class="box"><ul class="plays">${plays.map(p => footballPlayRow(g, p)).join('')}</ul></div>`;
+  }
+  if (!drives.length) return `<div class="empty">No plays yet.</div>`;
+  return `<div>${drives.map((dr, i) => {
+    const id = dr.id == null ? `d-index-${live ? drives.length - 1 - i : i}` : 'd' + dr.id;
+    const open = view.open.has(id) || (live && i === 0 && !view.open.has('closed-' + id));
+    const plays = live ? [...dr.plays].reverse() : dr.plays, team = g.byId(dr.teamId)?.team;
+    // A drive that ended in my defense's takeaway: its header takes my team's color
+    const pick = dr.scored ? null : plays.map(p => localTakeaway(g, p)).find(Boolean);
+    return `<details class="drive ${dr.scored ? 'score' : ''}${pick ? ' pick-mine' : ''}" data-id="${esc(id)}" ${open ? 'open' : ''}${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}>
+      <summary>${img(logoOf(team), 'logo', team?.abbreviation)}<div><div class="res">${esc(fbDriveResult(g, dr) || dr.label || dr.result || (dr.current ? 'In progress' : ''))}</div>
+      <div class="ds">${esc([dr.description, dr.start?.spot && 'from ' + dr.start.spot].filter(Boolean).join(' · '))}</div></div><span class="small">${esc(footballQuarter(dr.plays[0]?.period ?? dr.start?.period))}</span></summary>
+      <ul class="plays">${plays.map(p => footballPlayRow(g, p)).join('')}</ul></details>`;
+  }).join('')}</div>`;
+}
+function footballScoringSummary(g){
+  const { scoringPlays } = footballGame(g);
+  if (!scoringPlays.length) return '';
+  return scoringBox(g, scoringPlays.map(p => {
+    const label = FB_SCORE[p.scoringKind] || p.scoringLabel;
+    const tag = label ? `<span class="gstr">${esc(label)}</span>` : '';
+    return `<li class="scoring"><span class="clk">${esc(footballPlayClock(p))}</span>${img(teamLogoById(g, p.scoringTeamId), '', '')}<span class="txt">${tag}${esc(p.text)}</span><span class="scr">${footballPlayScore(p)}</span></li>`;
+  }).join(''));
+}
