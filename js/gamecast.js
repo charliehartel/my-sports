@@ -1,15 +1,13 @@
 /* ---------- Gamecast ---------- */
 function renderGamecast(g){
-  const parts = [];
-  if (fam(g.league) === 'nfl') parts.push(nflField(g), fbInsights(g));
-  if (g.league === 'mlb') parts.push(mlbDiamond(g), baseInsights(g));
-  if (fam(g.league) === 'nba') parts.push(nbaLive(g), ballInsights(g));
-  if (isSoccer(g.league)) parts.push(soccerInsights(g));
-  if (pxFamily(g.league)) parts.push(pxStreaks(g));
-  if (g.league === 'nhl') parts.push(nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g));
-  // the latest plays come right after the live situation; charts follow
-  parts.push(recentPlays(g), fam(g.league) === 'nba' ? nbaShots(g) : '', winProb(g), quickCompare(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', leaders(g));
-  return parts.filter(Boolean).join('') || (g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable.</div>' : '');
+  const sport = sportOrDefaults(g.league);
+  // the live situation and insights, then the latest plays; charts follow
+  const parts = [...sport.gamecastLive(g), recentPlays(g)];
+  parts.push(...sport.gamecastCharts(g));
+  parts.push(winProb(g), quickCompare(g), scoringSummary(g));
+  parts.push(...sport.gamecastEnd(g));
+  parts.push(leaders(g));
+  return parts.filter(Boolean).join('') || sport.gamecastEmpty(g);
 }
 function lastPlays(g, n){
   return sportOf(g.league)?.lastPlays(g, n) || [];
@@ -22,9 +20,7 @@ function recentPlays(g){
 function quickCompare(g){
   const [a, h] = orderedTeams(g);
   if (!a || !h) return '';
-  const want = { nba:['fieldGoalPct', 'threePointFieldGoalPct', 'totalRebounds', 'assists', 'totalTurnovers', 'pointsInPaint', 'fastBreakPoints'],
-                 nfl:['totalYards', 'netPassingYards', 'rushingYards', 'thirdDownEff', 'turnovers', 'possessionTime', 'totalPenaltiesYards'],
-                 hockey:['shotsTotal', 'powerPlayGoals', 'powerPlayOpportunities', 'faceoffPercent', 'hits', 'blockedShots', 'takeaways', 'giveaways', 'penaltyMinutes'] }[isHockey(g.league) ? 'hockey' : fam(g.league)];
+  const want = sportOrDefaults(g.league).keyStats;
   if (!want) return '';
   const rows = want.map(n => {
     const sa = (a.statistics || []).find(s => s.name === n), sh = (h.statistics || []).find(s => s.name === n);

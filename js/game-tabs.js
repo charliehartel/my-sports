@@ -275,7 +275,11 @@ function scoringSummary(g){
 const scoringBox = (g, items) => `<div class="box"><h3>Scoring summary <span class="sub">${esc(g.away?.team?.abbreviation)}–${esc(g.home?.team?.abbreviation)}</span></h3><ul class="plays">${items}</ul></div>`;
 
 function renderSummary(g){
-  return [g.league === 'nhl' ? nhlThreeStars(g) : '', g.league === 'nhl' ? nhlChancesBox(g) : '', g.league === 'nhl' ? nhlInsights(g) : '', fam(g.league) === 'nfl' ? fbInsights(g) : fam(g.league) === 'nba' ? ballInsights(g) : g.league === 'mlb' ? baseInsights(g) : isSoccer(g.league) ? soccerInsights(g) : '', winProb(g), scoringSummary(g), g.league === 'nhl' ? nhlPenaltySummary(g) : '', g.league === 'nhl' ? nhlStreaks(g) : pxFamily(g.league) ? pxStreaks(g) : '', g.league === 'nhl' ? nhlMilestones(g) : '', leaders(g)].filter(Boolean).join('') || `<div class="empty">No summary available.</div>`;
+  const sport = sportOrDefaults(g.league);
+  const parts = [...sport.summaryTop(g), winProb(g), scoringSummary(g)];
+  parts.push(...sport.summaryEnd(g));
+  parts.push(leaders(g));
+  return parts.filter(Boolean).join('') || `<div class="empty">No summary available.</div>`;
 }
 
 /* ---------- Play-by-play ---------- */

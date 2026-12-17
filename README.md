@@ -21,7 +21,7 @@ Game pages read each sport's own model of a game rather than ESPN's reply, so a 
 
 Tests keep every sport's feature code off ESPN's raw plays. The box score and team stats tables every sport shares still read ESPN's reply directly (issue #90, step 3).
 
-`sports.js` holds one adapter per sport family (`sportOf(league)`): its model and the game-page features built on it (Plays tab, scoring summary, latest plays, play ids, break clock). Shared code asks the adapter instead of checking the league, so adding something for one sport means adding it to that sport's adapter and file. Issue #90 step 3 moves the rest of the per-sport checks there.
+`sports.js` holds one adapter per sport family (`sportOf(league)`): its model and the game-page features built on it (Plays tab, scoring summary, latest plays, play ids, break clock), and which sections the Gamecast and Summary tabs show, in order. Sports leave out what they don't have; `SPORT_DEFAULTS` fills in. Shared code asks the adapter instead of checking the league, so adding something for one sport means adding it to that sport's adapter and file. Issue #90 step 3 moves the rest of the per-sport checks there.
 
 The Bay Area view has the Sharks and Sea Lions. NHL pages include the wild-card race and live shot charts. PWHL pages use ESPN for schedules, scores and the clock. For games matched in `data/pwhl-games.json`, the league's Game Center fills in missing box scores, team stats and plays. The map covers the 2026–27 regular season. Run `node scripts/pwhl-games.mjs` to rebuild it from the published schedules.
 
