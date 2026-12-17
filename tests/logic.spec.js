@@ -1961,3 +1961,18 @@ test('team matchup form during a game comes from the teams\' schedules', async (
   expect(r.urls).toEqual(['1/schedule?seasontype=2&season=2025', '1/schedule?seasontype=3&season=2025']);
   expect(r.keys).toEqual(['nhl:2027:1', 'nhl:2025:1']);
 });
+
+test('goalie save-percentage streaks cover the last 3 starts', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const start = (saves, shots) => ({ result:'L', st:{ gameStarted:1, saves, shotsAgainst:shots } });
+    const sv = evs => nhlStreaksFor(evs, true).filter(s => s.kind === 'sv').map(s => `${s.hot ? 'hot' : 'cold'} ${s.text}`);
+    return {
+      cold:sv([start(20, 25), start(22, 25), start(21, 25), start(40, 40), start(40, 40)]), // the two great starts before don't count
+      hot:sv([start(29, 30), start(28, 30), start(28, 30)]),
+      two:sv([start(10, 20), start(10, 20)]),
+    };
+  });
+  expect(r.cold).toEqual(['cold .840 SV% over his last 3 starts']);
+  expect(r.hot).toEqual(['hot .944 SV% over his last 3 starts']);
+  expect(r.two).toEqual([]); // not enough starts yet
+});
