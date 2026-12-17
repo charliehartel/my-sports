@@ -550,7 +550,7 @@ test('home cards show record, division rank and streak from the standings', asyn
     ] } }, { name: 'FBS Independents', standings: { entries: [
       entry('87', 'ND', [{ name: 'overall', summary: '10-2' }, stat('streak', 2, 'W2')]),
     ] } }] };
-    const pick = m => Object.fromEntries([...m].map(([id, { gp, ...v }]) => [id, v])); // gp: see card-standings.spec.js
+    const pick = m => Object.fromEntries([...m].map(([id, { gp, streakCode, ...v }]) => [id, v]));
     const out = { nhl: pick(standingsByTeam('nhl', nhl)), nba: pick(standingsByTeam('nba', nba)), mlb: pick(standingsByTeam('mlb', mlb)), cfb: pick(standingsByTeam('college-football', cfb)) };
     // rendered on a card: future NBA games come without records
     cardStandings.set('nba', { at: Date.now(), value: standingsByTeam('nba', nba) });
@@ -591,7 +591,7 @@ test('home cards show record, division rank and streak from the standings', asyn
   expect(r.cfbCards).toEqual([collegeTeams, collegeTeams]);
   expect(r.pre).toEqual(['LAL14-51st in Pacific · Tied 2 straight', 'GS10-92nd in Pacific · Lost 2 straight']);
   expect(r.nhlRecs).toEqual(['15-6-4, 34 PTS', '12-10-3, 27 PTS']);
-  expect(r.post).toEqual(['LAL14-61st in Pacific · Tied 2 straight', 'GS11-92nd in Pacific · Lost 2 straight']);
+  expect(r.post).toEqual(['LAL14-61st in Pacific · Lost last game', 'GS11-92nd in Pacific · Won last game']);
   expect(r.preseason).toBe(0);
 });
 

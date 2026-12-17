@@ -76,7 +76,13 @@ async function showLeague(league, tab, refresh = false){
     renderLeague();
     const delayed = tab === 'standings' ? lv.standDelayed : isStatsTab(tab) ? lv.statsDelayed : lv.board?.stale;
     if (delayed) $('#updated').textContent = 'ESPN updates delayed'; else setUpdated();
-    if (tab === 'schedule' && lv.board?.games.some(g => g.state === 'in')) schedule(() => showLeague(league, tab, true), 30e3);
+    if (tab === 'schedule') {
+      const board = lv.board;
+      const boardActive = () => active() && lv.board === board;
+      const redraw = () => { if (boardActive()) renderLeague(); };
+      fillCardStandings(board.games, { active:boardActive, redraw, includeSoccerForm:false }).then(changed => { if (changed) redraw(); });
+      if (board.games.some(g => g.state === 'in')) schedule(() => showLeague(league, tab, true), 30e3);
+    }
   } catch (e) {
     if (!active()) return;
     $('#app').innerHTML = `${leagueHead(lv)}<div class="err">Couldn't load ${esc(leagueName(league))} ${esc(tab)} (${esc(e.message)}). Pull to refresh or tap ↻.</div>`;
