@@ -651,3 +651,6 @@ table.roster td:not(:first-child),table.roster th:not(:first-child){text-align:l
 .so-mark{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font-weight:800;font-size:14px}
 .so-goal{background:color-mix(in srgb,var(--good) 20%,transparent);color:var(--good)}
 .so-miss{background:color-mix(in srgb,var(--live) 15%,transparent);color:var(--live)}
+.so-h{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:10px 0 4px;font-weight:600}
+.so-list li.scoring .small{font-weight:400}
+.so-h .small{text-transform:none;letter-spacing:0;margin-left:6px;font-weight:500}

@@ -43,10 +43,7 @@ test('the shootout box, round by round', async ({ page }) => {
   expect(end.status).toBe('SJ wins 2–1 in 5 rounds');
   expect(end.grid).toEqual(['SJ x G x x G 2', 'UTA G x x x x 1']);
   expect(end.now).toBeNull();
-  expect(end.list[0]).toBe('R1Vincent Trocheck✓');
-  expect(end.list[1]).toBe('R1Adam Gaudette · saved by Karel Vejmelka');
-  expect(end.list.at(-1)).toBe('R5Mason Marchment✓');
-  expect(end.list[2]).toBe('R2Clayton Keller · missed'); // a miss never reached the goalie
+  expect(end.list).toEqual([]); // the attempts are in the shootout summary
 });
 
 test('decided early: a team that can\'t catch up in the first 3 rounds', async ({ page }) => {
@@ -70,4 +67,35 @@ test('Gamecast and the Summary tab show it; a game without a shootout doesn\'t',
     return out;
   }, fx);
   expect(r).toEqual({ summary:true, gamecast:true, none:false });
+});
+
+// The shootout summary after the scoring summary: goalies, then every shooter, with season shootout numbers when the
+// teams' player stats have loaded
+test('the shootout summary: goalies and shooters, tonight and this season', async ({ page }) => {
+  const r = await page.evaluate(s0 => {
+    const s = JSON.parse(JSON.stringify(s0)), comp = s.header.competitions[0];
+    const side = h => comp.competitors.find(c => c.homeAway === h), away = side('away'), home = side('home');
+    const g = { league:'nhl', state:'post', st:comp.status.type, s, comp, away, home, byId:id => [away, home].find(c => String(c.team.id) === String(id)) };
+    const read = () => { const el = document.createElement('div'); el.innerHTML = hockeyShootoutSummary(g);
+      return { status:el.querySelector('h3 .sub')?.textContent, rows:[...el.querySelectorAll('li')].map(li => li.textContent.replace(/\s+/g, ' ').trim()) }; };
+    view.s = s; view.nx = null;
+    const bare = read();
+    // season stats as ESPN's team player stats give them (vals by stat name)
+    const row = (id, vals) => ({ id, vals:Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, { value:v, displayValue:String(v) }])) });
+    view.nx = { players:{ 18:{ goalTending:[row('4697394', { shootoutSaves:14, shootoutShotsAgainst:16, shootoutSavePct:'.875' })],
+      skaters:[row('5206628', { shootoutAttempts:5, shootoutGoals:2 }), row('5361709', { shootoutAttempts:0, shootoutGoals:0 })] } } };
+    const full = read();
+    view.nx = null; view.s = null;
+    return { bare, full, ids:hockeyShootout(hockeyGame(g)).goalies };
+  }, fx);
+  expect(r.bare.status).toBe('SJ wins 2–1 in 5 rounds');
+  expect(r.bare.rows.slice(0, 2)).toEqual(['GYaroslav Askarov · stopped 4 of 5', 'GKarel Vejmelka · stopped 3 of 5']); // away first: SJ's goalie
+  expect(r.bare.rows[2]).toBe('R1Vincent Trocheck✓');
+  expect(r.bare.rows[3]).toBe('R1Adam Gaudette · saved by Karel Vejmelka✕');
+  expect(r.bare.rows[4]).toBe('R2Clayton Keller · missed✕'); // a miss never reached the goalie
+  expect(r.bare.rows.length).toBe(12);
+  expect(r.full.rows[0]).toBe('GYaroslav Askarov · stopped 4 of 5 · season: 14 of 16 (.875)');
+  expect(r.full.rows[1]).toBe('GKarel Vejmelka · stopped 3 of 5'); // Utah's players didn't load: tonight only
+  expect(r.full.rows[7]).toBe('R3Ivar Stenberg · saved by Karel Vejmelka · first attempt this season✕');
+  expect(r.full.rows[5]).toBe('R2Macklin Celebrini · season: 2 for 5✓');
 });
