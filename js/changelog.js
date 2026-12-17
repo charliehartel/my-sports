@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-16', title:'Goalie save percentage over the last 3 starts', by:['Kelly'], area:'Previews', prs:[0],
+  { date:'2026-12-16', title:'Goalie save percentage over the last 3 starts', by:['Kelly'], area:'Previews', prs:[146],
     why:'Five starts reached back too far to say whether a goalie is hot or cold right now.',
     changes:['Hot and cold goalie lines use save percentage over the last 3 starts instead of 5.'] },
   { date:'2026-12-14', title:'No repeated insight about finishing and goaltending', by:['Kelly'], area:'Games', prs:[143],
