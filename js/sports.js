@@ -30,6 +30,11 @@
                           center, season stats and logs for player streaks
      loadPreview(g),      start loading what the Pregame tab adds when it opens (a promise), or null
      finalNote(g),        a few words after a final's status on the game page ("5 rounds" after Final/SO), or ''
+     The team overview:
+     overviewLeaders,     its season leader tiles: [ESPN stat group, stat, label]
+     streakCandidates(league, players), the players whose recent games it checks for streaks (players: stat groups)
+     streakRows(log, candidate), a candidate's streaks from his game log
+     teamStreaks(league, id, finals, refresh, active), optional: the sport's own streak loader (soccer: from match data)
    }
    The Gamecast and Summary sections are arrays of HTML ('' to skip one), each called when its place on the page comes up.
    Methods call the sport files' functions when they run, so this file can load in any order. */
@@ -41,9 +46,12 @@ const SPORT_DEFAULTS = {
   summaryTop:() => [], summaryEnd:() => [],
   preview:() => null, previewTeamStats:() => [], insightPlayers:() => [], insightLogs:false, liveSituation:false,
   loadExtras:() => {}, loadPreview:() => null, finalNote:() => '',
+  overviewLeaders:[], streakCandidates:() => [], streakRows:() => [],
 };
 // Football, basketball and baseball: player streaks, milestones and the preview from season stats and game logs (pxLoad)
 const PLAYER_STREAKS = {
+  streakCandidates:(league, players) => pxStreakCandidates(league, players),
+  streakRows:(log, c) => c.role === 'sp' ? pitchingStreaks(log) : pxStreakRows(log, c),
   preview:g => pxPreview(g),
   loadExtras:(game, g, state, fail) => { pxLoad(g).catch(fail); },
   loadPreview:g => pxLoad(g),
@@ -70,6 +78,7 @@ const SPORT_ADAPTERS = {
     ...PLAYER_STREAKS,
     previewTeamStats:() => [['totalPointsPerGame', 'Points / game'], ['totalPointsPerGameAllowed', 'Points allowed / game'], ['yardsPerGame', 'Yards / game'], ['yardsPerGameAllowed', 'Yards allowed / game']],
     insightPlayers:g => fbInsightPlayers(g),
+    overviewLeaders:[['passing', 'passingYards', 'Passing yards'], ['rushing', 'rushingYards', 'Rushing yards'], ['receiving', 'receivingYards', 'Receiving yards']],
     liveSituation:true,
   },
   basketball: {
@@ -89,6 +98,7 @@ const SPORT_ADAPTERS = {
     ...PLAYER_STREAKS,
     previewTeamStats:() => [['avgPoints', 'Points / game'], ['avgPointsAgainst', 'Points allowed / game'], ['threePointFieldGoalPct', '3-point shooting', '%'], ['avgRebounds', 'Rebounds / game']],
     insightPlayers:g => ballInsightRows(g).filter(r => r.value >= r.min * .75).map(r => r.id),
+    overviewLeaders:[['game', 'avgPoints', 'Points per game'], ['game', 'avgRebounds', 'Rebounds per game'], ['game', 'avgAssists', 'Assists per game']],
   },
   hockey: {
     key:'hockey',
@@ -112,6 +122,10 @@ const SPORT_ADAPTERS = {
     loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(g, state).catch(fail); else if (g.league === 'pwhl') loadPwhlDetails(game, g); },
     loadPreview:g => g.league === 'nhl' ? loadNhlLeaderRanks(g) : null,
     finalNote:g => { const n = hockeyShootout(hockeyGame(g))?.rounds.length; return n ? `${n} round${n === 1 ? '' : 's'}` : ''; },
+    // the NHL's (the PWHL has no player stats from ESPN)
+    overviewLeaders:[['team', 'points', 'Points'], ['team', 'goals', 'Goals'], ['team', 'assists', 'Assists']],
+    streakCandidates:(league, players) => [...nhlScorers(players).slice(0, 8).map((p, i) => ({ p, rank:i + 1 })), ...nhlGoaliesWithGames(players).map(p => ({ p, goalie:true }))],
+    streakRows:(log, c) => nhlStreaksFor(log, c.goalie, c.rank),
   },
   soccer: {
     key:'soccer',
@@ -123,6 +137,7 @@ const SPORT_ADAPTERS = {
     playIds:(s, league) => soccerGame({ s, league }).plays.map(p => p.id),
     breakStop:(g, L) => soccerBreak(g, soccerGame(g), L),
     boxLabel:'Lineups',
+    teamStreaks:(league, id, finals, refresh, active) => soccerOverviewStreaks(league, id, finals, refresh, active),
     gamecastLive:g => [soccerInsights(g)],
     summaryTop:g => [soccerInsights(g)],
   },
@@ -141,6 +156,7 @@ const SPORT_ADAPTERS = {
     summaryEnd:g => [pxStreaks(g)],
     ...PLAYER_STREAKS,
     insightPlayers:g => baseInsightRows(g).filter(r => r.value >= r.min).map(r => r.id),
+    overviewLeaders:[['batting', 'homeRuns', 'Home runs'], ['batting', 'RBIs', 'RBIs'], ['pitching', 'strikeouts', 'Strikeouts']],
     liveSituation:true,
   },
 };
