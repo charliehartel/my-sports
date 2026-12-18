@@ -970,7 +970,7 @@ async function loadTeamStats(tview, base, maxAge){
   const get = async (y) => {
     const q = `?seasontype=${tview.stype}` + (y ? `&season=${y}` : '');
     const [st, pl, sc] = await Promise.all([getJSON(`${base}/statistics${q}`), getTeamPlayers(base, q, maxAge),
-      fam(tview.league) === 'nba' ? teamSchedule(`${base}/schedule${q}`, tview.id, maxAge).then(snap => snap.value).catch(() => null) : null]);
+      sportOrDefaults(tview.league).pointsFromSchedule ? teamSchedule(`${base}/schedule${q}`, tview.id, maxAge).then(snap => snap.value).catch(() => null) : null]);
     let pf = 0, pa = 0, n = 0, lastGame = null;
     for (const e of sc?.events || []) {
       const c = e.competitions?.[0];
@@ -1001,14 +1001,15 @@ async function loadTeamStats(tview, base, maxAge){
   tview.players = d.pl;
   tview.nba = null;
   tview.nhlL = null;
-  tview.ranksLoading = tview.league === 'nhl' || (tview.league === 'nba' && tview.stype === 2);
+  const ranks = leagueOf(tview.league).leagueRanks;
+  tview.ranksLoading = ranks === 'nhlApi' || (ranks === 'nbaStats' && tview.stype === 2);
   const cats = (d.pl.results || []).filter(c => (c.leaders || []).length).map(c => c.name);
   if (!cats.includes(tview.cat)) { tview.cat = cats[0] || null; tview.sort = null; }
 }
 
 async function loadTeamRanks(team, active){
   try {
-    if (team.league === 'nba') team.nba = await nbaLeague(team.statSeason, team.id, team.stats);
+    if (leagueOf(team.league).leagueRanks === 'nbaStats') team.nba = await nbaLeague(team.statSeason, team.id, team.stats);
     else team.nhlL = await nhlLeague(team.statSeason, team.stype);
   } catch {
     // The team stats can still be shown without league ranks.
@@ -1058,7 +1059,7 @@ function renderTeam(){
   document.title = `${t.displayName} · ${APP_NAME}`;
   const body = tview.tab === 'overview' ? renderTeamOverview() : tview.tab === 'schedule' ? renderTeamSchedule() : tview.tab === 'standings' ? renderStandings()
     : tview.tab === 'news' ? newsBlock({ team:myTeamKey(), limit:200 }) : tview.tab === 'roster' ? renderRoster(tview)
-    : league === 'pwhl' ? '<div class="empty">Season stats are unavailable.</div>' : renderTeamStatsPage();
+    : !leagueOf(league).seasonStats ? '<div class="empty">Season stats are unavailable.</div>' : renderTeamStatsPage();
   $('#app').innerHTML = `${backLink()}
     <div class="team-hero team-banner" style="${bannerStyle(t, tview.altColor)}">
       ${img(logoOf(t), 'tlogo lhlogo', t.abbreviation)}
@@ -1068,7 +1069,7 @@ function renderTeam(){
     <div class="tabs" role="tablist">
       ${local ? `<a class="tab" role="tab" href="${href}" aria-selected="${tview.tab === 'overview'}">Overview</a>` : ''}
       <a class="tab" role="tab" href="${href}${local ? '/schedule' : ''}" aria-selected="${tview.tab === 'schedule'}">Schedule</a>
-      ${league === 'pwhl' ? '' : `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/stats" aria-selected="${tview.tab === 'stats'}">Team Stats</a>`}
+      ${!leagueOf(league).seasonStats ? '' : `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/stats" aria-selected="${tview.tab === 'stats'}">Team Stats</a>`}
       <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/standings" aria-selected="${tview.tab === 'standings'}">Standings</a>
       ${myTeamKey() ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/news" aria-selected="${tview.tab === 'news'}">News</a>` : ''}
       ${hasRoster(league) ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/roster" aria-selected="${tview.tab === 'roster'}">Roster</a>` : ''}

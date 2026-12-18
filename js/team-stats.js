@@ -13,76 +13,19 @@ function teamTiles(){
   const fix = (x, n=1) => x == null || !isFinite(x) ? null : x.toFixed(n);
   const L = tview.league, tiles = [];
   const add = (label, value, tip='') => { if (value != null && value !== '') tiles.push({ label, value, tip }); };
-  if (fam(L) === 'nba') {
-    const o = S.offensive || {};
-    const tot = n => o[n]?.value;
-    const poss = tot('fieldGoalsAttempted') + 0.44 * tot('freeThrowsAttempted') - tot('offensiveRebounds') + tot('turnovers');
-    add('Points / game', d(S, 'offensive', 'avgPoints'));
-    if (pp) { add('Allowed / game', fix(pp.pa)); add('Point diff / game', (pp.pf - pp.pa >= 0 ? '+' : '') + fix(pp.pf - pp.pa)); }
-    add('Offensive rating', fix(100 * tot('points') / poss), 'Points per 100 possessions (estimated from season totals)');
-    add('True shooting %', fix(100 * tot('points') / (2 * (tot('fieldGoalsAttempted') + 0.44 * tot('freeThrowsAttempted')))));
-    add('eFG%', fix(100 * (tot('fieldGoalsMade') + 0.5 * tot('threePointFieldGoalsMade')) / tot('fieldGoalsAttempted')));
-    add('3P%', d(S, 'offensive', 'threePointFieldGoalPct'));
-    add('3PA / game', d(S, 'offensive', 'avgThreePointFieldGoalsAttempted'));
-    add('Assists / game', d(S, 'offensive', 'avgAssists'));
-    add('Rebounds / game', d(S, 'general', 'avgRebounds'));
-    add('Turnover %', fix(100 * tot('turnovers') / poss), 'Turnovers per 100 possessions');
-    add('AST/TO', d(S, 'general', 'assistTurnoverRatio'));
-  } else if (fam(L) === 'nfl') {
-    const gp = v(S, 'passing', 'teamGamesPlayed') || v(S, 'general', 'gamesPlayed');
-    add('Points / game', d(S, 'scoring', 'totalPointsPerGame'));
-    add('Allowed / game', d(O, 'scoring', 'totalPointsPerGame'));
-    add('Yards / game', fix(v(S, 'rushing', 'totalYards') / gp));
-    add('Allowed yds / game', fix(v(O, 'rushing', 'totalYards') / gp));
-    add('Yards / play', fix(v(S, 'rushing', 'totalYards') / v(S, 'rushing', 'totalOffensivePlays'), 2));
-    add('Allowed yds / play', fix(v(O, 'rushing', 'totalYards') / v(O, 'rushing', 'totalOffensivePlays'), 2));
-    add('3rd down %', fix(v(S, 'miscellaneous', 'thirdDownConvPct')));
-    add('Red zone TD %', fix(v(S, 'miscellaneous', 'redzoneTouchdownPct')));
-    add('Turnover margin', d(S, 'miscellaneous', 'turnOverDifferential'));
-    add('Sacks / allowed', v(S, 'defensive', 'sacks') != null ? `${d(S, 'defensive', 'sacks')} / ${d(S, 'passing', 'sacks')}` : null);
-  } else if (L === 'nhl') {
-    // values and NHL ranks from every team's season stats (1st = best; for allowed, against and PIM, 1st = fewest)
-    const lg = tview.nhlL, me = lg?.[String(tview.id)];
-    const gp = v(S, 'general', 'games'), own = me || {
-      gpg:v(S, 'offensive', 'goals') / gp, gaa:v(S, 'defensive', 'avgGoalsAgainst'), diff:v(S, 'offensive', 'goals') - v(S, 'defensive', 'goalsAgainst'),
-      spg:v(S, 'offensive', 'shotsTotal') / gp, sapg:v(S, 'defensive', 'shotsAgainst') / gp, sh:v(S, 'offensive', 'shootingPct'), sv:v(S, 'defensive', 'savePct'),
-      pp:v(S, 'offensive', 'powerPlayPct'), pk:v(S, 'defensive', 'penaltyKillPct'), fo:v(S, 'offensive', 'faceoffPercent'), pim:v(S, 'penalties', 'penaltyMinutes') / gp };
-    const t = (label, k, value, tip = '') => { if (value != null && value !== '' && !/NaN|undefined/.test(String(value))) tiles.push({ label, value, tip, rk:nhlRank(lg, tview.id, k) }); };
-    t('Goals / game', 'gpg', fix(own.gpg, 2));
-    t('Allowed / game', 'gaa', fix(own.gaa, 2));
-    t('Goal diff', 'diff', own.diff == null || !isFinite(own.diff) ? null : (own.diff > 0 ? '+' : '') + Math.round(own.diff));
-    t('Shots / game', 'spg', fix(own.spg, 1));
-    t('Shots against / game', 'sapg', fix(own.sapg, 1));
-    t('Shooting %', 'sh', fix(own.sh, 1));
-    t('Save %', 'sv', own.sv == null || !isFinite(own.sv) ? null : own.sv.toFixed(3).replace(/^0/, ''));
-    t('Power play %', 'pp', fix(own.pp, 1));
-    t('Penalty kill %', 'pk', fix(own.pk, 1));
-    t('Faceoff %', 'fo', fix(own.fo, 1));
-    t('PIM / game', 'pim', fix(own.pim, 1), 'Penalty minutes per game; ranked from fewest');
-  } else {
-    const g = v(S, 'batting', 'teamGamesPlayed');
-    add('Runs / game', fix(v(S, 'batting', 'runs') / g, 2));
-    add('Allowed / game', fix(v(S, 'pitching', 'runs') / g, 2));
-    add('AVG / OBP / SLG', [d(S, 'batting', 'avg'), d(S, 'batting', 'onBasePct'), d(S, 'batting', 'slugAvg')].every(Boolean) ? `${d(S, 'batting', 'avg')} / ${d(S, 'batting', 'onBasePct')} / ${d(S, 'batting', 'slugAvg')}` : null);
-    add('OPS', d(S, 'batting', 'OPS'));
-    add('Home runs', d(S, 'batting', 'homeRuns'));
-    add('Stolen bases', d(S, 'batting', 'stolenBases'));
-    add('ERA', d(S, 'pitching', 'ERA'));
-    add('WHIP', d(S, 'pitching', 'WHIP'));
-    add('K / 9', d(S, 'pitching', 'strikeoutsPerNineInnings'));
-    add('Fielding %', d(S, 'fielding', 'fieldingPct'));
-  }
+  sportOrDefaults(L).teamTiles({ S, O, pp, v, d, fix, add, tiles });
   return tiles;
 }
 function renderTeamStatsPage(){
-  if (isSoccer(tview.league)) return renderSoccerStats();
+  const own = sportOrDefaults(tview.league).teamStatsPage;
+  if (own) return own();
   const r = tview.stats?.results || {};
   const cats = r.stats?.categories || [];
   const opp = statIndex(r.opponent);
   const tiles = teamTiles();
   const toolbar = `<div class="toolbar">${seasonSelect(tview.statCurrent, tview.statSeason)}
     <span class="pchips" style="margin:0">${[[2, 'Regular season'], [3, 'Playoffs']].map(([v, l]) => `<button class="chip" data-stype="${v}" aria-pressed="${tview.stype === v}">${l}</button>`).join('')}</span></div>${tview.note ? `<div class="note" style="margin:0 0 12px">${esc(tview.note)}</div>` : ''}`;
-  const overall = tview.league === 'nba' ? nbaOverall() : `<div class="box"><h3>Overall <span class="sub">${esc(seasonLabel(tview.league, tview.statSeason))} ${tview.stype === 3 ? 'playoffs' : 'regular season'}</span></h3>
+  const overall = leagueOf(tview.league).leagueRanks === 'nbaStats' ? nbaOverall() : `<div class="box"><h3>Overall <span class="sub">${esc(seasonLabel(tview.league, tview.statSeason))} ${tview.stype === 3 ? 'playoffs' : 'regular season'}</span></h3>
     ${tiles.length ? `<div class="tiles">${tiles.map(t => t.rk ? rankTile(t.label, t.value, t.rk, t.tip) : `<div class="tile" title="${esc(t.tip)}"><div class="tv num">${esc(t.value)}</div><div class="tl">${esc(t.label)}</div></div>`).join('')}</div>` : '<div class="empty">No team stats yet.</div>'}
     ${tiles.some(t => t.rk) ? `<div class="note">Ranks are among all ${Object.keys(tview.nhlL || {}).length} NHL teams; for goals allowed, shots against and penalty minutes, 1st is the fewest.</div>` : ''}
     </div>`;
@@ -111,7 +54,7 @@ function playerColumns(cat, rows){
     rows.forEach(r => Object.values(r.vals).forEach(s => { if (!seen.has(s.name) && !/^(isQualified|teamGamesPlayed)$/.test(s.name)) seen.set(s.name, { key:s.name, label:s.abbreviation || s.shortDisplayName || s.name, tip:s.displayName || s.description || '' }); }));
     return [...seen.values()];
   }
-  const spec = PLAYER_COLS[fam(L)]?.[cat.name];
+  const spec = PLAYER_COLS[SPORT[L]]?.[cat.name];
   if (!spec) { tview.allCols = true; return playerColumns(cat, rows); }
   return spec.map(x => {
     const [k, label] = x.split(':');
