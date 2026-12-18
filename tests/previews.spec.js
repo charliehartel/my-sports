@@ -90,3 +90,38 @@ for (const [league, id, rankLeague] of [['nba', '9', 'NBA'], ['nfl', '25', 'NFL'
     if (league !== 'college-football') await expect(box('Milestones')).not.toContainText('Checking career totals', { timeout: 60_000 });
   });
 }
+
+// Football's box score lists a player only once he has a stat, so early in a game most of a team is missing from it.
+// The Streaks box shows a football team's streak players anyway (except those ruled out); after the game, and in
+// basketball, whose box score lists everyone dressed, it still goes by the box score.
+test('in-game streaks: football players show before they have a stat', async ({ page }) => {
+  await page.route(/espn\.com/, r => r.fulfill({ json:{ events:[] } }));
+  await page.goto('/?view=bayarea#/changelog');
+  await page.waitForFunction(() => typeof pxStreaks === 'function');
+  const r = await page.evaluate(() => {
+    const row = (id, name, vals) => ({ id, name, pos:'', vals:Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, { value:v, displayValue:String(v) }])) });
+    const games = st => Array.from({ length:5 }, () => ({ st }));
+    const team = (id, abbr) => ({ team:{ id, abbreviation:abbr, displayName:abbr } });
+    const sides = { away:team('24', 'LAC'), home:team('25', 'SF') };
+    const qb = row('1', 'Brock Purdy', { passingYards:3000 }), rb = row('2', 'Christian McCaffrey', { rushingYards:900, gamesPlayed:10 }), hurt = row('3', 'Hurt Receiver', { receivingYards:800, gamesPlayed:10 });
+    view.px = { done:true, playerErrors:new Set(), players:{ 25:{ passing:[qb], rushing:[rb], receiving:[hurt] }, 24:{} },
+      logs:{ 1:games({ passingYards:320, passingTouchdowns:2, interceptions:0 }), 2:games({ rushingYards:120, rushingTouchdowns:1 }), 3:games({ receivingYards:110, receivingTouchdowns:1 }) } };
+    const box = athletes => ({ players:[{ team:{ id:'25' }, statistics:[{ name:'rushing', keys:['rushingYards'], athletes }] }] });
+    const injuries = [{ team:{ id:'25' }, injuries:[{ athlete:{ id:'3' }, status:'Out' }] }];
+    const render = (league, state, athletes) => {
+      const g = { league, state, ...sides, s:{ boxscore:box(athletes), injuries } };
+      const el = document.createElement('div'); el.innerHTML = pxStreaks(g);
+      return [...el.querySelectorAll('.pvl li')].map(li => ({ name:li.querySelector('.nm').textContent, text:li.textContent.replace(/\s+/g, ' ').trim() }));
+    };
+    const mac = [{ athlete:{ id:'2' }, stats:['14'] }];
+    const out = { live:render('nfl', 'in', []), liveSome:render('nfl', 'in', mac), final:render('nfl', 'post', mac) };
+    view.px = null;
+    return out;
+  });
+  // nobody on the 49ers' offense has a stat yet: Purdy and McCaffrey still show; the receiver ruled out doesn't
+  expect(r.live.map(x => x.name)).toEqual(['Brock Purdy', 'Christian McCaffrey']);
+  expect(r.live[0].text).toContain('0 passing yards so far tonight');
+  expect(r.liveSome[1].text).toContain('14 rushing yards so far tonight');
+  // after the game, a player with no stat line didn't play
+  expect(r.final.map(x => x.name)).toEqual(['Christian McCaffrey']);
+});

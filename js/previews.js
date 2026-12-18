@@ -546,8 +546,12 @@ function nhlStreaks(g){
     const rows = [];
     nhlSkaters(t.id).slice(0, 8).forEach((p, i) => { for (const s2 of nhlStreaksFor(x.logs[p.id], false, i + 1)) rows.push({ name:p.name, pos:p.pos, id:String(p.id), ...s2 }); });
     for (const a of nhlStreakGoalies(g, t)) for (const s2 of nhlStreaksFor(x.logs[a.id], true)) rows.push({ name:a.name, pos:'G', id:a.id, ...s2 });
-    // once the game is on, only players who are playing tonight
-    const shown = pre ? rows : rows.filter(r => tonight[r.id]);
+    // Once the game is on, only players who are playing tonight. Basketball's and baseball's box scores list everyone
+    // dressed or in the lineup; football's lists a player only once he has a stat, so during a game a football player
+    // shows unless he's ruled out (afterward, one with no stat line didn't play).
+    const boxListsEveryone = pxBall(g) || pxBase(g), live = g.state === 'in';
+    const playing = id => tonight[id] || (!boxListsEveryone && live && !out.has(id));
+    const shown = pre ? rows : rows.filter(r => playing(r.id));
     if (!shown.length) return `<div class="empty">No notable streaks${pre ? '' : ' among tonight’s players'}.</div>`;
     shown.sort((a, b) => b.hot - a.hot);
     // one row per player and kind (hot or cold), each streak on its own line with what tonight has done to it
@@ -954,15 +958,19 @@ function pxStreaks(g){
       const key = c.p.id + '|' + s2.text;
       if (!seenRow.has(key)) { seenRow.add(key); rows.push({ name:c.p.name, pos:c.p.pos, id:String(c.p.id), ...s2 }); }
     }
-    // once the game is on, only players who are playing tonight
-    const shown = pre ? rows : rows.filter(r => tonight[r.id]);
+    // Once the game is on, only players who are playing tonight. Basketball's and baseball's box scores list everyone
+    // dressed or in the lineup; football's lists a player only once he has a stat, so during a game a football player
+    // shows unless he's ruled out (afterward, one with no stat line didn't play).
+    const boxListsEveryone = pxBall(g) || pxBase(g), live = g.state === 'in';
+    const playing = id => tonight[id] || (!boxListsEveryone && live && !out.has(id));
+    const shown = pre ? rows : rows.filter(r => playing(r.id));
     if (!shown.length) return `<div class="empty">No notable streaks${pre ? '' : ' among tonight’s players'}.</div>`;
     shown.sort((a, b) => b.hot - a.hot);
     const players = [];
     for (const r of shown) { const have = players.find(p2 => p2.id === r.id && p2.hot === r.hot); have ? have.list.push(r) : players.push({ ...r, list:[r] }); }
     return `<ul class="pvl">${players.map(pl => {
       const lines = pl.list.map(r => {
-        const tn = pre ? null : pxStreakTonight(g, t.id, r, tonight[r.id]);
+        const tn = pre ? null : pxStreakTonight(g, t.id, r, tonight[r.id] || (playing(r.id) ? {} : null));
         return `<div class="meta">${esc(r.text)}${pre ? '' : ' coming into tonight'}${tn ? ` <span class="tagx ${tn.cls}">${esc(tn.text)}</span>` : ''}</div>`;
       }).join('');
       return `<li><div class="top"><span class="tagx ${pl.hot ? 'hot' : 'cold'}">${pl.hot ? 'Hot' : 'Cold'}</span><span class="nm">${esc(pl.name)}</span><span class="small">${esc(pl.pos || '')}</span>${pre && out.has(pl.id) ? '<span class="tagx out">Out</span>' : ''}</div>${lines}</li>`;
