@@ -25,7 +25,7 @@ async function loadStandings(ctx, refresh){
   let d = await getS(ctx.standSeason);
   let year = ctx.standSeason || d.season?.year;
   ctx.standNote = '';
-  if (!ctx.standSeason && year && ctx.league !== 'pwhl') {
+  if (!ctx.standSeason && year && leagueOf(ctx.league).standingsBySeason) {
     // ask for the season explicitly (the default can mix seasons in the offseason)
     const cur = await getS(year).catch(() => null);
     if (cur && played(cur)) d = cur;

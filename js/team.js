@@ -13,8 +13,8 @@ let tview = { league:null, id:null, tab:'schedule', season:null, info:null, sche
 
 // Curated player columns: "name" or "name:Label". Derived columns start with "=".
 const PLAYER_COLS = {
-  nba:{ game:['gamesPlayed:GP','avgMinutes:MIN','avgPoints:PTS','avgRebounds:REB','avgAssists:AST','avgSteals:STL','avgBlocks:BLK','avgTurnovers:TO','fieldGoalPct:FG%','threePointFieldGoalPct:3P%','freeThrowPct:FT%','avgThreePointFieldGoalsMade:3PM','=ts:TS%','=efg:eFG%'] },
-  nfl:{
+  basketball:{ game:['gamesPlayed:GP','avgMinutes:MIN','avgPoints:PTS','avgRebounds:REB','avgAssists:AST','avgSteals:STL','avgBlocks:BLK','avgTurnovers:TO','fieldGoalPct:FG%','threePointFieldGoalPct:3P%','freeThrowPct:FT%','avgThreePointFieldGoalsMade:3PM','=ts:TS%','=efg:eFG%'] },
+  football:{
     passing:['gamesPlayed:GP','completions:CMP','passingAttempts:ATT','completionPct:CMP%','passingYards:YDS','yardsPerPassAttempt:Y/A','=anya:ANY/A','passingTouchdowns:TD','interceptions:INT','sacks:SACK','QBRating:RTG','adjQBR:QBR'],
     rushing:['gamesPlayed:GP','rushingAttempts:CAR','rushingYards:YDS','yardsPerRushAttempt:AVG','rushingTouchdowns:TD','longRushing:LNG','rushingBigPlays:BIG','rushingFirstDowns:1D','rushingFumblesLost:FL'],
     receiving:['gamesPlayed:GP','receptions:REC','receivingTargets:TGT','=catch:CATCH%','receivingYards:YDS','yardsPerReception:Y/R','=ypt:Y/TGT','receivingTouchdowns:TD','longReception:LNG','receivingYardsAfterCatch:YAC','receivingFirstDowns:1D'],
@@ -24,12 +24,12 @@ const PLAYER_COLS = {
     returning:['kickReturns:KR','kickReturnYards:KR YDS','yardsPerKickReturn:KR AVG','kickReturnTouchdowns:KR TD','puntReturns:PR','puntReturnYards:PR YDS','yardsPerPuntReturn:PR AVG','puntReturnTouchdowns:PR TD'],
     scoring:['totalTouchdowns:TD','rushingTouchdowns:RUSH TD','receivingTouchdowns:REC TD','returnTouchdowns:RET TD','fieldGoals:FG','kickExtraPoints:XP','totalTwoPointConvs:2PT','totalPoints:PTS'],
   },
-  mlb:{
+  baseball:{
     batting:['gamesPlayed:G','plateAppearances:PA','atBats:AB','runs:R','hits:H','doubles:2B','homeRuns:HR','RBIs:RBI','stolenBases:SB','walks:BB','strikeouts:SO','avg:AVG','onBasePct:OBP','slugAvg:SLG','OPS:OPS','isolatedPower:ISO','WARBR:WAR'],
     pitching:['gamesPlayed:G','gamesStarted:GS','wins:W','losses:L','saves:SV','holds:HLD','innings:IP','ERA:ERA','WHIP:WHIP','strikeouts:K','walks:BB','strikeoutsPerNineInnings:K/9','opponentAvg:OBA','homeRuns:HR','WARBR:WAR'],
     fielding:['gamesPlayed:G','fullInningsPlayed:INN','totalChances:TC','putouts:PO','assists:A','errors:E','doublePlays:DP','fieldingPct:FPCT','defWARBR:dWAR'],
   },
-  nhl:{
+  hockey:{
     team:['games:GP','goals:G','assists:A','points:PTS','plusMinus:+/-','powerPlayGoals:PPG','shortHandedGoals:SHG','gameWinningGoals:GWG','shotsTotal:S','shootingPct:S%','timeOnIcePerGame:TOI/G','faceoffPercent:FO%','penaltyMinutes:PIM'],
     goalkeeping:['games:GP','wins:W','losses:L','overtimeLosses:OTL','avgGoalsAgainst:GAA','savePct:SV%','saves:SV','shotsAgainst:SA','goalsAgainst:GA','timeOnIce:TOI'],
   },
@@ -44,7 +44,7 @@ const DERIVED = {
 const CAT_LABEL = { team:'Skaters', goalkeeping:'Goalies', game:'Players', passing:'Passing', rushing:'Rushing', receiving:'Receiving', defensive:'Defense', kicking:'Kicking', punting:'Punting', returning:'Returns', scoring:'Scoring', batting:'Batting', pitching:'Pitching', fielding:'Fielding' };
 const LOWER_BETTER = /^(ERA|WHIP|walks|losses|errors|interceptions|avgTurnovers|turnovers|opponentAvg|rushingFumblesLost|sacks|avgGoalsAgainst|goalsAgainst|overtimeLosses)$/;
 
-function seasonLabel(league, y){ return league === 'nba' || isHockey(league) ? `${y-1}–${String(y).slice(2)}` : String(y); }
+function seasonLabel(league, y){ return leagueOf(league).splitSeason ? `${y-1}–${String(y).slice(2)}` : String(y); }
 
 async function showTeam(league, id, tab, refresh = false){
   const active = beginPageLoad();
@@ -68,8 +68,8 @@ async function showTeam(league, id, tab, refresh = false){
     else if (team.tab === 'standings') await loadStandings(team, refresh);
     else if (team.tab === 'news') await loadNews();
     else if (team.tab === 'roster') await loadRoster(team, active);
-    else if (isSoccer(league)) await loadSoccerStats(team, active);
-    else if (league !== 'pwhl') await loadTeamStats(team, base, maxAge);
+    else if (sportOrDefaults(league).loadTeamStats) await sportOrDefaults(league).loadTeamStats(team, active);
+    else if (leagueOf(league).seasonStats) await loadTeamStats(team, base, maxAge);
     if (!active() || (team.tab === 'overview' && document.hidden)) return;
     renderTeam();
     loadTeamHeader(team, base, maxAge, active);
@@ -95,18 +95,19 @@ async function showTeam(league, id, tab, refresh = false){
    and shared with the rest of the app. */
 function teamHeaderParts(team){
   const h = team.header || {}, t = team.info || {};
-  const record = h.record || (team.league === 'pwhl' ? '' : t.recordSummary) || '';
-  return [record, h.rank || (team.league === 'pwhl' ? '' : t.standingSummary), h.streak, h.last5].filter(Boolean);
+  const espn = leagueOf(team.league).espnTeamRecord, record = h.record || (espn ? t.recordSummary : '') || '';
+  return [record, h.rank || (espn ? t.standingSummary : ''), h.streak, h.last5].filter(Boolean);
 }
 const teamHeaderLine = team => teamHeaderParts(team).join(' · ');
 function lastFiveText(league, events, id){
   const games = scheduleRecentEvents(events, String(id)).sort((a, b) => Date.parse(b.gameDate) - Date.parse(a.gameDate))
     .filter((e, i, all) => all.findIndex(x => x.id === e.id) === i).slice(0, 5);
   if (games.length < 5) return '';
-  const otl = e => isHockey(league) && e.gameResult === 'L' && /\b(\d*OT|SO)\b/.test(e.score);
+  const L = leagueOf(league);
+  const otl = e => L.otPoint && e.gameResult === 'L' && /\b(\d*OT|SO)\b/.test(e.score);
   const n = f => games.filter(f).length, w = n(e => e.gameResult === 'W'), l = n(e => e.gameResult === 'L' && !otl(e));
   const o = n(otl), t = n(e => e.gameResult === 'T');
-  return `Last 5: ${w}-${l}${isHockey(league) ? `-${o}` : t || isSoccer(league) ? `-${t}` : ''}`;
+  return `Last 5: ${w}-${l}${L.otPoint ? `-${o}` : t || L.draws ? `-${t}` : ''}`;
 }
 const TEAM_HEADER_LAG_MS = 60e3;
 async function loadTeamHeader(team, base, maxAge, active){

@@ -79,7 +79,7 @@ async function loadRoster(team, active){
   if (!active()) return;
   const players = normalizeRoster(data.value);
   if (stats) players.push(...statOnlyPlayers(stats.value, new Set(players.map(p => p.id))));
-  if (!players.length && league !== 'pwhl') throw new Error('roster unavailable');
+  if (!players.length && !leagueOf(league).officialRoster) throw new Error('roster unavailable');
   team.roster = { players };
   team.rosterDelayed = !!(data.stale || stats?.stale || (cfg?.addFromStats && !stats));
 }
@@ -87,8 +87,8 @@ async function loadRoster(team, active){
 function renderRoster(team){
   const r = team.roster, cfg = ROSTER_SPORTS[team.league];
   if (!r?.players.length || !cfg) {
-    const official = team.league === 'pwhl' && team.id === '135286'
-      ? ' <a class="plink" href="https://www.thepwhl.com/en/stats/roster/13/10?league=1">View the official Sea Lions roster</a>.' : '';
+    const link = leagueOf(team.league).officialRoster?.[team.id];
+    const official = link ? ` <a class="plink" href="${esc(link.url)}">View the official ${esc(link.name)} roster</a>.` : '';
     return `<div class="empty">No roster available from ESPN.${official}</div>`;
   }
   const byName = (a, b) => a.name.localeCompare(b.name);

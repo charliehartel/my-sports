@@ -74,6 +74,22 @@ test('player page rules by league', async ({ page }) => {
   });
 });
 
+// The home, league, team and roster pages' per-league rules, pinned to what each league did before they moved into LEAGUES
+test('home, league, team and roster rules by league', async ({ page }) => {
+  const r = await page.evaluate(() => Object.fromEntries(Object.keys(SPORT).map(l => {
+    const L = leagueOf(l), sport = sportOf(l);
+    return [l, [L.espnGroups ? `groups=${L.espnGroups}` : '', L.overallRecord ? 'overall' : '', L.ties ? 'ties' : '', L.splitSeason ? 'split' : '',
+      L.seasonStats ? '' : 'noStats', L.espnTeamRecord ? '' : 'noEspnRecord', L.standingsBySeason ? '' : 'noSeasonStandings',
+      L.statsFamily ? `stats=${L.statsFamily}` : '', L.logoDir ? `logos=${L.logoDir}` : '', L.leagueRanks ? `ranks=${L.leagueRanks}` : '',
+      L.officialRoster ? 'officialRoster' : '', sport.cardForm ? 'form' : '', sport.pointsFromSchedule ? 'schedulePoints' : '', sport.teamStatsPage ? 'ownStatsPage' : ''].filter(Boolean).join(' ')];
+  })));
+  expect(r).toEqual({
+    nba:'split ranks=nbaStats schedulePoints', wnba:'schedulePoints', nfl:'ties', 'college-football':'groups=80 overall stats=college logos=ncaa',
+    mlb:'', nhl:'split ranks=nhlApi', pwhl:'split noStats noEspnRecord noSeasonStandings officialRoster',
+    'usa.1':'logos=soccer form ownStatsPage', 'usa.nwsl':'logos=soccer form ownStatsPage',
+  });
+});
+
 // Standings and the playoff race ask LEAGUES; they don't name leagues
 test('standings and the playoff race read league rules, not league names', () => {
   const fs = require('fs'), path = require('path');
@@ -83,7 +99,7 @@ test('standings and the playoff race read league rules, not league names', () =>
     if (i < 0) return null;
     const rest = src.slice(i + 1), end = rest.search(/\n(?![\s})\]])/);
     return src.slice(i, end < 0 ? undefined : i + 1 + end); };
-  const checks = [/league === '/, /league !== '/, /\bfam\(/, /\bisHockey\(/, /\bisSoccer\(/, /STAND_COLS|PLAYOFF_LINES|CLINCH_BY/];
+  const checks = [/[=!]== '(nba|wnba|nfl|college-football|mlb|nhl|pwhl|usa\.1|usa\.nwsl)'/, /\bfam\(/, /\bisHockey\(/, /\bisSoccer\(/, /STAND_COLS|PLAYOFF_LINES|CLINCH_BY/];
   const found = [];
   for (const [f, name] of [['team-overview.js', 'raceTables'], ['team-overview.js', 'raceGap'], ['team-overview.js', 'teamRace'], ['team-overview.js', 'pointsLeague'],
     ['standings.js', 'renderStandings'], ['standings.js', 'standTable'], ['standings.js', 'playoffLines'], ['standings.js', 'rankOrder'], ['standings.js', 'clinchText'],
@@ -95,7 +111,14 @@ test('standings and the playoff race read league rules, not league names', () =>
     ['team-overview.js', 'srow'], ['team-overview.js', 'renderTeamSchedule'],
     // the player page
     ['player.js', 'playerBio'], ['player.js', 'ranksFromTeamStats'], ['player.js', 'playerRankSource'], ['player.js', 'playerLeaderRanks'], ['player.js', 'loadPlayerRanks'],
-    ['player.js', 'playerBoxStats'], ['player.js', 'playerLogStreaks'], ['player.js', 'showPlayer']]) {
+    ['player.js', 'playerBoxStats'], ['player.js', 'playerLogStreaks'], ['player.js', 'showPlayer'],
+    // home, league, team, team stats and roster pages
+    ['home.js', 'sbQuery'], ['home.js', 'cardHasStandings'], ['home.js', 'standingsByTeam'], ['home.js', 'fillCardStandings'], ['home.js', 'scoreboardPointsRecord'],
+    ['home.js', 'finalCardResult'], ['home.js', 'cardStreak'], ['home.js', 'teamRow'], ['home.js', 'logoSrc'],
+    ['league.js', 'showLeague'], ['league.js', 'leagueHead'], ['league.js', 'renderLeague'], ['league.js', 'leagueBoardUrl'], ['league.js', 'sortFam'], ['league.js', 'loadLeagueStats'],
+    ['team.js', 'seasonLabel'], ['team.js', 'showTeam'], ['team.js', 'teamHeaderParts'], ['team.js', 'lastFiveText'], ['standings.js', 'loadStandings'],
+    ['team-stats.js', 'teamTiles'], ['team-stats.js', 'renderTeamStatsPage'], ['team-stats.js', 'playerColumns'],
+    ['team-overview.js', 'loadTeamStats'], ['team-overview.js', 'loadTeamRanks'], ['team-overview.js', 'renderTeam'], ['roster.js', 'loadRoster'], ['roster.js', 'renderRoster']]) {
     const b = body(f, name);
     if (b == null) found.push(`${name} missing`); else found.push(...checks.filter(re => re.test(b)).map(re => `${name}: ${re}`));
   }
