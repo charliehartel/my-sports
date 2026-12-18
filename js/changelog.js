@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-18', title:'Rookie watch updates again', by:['Kelly'], area:'Team overview', prs:[0],
+  { date:'2026-12-18', title:'Rookie watch updates again', by:['Kelly'], area:'Team overview', prs:[158],
     why:'The NHL changed what its stats service accepts, so the daily rookie standings stopped updating after Dec 16.',
     changes:['The rookie standings are collected the way NHL.com now asks for them, and rookie ranks and daily rank changes are current again.'] },
   { date:'2026-12-17', title:'Football streaks during a game', by:['Kelly'], area:'Game page', prs:[153],
