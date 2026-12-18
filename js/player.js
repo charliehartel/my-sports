@@ -16,16 +16,9 @@ const WEB_API = 'https://site.web.api.espn.com/apis/common/v3/sports';
 const CORE_API = 'https://sports.core.api.espn.com/v2/sports';
 // ESPN lists contracts only for these leagues, and its draft records there are complete enough that a missing draft
 // means undrafted. Elsewhere a missing draft shows nothing rather than a wrong claim.
-const PLAYER_CONTRACTS = new Set(['nba', 'nfl']);
-const PLAYER_UNDRAFTED = new Set(['nba', 'nfl']);
 const PLAYER_WIN_STATS = new Set(['wins-losses', 'wins-losses-overtimeLosses']);
 const PLAYER_LOWER_STATS = new Set(['avgGoalsAgainst', 'ERA', 'WHIP']);
 const MLB_RATE_STATS = new Set(['avg', 'onBasePct', 'slugAvg', 'OPS', 'ERA', 'WHIP']);
-const SOCCER_RANK_STATS = { totalGoals:'goals', goalAssists:'assists', totalShots:'totalShots', shotsOnTarget:'shotsOnTarget', saves:'saves' };
-const WNBA_RANK_STATS = { avgPoints:'pointsPerGame', avgRebounds:'reboundsPerGame', avgAssists:'assistsPerGame', avgSteals:'stealsPerGame',
-  avgBlocks:'blocksPerGame', fieldGoalPct:'fieldGoalPercentage', freeThrowPct:'FreeThrowPct', avgMinutes:'minutesPerGame' };
-const CFB_RANK_STATS = new Set(['passingYards', 'rushingYards', 'receivingYards', 'passingTouchdowns', 'rushingTouchdowns',
-  'receivingTouchdowns', 'receptions', 'totalTackles']);
 const PLAYER_LEADER_LIMIT = 250, playerLeaderCache = new Map();
 
 const playerCaches = { overview:new Map(), stats:new Map(), log:new Map(), contract:new Map() };
@@ -135,7 +128,7 @@ function playerBio(league, data){
     age:Number.isFinite(a.age) ? a.age : null, dob,
     birthplace:a.displayBirthPlace || '', college:a.college?.name || a.college?.shortName || '',
     height:a.displayHeight || '', weight:a.displayWeight || '', experience:a.displayExperience || '',
-    draft:a.displayDraft || (PLAYER_UNDRAFTED.has(league) && a.active !== false ? 'Undrafted' : ''),
+    draft:a.displayDraft || (leagueOf(league).undrafted && a.active !== false ? 'Undrafted' : ''),
     status:a.status?.type && a.status.type !== 'active' ? a.status.name || '' : '',
     injury:(a.injuries || [])[0]?.status || '',
     seasonTitle:a.statsSummary?.displayName || '',
@@ -175,7 +168,7 @@ function ranksFromTeamStats(bio, data, league, seasonType){
     const group = groups.find(g => g.matches[i]);
     if (!group) return '';
     const value = playerRankValue(group.own[key]);
-    const qualified = league === 'mlb' && MLB_RATE_STATS.has(key) && group.own.isQualified != null;
+    const qualified = leagueOf(league).qualifiedRates && MLB_RATE_STATS.has(key) && group.own.isQualified != null;
     if (qualified && playerRankValue(group.own.isQualified) !== 1) return '';
     const values = [...group.players.values()]
       .filter(p => !qualified || playerRankValue(p.isQualified) === 1)
@@ -185,16 +178,12 @@ function ranksFromTeamStats(bio, data, league, seasonType){
   });
 }
 
-function playerRankSource(league, name){
-  if (isSoccer(league)) return SOCCER_RANK_STATS[name];
-  if (league === 'wnba') return WNBA_RANK_STATS[name];
-  if (league === 'college-football' && CFB_RANK_STATS.has(name)) return name;
-}
+const playerRankSource = (league, name) => leagueOf(league).rankBoard?.[name];
 async function playerLeaderRanks(league, bio, seasonType){
-  const soccer = isSoccer(league);
-  const keys = bio.summary.map(s => soccer || !s.rank ? playerRankSource(league, s.name) : null);
+  const boardOnly = !!leagueOf(league).boardOnly;
+  const keys = bio.summary.map(s => boardOnly || !s.rank ? playerRankSource(league, s.name) : null);
   if (!keys.some(Boolean)) return [];
-  const url = `${CORE_API}/${SPORT[league]}/leagues/${league}/seasons/${bio.seasonYear}/types/${soccer ? 1 : seasonType}/leaders?limit=${PLAYER_LEADER_LIMIT}`;
+  const url = `${CORE_API}/${SPORT[league]}/leagues/${league}/seasons/${bio.seasonYear}/types/${leagueOf(league).typeOneIsRegular ? 1 : seasonType}/leaders?limit=${PLAYER_LEADER_LIMIT}`;
   const groups = await cachedResponse(playerLeaderCache, url, PLAYER_MS, async () => {
     const data = await getJSON(url);
     if (!Array.isArray(data?.categories)) throw new Error('Player leaderboards unavailable');
@@ -218,7 +207,7 @@ async function playerLeaderRanks(league, bio, seasonType){
         && stats.filter(v => playerRankMatch(v, player.value)).length < 2) return '';
       return playerRankAmong(stats, player.value);
     };
-    return { league:rank(values), team:soccer && team && player.team === team ? rank(teammates) : '' };
+    return { league:rank(values), team:boardOnly && team && player.team === team ? rank(teammates) : '' };
   });
 }
 
@@ -235,7 +224,7 @@ async function loadPlayerRanks(p, active){
     if (ranks?.league) stat.rank ||= ranks.league;
     if (ranks?.team) stat.teamRank ||= ranks.team;
   });
-  if (isSoccer(league) || !bio.team?.id) return leaderJob;
+  if (leagueOf(league).boardOnly || !bio.team?.id) return leaderJob;
   const base = `${API}/${SPORT[league]}/${league}/teams/${encodeURIComponent(bio.team.id)}`;
   const query = `?seasontype=${type}&season=${bio.seasonYear}`;
   const current = teamPlayerStats.get(`${base}/athletes/statistics?seasontype=${type}`);
@@ -289,8 +278,8 @@ function playerBoxStats(league, summary, teamId, id, log){
   const put = (key, label, value) => {
     if (key && value != null && !/^\s*(?:--?|—)?\s*$/.test(value) && !fields.has(key)) fields.set(key, { label:label || key, value });
   };
-  const sameTeam = t => String(t.team?.id) === String(teamId);
-  if (isSoccer(league)) {
+  const sameTeam = t => String(t.team?.id) === String(teamId), box = sportOrDefaults(league).playerBox;
+  if (box.fromRosters) {
     const player = summary.rosters?.find(sameTeam)?.roster?.find(r => String(r.athlete?.id) === id);
     if (player?.starter || player?.subbedIn) for (const stat of player.stats || []) put(stat.name, stat.abbreviation, stat.displayValue ?? stat.value);
   } else {
@@ -299,19 +288,15 @@ function playerBoxStats(league, summary, teamId, id, log){
     const passing = log.names.includes('passingYards') || log.names.includes('passingAttempts');
     const baseballGroup = pitching ? 'pitching' : log.names.includes('atBats') ? 'batting' : '';
     for (const group of groups) {
-      if (league === 'mlb' && ((baseballGroup && group.type !== baseballGroup) || (!baseballGroup && fields.size))) continue;
+      if (box.skipGroup?.(group, { baseballGroup, filled:fields.size > 0 })) continue;
       const player = group.athletes?.find(a => String(a.athlete?.id) === id);
       if (!player?.stats?.length || player.didNotPlay) continue;
       const vals = Object.fromEntries((group.keys || []).map((key, i) => [key, player.stats[i]]));
       const some = keys => keys.some(key => parseFloat(vals[key]) > 0);
-      if (fam(league) === 'nba' && vals.minutes != null && !some(['minutes', 'points', 'rebounds', 'assists', 'blocks', 'steals', 'fouls'])
-        && !/^0+:0*[1-9]\d*$/.test(vals.minutes)) continue;
-      if (league === 'nhl' && /^0+(?::0+)?$/.test(vals.timeOnIce) && !some(['goals', 'assists', 'penaltyMinutes'])) continue;
-      if (league === 'mlb' && !some(['atBats', 'walks', 'runs', 'hits', 'pitches', 'fullInnings.partInnings'])
-        && !player.atBats?.length) continue;
+      if (box.played && !box.played(league, vals, some, player)) continue;
       (group.keys || []).forEach((key, i) => {
         const value = player.stats[i];
-        if (fam(league) === 'nfl' && key === 'interceptions' && log.names.length && (group.name === 'passing') !== passing) return;
+        if (box.skipStat?.(key, group, { log, passing })) return;
         put(PLAYER_BOX_ALIASES[key] || key, group.labels?.[i], value);
         const pair = key === 'completions/passingAttempts' ? ['completions', 'passingAttempts', 'CMP', 'ATT']
           : key === 'sacks-sackYardsLost' && passing ? ['sacks', 'sackYardsLost', 'SACK', 'YDSL'] : null;
@@ -324,18 +309,7 @@ function playerBoxStats(league, summary, teamId, id, log){
   const pctFrom = (key, label, made, attempts) => {
     if (made != null && attempts > 0) put(key, label, (made / attempts * 100).toFixed(1));
   };
-  if (league === 'nhl') {
-    const goals = count('goals'), assists = count('assists');
-    if (goals != null && assists != null) put('points', 'PTS', goals + assists);
-    pctFrom('shootingPct', 'SPCT', goals, count('shotsTotal'));
-  } else if (fam(league) === 'nba') {
-    for (const [pair, key, label] of [['fieldGoalsMade-fieldGoalsAttempted', 'fieldGoalPct', 'FG%'],
-      ['threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'threePointPct', '3P%'],
-      ['freeThrowsMade-freeThrowsAttempted', 'freeThrowPct', 'FT%']]) {
-      const split = String(fields.get(pair)?.value ?? '').match(/^(\d+)[/-](\d+)$/);
-      if (split) pctFrom(key, label, Number(split[1]), Number(split[2]));
-    }
-  } else if (fam(league) === 'nfl') pctFrom('completionPct', 'CMP%', count('completions'), count('passingAttempts'));
+  box.derived?.(league, { fields, count, put, pctFrom });
   return fields;
 }
 
@@ -438,8 +412,7 @@ async function refreshPlayerGame(p, active, id){
 function playerLogStreaks(league, log){
   if (!log.competitive) return [];
   const has = stat => log.names.includes(stat);
-  const games = log.games.filter(g => g.played && g.final && g.date <= Date.now()
-    && !(league === 'nhl' && /^0+(?::0+)?$/.test(g.st.timeOnIcePerGame)));
+  const games = log.games.filter(g => g.played && g.final && g.date <= Date.now());
   const streaks = [];
   const add = (appearances, runs) => {
     for (const run of runs) {
@@ -450,32 +423,7 @@ function playerLogStreaks(league, log){
     }
   };
   const addRole = (role, appearances = games) => add(pxStreakAppearances(appearances, role), pxStreakRows(appearances, { role }));
-  if (league === 'nhl') {
-    if (has('gameStarted')) {
-      const starts = games.filter(g => Number(g.st.gameStarted) === 1).map(g => {
-        const win = g.st.wins;
-        const result = /^[01]$/.test(win) ? (Number(win) ? 'W' : '') : g.result;
-        return { ...g, result };
-      });
-      add(starts, nhlStreaksFor(starts, true));
-    } else add(games, nhlStreaksFor(games, false));
-  } else if (isSoccer(league)) {
-    const matches = games.map(g => ({ goals:PX_N(g, 'totalGoals'), assists:PX_N(g, 'goalAssists') }));
-    add(games, soccerAppearanceStreaks(matches));
-  } else if (league === 'mlb') {
-    if (has('innings')) {
-      // A recorded 0.0 innings can still be an outing, even when pitch and batter counts are absent.
-      const outings = games.filter(g => num(g.st.innings) != null || PX_N(g, 'battersFaced') > 0 || PX_N(g, 'pitches') > 0);
-      add(outings, pitchingStreaks(outings));
-    }
-    if (has('atBats')) addRole('bat');
-  } else if (fam(league) === 'nba') addRole('ball');
-  else if (fam(league) === 'nfl') {
-    if (has('passingAttempts')) addRole('qb', games.filter(g => PX_N(g, 'passingAttempts') > 0));
-    if (has('rushingYards')) addRole('rb');
-    if (has('receivingYards')) addRole('wr');
-    if (has('sacks') && !has('passingAttempts')) addRole('def');
-  }
+  sportOrDefaults(league).playerStreaks(league, { games, has, add, addRole });
   return streaks.sort((a, b) => b.hot - a.hot || b.n - a.n);
 }
 
@@ -487,7 +435,7 @@ async function showPlayer(league, id){
   try {
     const optional = r => r.catch(() => null);
     const overview = snapshotJSON(playerCaches.overview, playerUrl(league, id), PLAYER_MS);
-    const contract = PLAYER_CONTRACTS.has(league) ? optional(overview.then(o => {
+    const contract = leagueOf(league).contracts ? optional(overview.then(o => {
       const year = o.value?.season?.year;
       if (!year) return null;
       return snapshotJSON(playerCaches.contract, `${CORE_API}/${SPORT[league]}/leagues/${league}/athletes/${id}/contracts/${year}`, PLAYER_BIO_MS);

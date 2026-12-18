@@ -35,6 +35,15 @@
      streakCandidates(league, players), the players whose recent games it checks for streaks (players: stat groups)
      streakRows(log, candidate), a candidate's streaks from his game log
      teamStreaks(league, id, finals, refresh, active), optional: the sport's own streak loader (soccer: from match data)
+     The player page:
+     playerBox:           a player's line from a game's summary (his current or latest game):
+       fromRosters        soccer: from the lineups, not the box score
+       skipGroup(group, { baseballGroup, filled }), a box score group that isn't his line (baseball: batting or pitching)
+       played(league, vals, some, player), false: he's listed but didn't play (no minutes, no ice time, no plate appearance)
+       skipStat(key, group, { log, passing }), a column that belongs to another of his groups (football interceptions)
+       derived(league, { fields, count, put, pctFrom }), stats worked out from the line (NHL points, shooting percentages)
+     playerStreaks(league, { games, has, add, addRole }), his streaks from his game log (has: the log's stat names;
+                          add(appearances, runs); addRole(role, appearances): the px rules for a role)
    }
    The Gamecast and Summary sections are arrays of HTML ('' to skip one), each called when its place on the page comes up.
    Methods call the sport files' functions when they run, so this file can load in any order. */
@@ -47,6 +56,7 @@ const SPORT_DEFAULTS = {
   preview:() => null, previewTeamStats:() => [], insightPlayers:() => [], insightLogs:false, liveSituation:false,
   loadExtras:() => {}, loadPreview:() => null, finalNote:() => '',
   overviewLeaders:[], streakCandidates:() => [], streakRows:() => [],
+  playerBox:{}, playerStreaks:() => {},
 };
 // Football, basketball and baseball: player streaks, milestones and the preview from season stats and game logs (pxLoad)
 const PLAYER_STREAKS = {
@@ -79,6 +89,17 @@ const SPORT_ADAPTERS = {
     previewTeamStats:() => [['totalPointsPerGame', 'Points / game'], ['totalPointsPerGameAllowed', 'Points allowed / game'], ['yardsPerGame', 'Yards / game'], ['yardsPerGameAllowed', 'Yards allowed / game']],
     insightPlayers:g => fbInsightPlayers(g),
     overviewLeaders:[['passing', 'passingYards', 'Passing yards'], ['rushing', 'rushingYards', 'Rushing yards'], ['receiving', 'receivingYards', 'Receiving yards']],
+    playerBox:{
+      // a quarterback's interceptions are thrown, a defender's are made: keep the one for his main group
+      skipStat:(key, group, { log, passing }) => key === 'interceptions' && log.names.length && (group.name === 'passing') !== passing,
+      derived:(league, { count, pctFrom }) => pctFrom('completionPct', 'CMP%', count('completions'), count('passingAttempts')),
+    },
+    playerStreaks:(league, { games, has, addRole }) => {
+      if (has('passingAttempts')) addRole('qb', games.filter(g => PX_N(g, 'passingAttempts') > 0));
+      if (has('rushingYards')) addRole('rb');
+      if (has('receivingYards')) addRole('wr');
+      if (has('sacks') && !has('passingAttempts')) addRole('def');
+    },
     liveSituation:true,
   },
   basketball: {
@@ -99,6 +120,20 @@ const SPORT_ADAPTERS = {
     previewTeamStats:() => [['avgPoints', 'Points / game'], ['avgPointsAgainst', 'Points allowed / game'], ['threePointFieldGoalPct', '3-point shooting', '%'], ['avgRebounds', 'Rebounds / game']],
     insightPlayers:g => ballInsightRows(g).filter(r => r.value >= r.min * .75).map(r => r.id),
     overviewLeaders:[['game', 'avgPoints', 'Points per game'], ['game', 'avgRebounds', 'Rebounds per game'], ['game', 'avgAssists', 'Assists per game']],
+    playerBox:{
+      // listed with 0:00 and nothing else: didn't play (a few seconds still count)
+      played:(league, vals, some) => vals.minutes == null || some(['minutes', 'points', 'rebounds', 'assists', 'blocks', 'steals', 'fouls'])
+        || /^0+:0*[1-9]\d*$/.test(vals.minutes),
+      derived:(league, { fields, pctFrom }) => {
+        for (const [pair, key, label] of [['fieldGoalsMade-fieldGoalsAttempted', 'fieldGoalPct', 'FG%'],
+          ['threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'threePointPct', '3P%'],
+          ['freeThrowsMade-freeThrowsAttempted', 'freeThrowPct', 'FT%']]) {
+          const split = String(fields.get(pair)?.value ?? '').match(/^(\d+)[/-](\d+)$/);
+          if (split) pctFrom(key, label, Number(split[1]), Number(split[2]));
+        }
+      },
+    },
+    playerStreaks:(league, { addRole }) => addRole('ball'),
   },
   hockey: {
     key:'hockey',
@@ -126,6 +161,28 @@ const SPORT_ADAPTERS = {
     overviewLeaders:[['team', 'points', 'Points'], ['team', 'goals', 'Goals'], ['team', 'assists', 'Assists']],
     streakCandidates:(league, players) => [...nhlScorers(players).slice(0, 8).map((p, i) => ({ p, rank:i + 1 })), ...nhlGoaliesWithGames(players).map(p => ({ p, goalie:true }))],
     streakRows:(log, c) => nhlStreaksFor(log, c.goalie, c.rank),
+    // NHL player pages (the PWHL's players come from its own feed)
+    playerBox:{
+      played:(league, vals, some) => league !== 'nhl' || !/^0+(?::0+)?$/.test(vals.timeOnIce) || some(['goals', 'assists', 'penaltyMinutes']),
+      derived:(league, { count, put, pctFrom }) => {
+        if (league !== 'nhl') return;
+        const goals = count('goals'), assists = count('assists');
+        if (goals != null && assists != null) put('points', 'PTS', goals + assists);
+        pctFrom('shootingPct', 'SPCT', goals, count('shotsTotal'));
+      },
+    },
+    playerStreaks:(league, { games, has, add }) => {
+      if (league !== 'nhl') return;
+      games = games.filter(g => !/^0+(?::0+)?$/.test(g.st.timeOnIcePerGame)); // dressed, no ice time
+      if (has('gameStarted')) {
+        const starts = games.filter(g => Number(g.st.gameStarted) === 1).map(g => {
+          const win = g.st.wins;
+          const result = /^[01]$/.test(win) ? (Number(win) ? 'W' : '') : g.result;
+          return { ...g, result };
+        });
+        add(starts, nhlStreaksFor(starts, true));
+      } else add(games, nhlStreaksFor(games, false));
+    },
   },
   soccer: {
     key:'soccer',
@@ -138,6 +195,8 @@ const SPORT_ADAPTERS = {
     breakStop:(g, L) => soccerBreak(g, soccerGame(g), L),
     boxLabel:'Lineups',
     teamStreaks:(league, id, finals, refresh, active) => soccerOverviewStreaks(league, id, finals, refresh, active),
+    playerBox:{ fromRosters:true },
+    playerStreaks:(league, { games, add }) => add(games, soccerAppearanceStreaks(games.map(g => ({ goals:PX_N(g, 'totalGoals'), assists:PX_N(g, 'goalAssists') })))),
     gamecastLive:g => [soccerInsights(g)],
     summaryTop:g => [soccerInsights(g)],
   },
@@ -157,6 +216,19 @@ const SPORT_ADAPTERS = {
     ...PLAYER_STREAKS,
     insightPlayers:g => baseInsightRows(g).filter(r => r.value >= r.min).map(r => r.id),
     overviewLeaders:[['batting', 'homeRuns', 'Home runs'], ['batting', 'RBIs', 'RBIs'], ['pitching', 'strikeouts', 'Strikeouts']],
+    playerBox:{
+      // his batting or pitching line, whichever his log is; without a log, the first group he's in
+      skipGroup:(group, { baseballGroup, filled }) => baseballGroup ? group.type !== baseballGroup : filled,
+      played:(league, vals, some, player) => some(['atBats', 'walks', 'runs', 'hits', 'pitches', 'fullInnings.partInnings']) || !!player.atBats?.length,
+    },
+    playerStreaks:(league, { games, has, add, addRole }) => {
+      if (has('innings')) {
+        // A recorded 0.0 innings can still be an outing, even when pitch and batter counts are absent.
+        const outings = games.filter(g => num(g.st.innings) != null || PX_N(g, 'battersFaced') > 0 || PX_N(g, 'pitches') > 0);
+        add(outings, pitchingStreaks(outings));
+      }
+      if (has('atBats')) addRole('bat');
+    },
     liveSituation:true,
   },
 };
