@@ -69,6 +69,55 @@ const SPORT = { nba:'basketball', wnba:'basketball', nfl:'football', 'college-fo
 const FAMILY = { wnba:'nba', 'college-football':'nfl' };
 const fam = league => FAMILY[league] || league;
 const LEAGUE_LABEL = { 'college-football':'NCAAF', 'usa.1':'MLS', 'usa.nwsl':'NWSL' };
+/* Each league's rules: what differs by league rather than by sport (the NHL and PWHL are both hockey, with different
+   points and playoffs). Sport adapters (js/sports.js) cover the game pages; this covers standings and races.
+   standing:  'points' (hockey, soccer: tables by points) or 'record' (by win percentage)
+   order:     the standings sort: 'record' (the default), 'pwhl', 'nwsl', 'soccer', or 'espn' (keep ESPN's order)
+   playoffs:  the format, for the standings page's cut lines and the team overview's playoff race
+     divisionCut:[n, label]          the top n of each division are in (NHL 3, MLB and NFL 1: the division lead)
+     wildCard:{ spots, label, short } then the next best in the conference, from every division (NHL, MLB)
+     scope:'conference'|'league'|'division', cuts:[[n, label, short]…]   a ranked table and its cut lines: the label
+                                     for the team overview's race, the short one for the standings page
+     seeding:'divisionWinners'       without ESPN's seeds, division winners rank first (NFL)
+     tableName:'group'               the race table is named for the conference, not the division (PWHL)
+   rivalGap:  how far back (in games, or points) another team can be and still count as a rival in the race
+   gap:       'conference' to measure games back by conference record (college football)
+   conferenceWord: the standings page's middle view
+   cols:      the standings table's columns: [ESPN stat name (or _gb, _ptspct), header]
+   clinch:    ESPN's clinch letters */
+const LEAGUES = {
+  nba:{ standing:'record', rivalGap:3,
+    playoffs:{ scope:'conference', cuts:[[6, 'Direct playoff spot', 'Playoffs'], [10, 'Play-in spot', 'Play-in']] },
+    cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','ROAD'],['vs. Conf.','CONF'],['Last Ten Games','L10'],['streak','STRK'],['differential','DIFF']],
+    clinch:{ x:'clinched playoffs', y:'clinched division', z:'clinched top seed in conference', '*':'clinched best record in league', pb:'clinched play-in', pi:'clinched play-in', e:'eliminated' } },
+  wnba:{ standing:'record', rivalGap:3,
+    playoffs:{ scope:'league', cuts:[[8, 'Playoff spot', 'Playoffs']] },
+    cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','ROAD'],['vs. Conf.','CONF'],['Last Ten Games','L10'],['streak','STRK'],['differential','DIFF']] },
+  nfl:{ standing:'record', rivalGap:1.5,
+    playoffs:{ divisionCut:[1, 'Division lead'], scope:'conference', cuts:[[7, 'Playoff spot', 'Playoffs']], seeding:'divisionWinners' },
+    cols:[['wins','W'],['losses','L'],['ties','T'],['winPercent','PCT'],['Home','HOME'],['Road','AWAY'],['divisionRecord','DIV'],['vs. Conf.','CONF'],['pointsFor','PF'],['pointsAgainst','PA'],['differential','DIFF'],['streak','STRK']],
+    clinch:{ x:'clinched playoffs', y:'clinched wild card', z:'clinched division', '*':'clinched top seed and bye', e:'eliminated' } },
+  'college-football':{ standing:'record', order:'espn', rivalGap:1.5, gap:'conference', playoffs:null,
+    cols:[['vs. Conf.','CONF'],['overall','OVERALL'],['Home','HOME'],['Away','AWAY'],['pointsFor','PF'],['pointsAgainst','PA'],['streak','STRK']] },
+  mlb:{ standing:'record', rivalGap:3, conferenceWord:'League',
+    playoffs:{ divisionCut:[1, 'Division lead'], wildCard:{ spots:3, label:'Wild-card spot', short:'Wild card' }, scope:'conference', cuts:[[6, 'Playoff spot', 'Playoffs']] },
+    cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','AWAY'],['Last Ten Games','L10'],['streak','STRK'],['pointsFor','RS'],['pointsAgainst','RA'],['pointDifferential','DIFF']],
+    clinch:{ x:'clinched division', y:'clinched wild card', z:'clinched playoffs', w:'clinched wild card', '*':'clinched best record / home field', e:'eliminated' } },
+  nhl:{ standing:'points', rivalGap:4, conferenceWord:'Wild card',
+    playoffs:{ divisionCut:[3, 'Division playoff spot'], wildCard:{ spots:2, label:'Wild-card spot', short:'Wild card' } },
+    cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['otLosses','OTL'],['points','PTS'],['_ptspct','P%'],['regWins','RW'],['rotWins','ROW'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','DIFF'],['Home','HOME'],['Road','AWAY'],['Last Ten Games','L10'],['streak','STRK']],
+    clinch:{ x:'clinched playoffs', y:'clinched division', z:'clinched conference', p:"clinched Presidents' Trophy", '*':"clinched Presidents' Trophy", e:'eliminated' } },
+  pwhl:{ standing:'points', order:'pwhl', rivalGap:6,
+    playoffs:{ scope:'division', cuts:[[4, 'Playoff spot', 'Playoffs']], tableName:'group' },
+    cols:[['gamesPlayed','GP'],['wins','W'],['otWins','OTW'],['otLosses','OTL'],['losses','L'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','DIFF'],['streak','STRK']] },
+  'usa.1':{ standing:'points', order:'soccer', rivalGap:6,
+    playoffs:{ scope:'division', cuts:[[7, 'Direct playoff spot', 'Playoffs'], [9, 'Wild-card spot', 'Wild card']] },
+    cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']] },
+  'usa.nwsl':{ standing:'points', order:'nwsl', rivalGap:6,
+    playoffs:{ scope:'division', cuts:[[8, 'Playoff spot', 'Playoffs']] },
+    cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']] },
+};
+const leagueOf = league => LEAGUES[league] || { standing:'record', rivalGap:3, playoffs:null, cols:[] };
 const isSoccer = league => SPORT[league] === 'soccer';
 const isHockey = league => SPORT[league] === 'hockey';
 const usesNumericTeamId = league => league === 'college-football' || league === 'pwhl' || isSoccer(league);
