@@ -60,6 +60,20 @@ test('results, records and overview sections by league', async ({ page }) => {
   });
 });
 
+// The player page's per-league rules, pinned to what each league did before they moved into LEAGUES
+test('player page rules by league', async ({ page }) => {
+  const r = await page.evaluate(() => Object.fromEntries(Object.keys(SPORT).map(l => {
+    const L = leagueOf(l), box = sportOf(l).playerBox;
+    return [l, [L.contracts ? 'contracts' : '', L.undrafted ? 'undrafted' : '', L.rankBoard ? `board=${Object.keys(L.rankBoard).length}` : '', L.boardOnly ? 'boardOnly' : '',
+      L.qualifiedRates ? 'qualified' : '', box.fromRosters ? 'rosters' : '', box.skipGroup ? 'groups' : '', box.played ? 'played' : '', box.skipStat ? 'skipStat' : '', box.derived ? 'derived' : ''].filter(Boolean).join(' ')];
+  })));
+  expect(r).toEqual({
+    nba:'contracts undrafted played derived', wnba:'board=8 played derived', nfl:'contracts undrafted skipStat derived',
+    'college-football':'board=8 skipStat derived', mlb:'qualified groups played', nhl:'played derived', pwhl:'played derived',
+    'usa.1':'board=5 boardOnly rosters', 'usa.nwsl':'board=5 boardOnly rosters',
+  });
+});
+
 // Standings and the playoff race ask LEAGUES; they don't name leagues
 test('standings and the playoff race read league rules, not league names', () => {
   const fs = require('fs'), path = require('path');
@@ -78,7 +92,10 @@ test('standings and the playoff race read league rules, not league names', () =>
     ['team-overview.js', 'pregameUpsetReason'], ['team-overview.js', 'fanRaceTeams'], ['team-overview.js', 'overviewLeaders'], ['team-overview.js', 'loadLeaderRanks'],
     ['team-overview.js', 'injuryLeague'], ['team-overview.js', 'overviewStreakFinals'], ['team-overview.js', 'overviewPlayerStreaks'], ['team-overview.js', 'renderRookieWatch'],
     ['team-overview.js', 'loadTeamOverview'], ['team-overview.js', 'overviewRecord'], ['team-overview.js', 'resultsChart'], ['team-overview.js', 'renderTeamOverview'],
-    ['team-overview.js', 'srow'], ['team-overview.js', 'renderTeamSchedule']]) {
+    ['team-overview.js', 'srow'], ['team-overview.js', 'renderTeamSchedule'],
+    // the player page
+    ['player.js', 'playerBio'], ['player.js', 'ranksFromTeamStats'], ['player.js', 'playerRankSource'], ['player.js', 'playerLeaderRanks'], ['player.js', 'loadPlayerRanks'],
+    ['player.js', 'playerBoxStats'], ['player.js', 'playerLogStreaks'], ['player.js', 'showPlayer']]) {
     const b = body(f, name);
     if (b == null) found.push(`${name} missing`); else found.push(...checks.filter(re => re.test(b)).map(re => `${name}: ${re}`));
   }

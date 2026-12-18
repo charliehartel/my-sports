@@ -97,23 +97,33 @@ const LEAGUE_LABEL = { 'college-football':'NCAAF', 'usa.1':'MLS', 'usa.nwsl':'NW
    upsetMinGames: games each team needs before records can make a result an upset (8 unless set)
    injuries:  false: ESPN lists no injuries
    overview:  'players' (season leaders and player streaks, the default), 'team' (team season stats; soccer) or null
-   rookieWatch: the NHL's rookie rankings (from its own API) */
+   rookieWatch: the NHL's rookie rankings (from its own API)
+   The player page:
+   contracts: ESPN has contracts for this league's players; undrafted: a player with no draft line is "Undrafted"
+   rankBoard: league ranks come from ESPN's leaderboards, by stat name: { player page stat: leaderboard category }
+              (the other leagues' ranks come with the player's own stats or his team's)
+   boardOnly: only the leaderboards: no team stats to rank among teammates (soccer: the leaderboard gives team ranks)
+   qualifiedRates: rate stats rank only among qualified players (MLB's batting average, ERA…) */
 const LEAGUES = {
-  nba:{ standing:'record', rivalGap:3,
+  nba:{ standing:'record', rivalGap:3, contracts:true, undrafted:true,
     playoffs:{ scope:'conference', cuts:[[6, 'Direct playoff spot', 'Playoffs'], [10, 'Play-in spot', 'Play-in']] },
     cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','ROAD'],['vs. Conf.','CONF'],['Last Ten Games','L10'],['streak','STRK'],['differential','DIFF']],
     clinch:{ x:'clinched playoffs', y:'clinched division', z:'clinched top seed in conference', '*':'clinched best record in league', pb:'clinched play-in', pi:'clinched play-in', e:'eliminated' } },
   wnba:{ standing:'record', rivalGap:3,
+    rankBoard:{ avgPoints:'pointsPerGame', avgRebounds:'reboundsPerGame', avgAssists:'assistsPerGame', avgSteals:'stealsPerGame',
+      avgBlocks:'blocksPerGame', fieldGoalPct:'fieldGoalPercentage', freeThrowPct:'FreeThrowPct', avgMinutes:'minutesPerGame' },
     playoffs:{ scope:'league', cuts:[[8, 'Playoff spot', 'Playoffs']] },
     cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','ROAD'],['vs. Conf.','CONF'],['Last Ten Games','L10'],['streak','STRK'],['differential','DIFF']] },
-  nfl:{ standing:'record', rivalGap:1.5, upsetMinGames:5,
+  nfl:{ standing:'record', rivalGap:1.5, upsetMinGames:5, contracts:true, undrafted:true,
     playoffs:{ divisionCut:[1, 'Division lead'], scope:'conference', cuts:[[7, 'Playoff spot', 'Playoffs']], seeding:'divisionWinners' },
     cols:[['wins','W'],['losses','L'],['ties','T'],['winPercent','PCT'],['Home','HOME'],['Road','AWAY'],['divisionRecord','DIV'],['vs. Conf.','CONF'],['pointsFor','PF'],['pointsAgainst','PA'],['differential','DIFF'],['streak','STRK']],
     clinch:{ x:'clinched playoffs', y:'clinched wild card', z:'clinched division', '*':'clinched top seed and bye', e:'eliminated' } },
   'college-football':{ standing:'record', order:'espn', rivalGap:1.5, gap:'conference', playoffs:null,
     article:false, rankings:true, upsetMinGames:5, injuries:false,
+    rankBoard:Object.fromEntries(['passingYards', 'rushingYards', 'receivingYards', 'passingTouchdowns', 'rushingTouchdowns',
+      'receivingTouchdowns', 'receptions', 'totalTackles'].map(k => [k, k])),
     cols:[['vs. Conf.','CONF'],['overall','OVERALL'],['Home','HOME'],['Away','AWAY'],['pointsFor','PF'],['pointsAgainst','PA'],['streak','STRK']] },
-  mlb:{ standing:'record', rivalGap:3, conferenceWord:'League',
+  mlb:{ standing:'record', rivalGap:3, conferenceWord:'League', qualifiedRates:true,
     playoffs:{ divisionCut:[1, 'Division lead'], wildCard:{ spots:3, label:'Wild-card spot', short:'Wild card' }, scope:'conference', cuts:[[6, 'Playoff spot', 'Playoffs']] },
     cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','AWAY'],['Last Ten Games','L10'],['streak','STRK'],['pointsFor','RS'],['pointsAgainst','RA'],['pointDifferential','DIFF']],
     clinch:{ x:'clinched division', y:'clinched wild card', z:'clinched playoffs', w:'clinched wild card', '*':'clinched best record / home field', e:'eliminated' } },
@@ -125,9 +135,11 @@ const LEAGUES = {
     playoffs:{ scope:'division', cuts:[[4, 'Playoff spot', 'Playoffs']], tableName:'group' },
     cols:[['gamesPlayed','GP'],['wins','W'],['otWins','OTW'],['otLosses','OTL'],['losses','L'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','DIFF'],['streak','STRK']] },
   'usa.1':{ standing:'points', order:'soccer', rivalGap:6, draws:true, winPoints:3, typeOneIsRegular:true, article:false, injuries:false, overview:'team',
+    rankBoard:{ totalGoals:'goals', goalAssists:'assists', totalShots:'totalShots', shotsOnTarget:'shotsOnTarget', saves:'saves' }, boardOnly:true,
     playoffs:{ scope:'division', cuts:[[7, 'Direct playoff spot', 'Playoffs'], [9, 'Wild-card spot', 'Wild card']] },
     cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']] },
   'usa.nwsl':{ standing:'points', order:'nwsl', rivalGap:6, draws:true, winPoints:3, typeOneIsRegular:true, article:false, injuries:false, overview:'team',
+    rankBoard:{ totalGoals:'goals', goalAssists:'assists', totalShots:'totalShots', shotsOnTarget:'shotsOnTarget', saves:'saves' }, boardOnly:true,
     playoffs:{ scope:'division', cuts:[[8, 'Playoff spot', 'Playoffs']] },
     cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']] },
 };
