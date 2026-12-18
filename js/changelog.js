@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-17', title:'Football streaks during a game', by:['Kelly'], area:'Game page', prs:[0],
+  { date:'2026-12-17', title:'Football streaks during a game', by:['Kelly'], area:'Game page', prs:[153],
     why:'ESPN\'s football box score lists a player only once he has a stat, so early in a game the Streaks box said no notable streaks for a team whose offense hadn\'t had the ball yet.',
     changes:['During an NFL or college football game, Streaks shows each team\'s streak players unless they\'re ruled out, with how tonight is going (none yet, so far tonight).', 'After the game it still lists only players who played. Basketball and baseball are unchanged.'] },
   { date:'2026-12-16', title:'Shootout tracker', by:['Kelly'], area:'Game page', prs:[152],
