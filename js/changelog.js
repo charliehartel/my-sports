@@ -2,6 +2,9 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
+  { date:'2026-12-18', title:'Rookie watch updates again', by:['Kelly'], area:'Team overview', prs:[158],
+    why:'The NHL changed what its stats service accepts, so the daily rookie standings stopped updating after Dec 16.',
+    changes:['The rookie standings are collected the way NHL.com now asks for them, and rookie ranks and daily rank changes are current again.'] },
   { date:'2026-12-17', title:'WNBA playoff line in the full standings', by:['Kelly'], area:'Standings', prs:[154],
     why:'The top 8 make the WNBA playoffs regardless of conference, but no standings table showed that line.',
     changes:['The WNBA\'s Full league standings number the teams and draw the line after 8th.', 'Its conference tables no longer end with a stray note about seeding.'] },

@@ -17,16 +17,17 @@ const day = (now, daysAgo) => {
 };
 const clubCode = /^[A-Z]{3}$/;
 
-// NHL Stats returns at most 100 rows per request whatever `limit` asks for, so page with `start`
-// until `limit` rows (or every row) have arrived. Its default order is not stable between
-// requests, so pages are sorted by player unless the caller sorts.
-const BY_PLAYER = JSON.stringify([{ property:'playerId', direction:'ASC' }]);
+// NHL Stats serves at most 100 rows per request and rejects a larger page size (PAGINATION), so ask for pages of up to
+// 100 with `start` until `limit` rows (or every row) have arrived. Its default order is not stable between requests,
+// so pages are sorted by player unless the caller sorts.
+const BY_PLAYER = JSON.stringify([{ property:'playerId', direction:'ASC' }]), PAGE = 100;
 export async function requestStats(cayenneExp, params){
   const want = Number(params.limit);
   let total, data = [];
   do {
     const url = new URL(STATS_URL);
-    url.search = new URLSearchParams({ cayenneExp, isAggregate:'false', sort:BY_PLAYER, ...params, start:String(data.length) });
+    url.search = new URLSearchParams({ cayenneExp, isAggregate:'false', sort:BY_PLAYER, ...params,
+      limit:String(Math.min(PAGE, want - data.length)), start:String(data.length) });
     const response = await fetch(url, { signal:AbortSignal.timeout(20_000) });
     if (!response.ok) throw new Error(`NHL Stats HTTP ${response.status}`);
     const page = await response.json();
@@ -44,17 +45,36 @@ async function requestGame(path){
   return response.json();
 }
 
-function skatersFrom(result){
+/* NHL Stats accepts only filters in its own canonical form and order, as NHL.com sends them (since December 2026: a
+   season as a range, isRookie quoted, keys in alphabetical order), and no game-date cutoff on season totals. So the
+   collector asks once for every rookie game of the season and adds them up through each day itself. */
+const rookieQuery = season => `gameTypeId=2 and isRookie="1" and seasonId<=${season} and seasonId>=${season}`;
+const BY_GAME = JSON.stringify([{ property:'playerId', direction:'ASC' }, { property:'gameId', direction:'ASC' }]);
+const validDay = date => /^\d{4}-\d{2}-\d{2}$/.test(date || '');
+async function rookieGames(season, request){
+  const result = await request(rookieQuery(season), { isGame:'true', limit:'100000', sort:BY_GAME });
   if (result.total !== result.data.length) throw new Error('Incomplete NHL rookie standings');
-  const ids = new Set();
+  const seen = new Set();
   for (const row of result.data) {
-    if (!Number.isInteger(row.playerId) || !row.skaterFullName || ids.has(row.playerId)
-      || !CATEGORIES.every(stat => Number.isInteger(row[stat]) && row[stat] >= 0)) {
+    const key = `${row.playerId}:${row.gameId}`;
+    if (!Number.isInteger(row.playerId) || !Number.isInteger(row.gameId) || !row.skaterFullName || seen.has(key)
+      || !validDay(String(row.gameDate || '').slice(0, 10)) || !CATEGORIES.every(stat => Number.isInteger(row[stat]) && row[stat] >= 0)) {
       throw new Error('Invalid skater in NHL rookie standings');
     }
-    ids.add(row.playerId);
+    seen.add(key);
   }
-  return result.data;
+  return result.data.map(row => ({ ...row, gameDate:String(row.gameDate).slice(0, 10) }));
+}
+// Each rookie's totals from his games through a day; his club and position as of his latest game by then
+function totalsThrough(games, date){
+  const players = new Map();
+  for (const g of [...games].filter(g => g.gameDate <= date).sort((a, b) => a.gameDate.localeCompare(b.gameDate) || a.gameId - b.gameId)) {
+    const row = players.get(g.playerId) || { playerId:g.playerId, goals:0, assists:0, points:0 };
+    for (const stat of CATEGORIES) row[stat] += g[stat];
+    Object.assign(row, { skaterFullName:g.skaterFullName, teamAbbrevs:g.teamAbbrev, positionCode:g.positionCode });
+    players.set(g.playerId, row);
+  }
+  return [...players.values()];
 }
 
 function ranksFor(players){
@@ -102,9 +122,6 @@ export async function collectRookies(now = new Date(), request = requestStats, {
   const [year, month] = through.split('-').map(Number);
   const startYear = month >= 7 ? year : year - 1;
   const season = startYear * 10000 + startYear + 1;
-  const base = `seasonId=${season} and gameTypeId=2 and isRookie=1`;
-  const cutoff = date => `${base} and gameDate<="${date}"`;
-  const totals = date => request(cutoff(date), { isGame:'false', limit:'500' }).then(skatersFrom);
   let current, prior, updatedAt;
   if (live) {
     const board = await game(`score/${through}`);
@@ -112,38 +129,30 @@ export async function collectRookies(now = new Date(), request = requestStats, {
     const games = board.games.filter(g => g.gameType === 2 && g.season === season && !['PPD', 'CNCL'].includes(g.gameScheduleState));
     const started = games.filter(g => hasStarted(g.gameState));
     if (!started.length) return null;
-    const [baseline, rookies, ...boxes] = await Promise.all([
-      totals(previousThrough),
-      request(`${base} and gameDate="${through}"`, { isGame:'true', limit:'500' }).then(skatersFrom),
-      ...started.map(g => game(`gamecenter/${g.id}/boxscore`)),
-    ]);
+    const [all, ...boxes] = await Promise.all([rookieGames(season, request), ...started.map(g => game(`gamecenter/${g.id}/boxscore`))]);
+    const baseline = totalsThrough(all, previousThrough), rookies = all.filter(g => g.gameDate === through);
     if (boxes.some((box, i) => box?.id !== started[i].id || !hasStarted(box.gameState))) throw new Error('NHL box score is not ready');
     prior = baseline;
     current = liveRows(prior, rookies, boxes);
     if (boxes.length < games.length || boxes.some(box => !FINAL_STATES.has(box.gameState))) updatedAt = now.toISOString();
   } else {
-    [current, prior] = await Promise.all([totals(through), totals(previousThrough)]);
+    const all = await rookieGames(season, request);
+    [current, prior] = [totalsThrough(all, through), totalsThrough(all, previousThrough)];
   }
   if (!current.length && prior.length) throw new Error('NHL rookie standings unexpectedly empty');
   const currentRanks = ranksFor(current), priorRanks = ranksFor(prior);
   const byId = new Map(prior.map(player => [player.playerId, player]));
-  const players = await Promise.all(current.map(async row => {
-    let team = row.teamAbbrevs || row.teamAbbrev;
-    if (!clubCode.test(team || '')) {
-      // The season total spans a trade. The latest game identifies the club as of this snapshot.
-      const latest = await request(`${cutoff(through)} and playerId=${row.playerId}`, {
-        isGame:'true', limit:'1', sort:JSON.stringify([{ property:'gameDate', direction:'DESC' }]),
-      });
-      team = latest.data[0]?.teamAbbrev;
-      if (!clubCode.test(team || '')) throw new Error(`Missing NHL club for player ${row.playerId}`);
-    }
+  const players = current.map(row => {
+    // the club of his latest game (after a trade, his new one)
+    const team = row.teamAbbrevs || row.teamAbbrev;
+    if (!clubCode.test(team || '')) throw new Error(`Missing NHL club for player ${row.playerId}`);
     const before = byId.get(row.playerId);
     const stats = Object.fromEntries(CATEGORIES.map(stat => {
       const metric = currentRanks[stat].get(row[stat]);
       return [stat, { ...metric, movement:before ? priorRanks[stat].get(before[stat]).rank - metric.rank : null }];
     }));
     return { id:row.playerId, name:row.skaterFullName, team, position:POSITIONS[row.positionCode] || '', stats };
-  }));
+  });
   players.sort((a, b) => a.stats.points.rank - b.stats.points.rank || a.stats.goals.rank - b.stats.goals.rank || a.name.localeCompare(b.name));
   return { season, through, previousThrough, ...(updatedAt ? { updatedAt } : {}), players };
 }
