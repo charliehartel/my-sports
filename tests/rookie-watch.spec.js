@@ -23,52 +23,53 @@ async function mockOverview(page, id, abbr, name, time = NOW){
   await page.route('**/news-data/news.json', route => route.fulfill({ json:{ items:[], sources:[] } }));
 }
 
+const ROOKIE_QUERY = 'gameTypeId=2 and isRookie="1" and seasonId<=20262027 and seasonId>=20262027';
+const game = (playerId, gameId, gameDate, teamAbbrev, goals, assists, positionCode = 'C') => ({
+  playerId, gameId, gameDate, skaterFullName:`Player ${playerId}`, teamAbbrev, positionCode, goals, assists, points:goals + assists,
+});
+
+// NHL Stats takes only its canonical query (a season range, isRookie quoted, keys in order) and no date cutoff on
+// season totals: the collector asks once for every rookie game and adds them up through each day.
 test('collector uses consecutive Pacific game dates and league-wide competition ranks', async () => {
   const { collectRookies } = await import('../scripts/nhl-rookies.mjs');
-  const row = (playerId, teamAbbrevs, goals, assists) => ({
-    playerId, skaterFullName:`Player ${playerId}`, teamAbbrevs, goals, assists, points:goals + assists,
-  });
-  const current = [row(1,'SJS',9,8), row(2,'CHI',10,7), row(3,'DET,CHI',9,11), row(4,'VGK',2,4)];
-  const prior = [row(1,'SJS',8,7), row(2,'CHI',10,7), row(3,'DET',7,10)];
+  const games = [
+    game(1, 11, '2026-11-20', 'SJS', 8, 7), game(1, 18, '2026-11-28', 'SJS', 1, 1), game(1, 19, '2026-11-29', 'SJS', 5, 5), // the 29th is after the cutoff
+    game(2, 12, '2026-11-20', 'CHI', 10, 7),
+    game(3, 13, '2026-11-20', 'DET', 7, 10), game(3, 17, '2026-11-28', 'CHI', 2, 1), // traded: his latest club counts
+    game(4, 16, '2026-11-28', 'VGK', 2, 4), // debut: no rank the day before
+  ];
   const requests = [];
   const request = async (query, options) => {
     requests.push({ query, options });
-    if (options.isGame === 'true') return { data:[{ teamAbbrev:'CHI' }], total:4 };
-    const data = query.includes('"2026-11-28"') ? current : prior;
-    return { data, total:data.length };
+    return { data:games, total:games.length };
   };
   const result = await collectRookies(new Date('2026-11-30T06:00:00Z'), request);
   expect(result).toMatchObject({ season:20262027, through:'2026-11-28', previousThrough:'2026-11-27' });
-  expect(requests.map(r => r.query)).toEqual([
-    'seasonId=20262027 and gameTypeId=2 and isRookie=1 and gameDate<="2026-11-28"',
-    'seasonId=20262027 and gameTypeId=2 and isRookie=1 and gameDate<="2026-11-27"',
-    'seasonId=20262027 and gameTypeId=2 and isRookie=1 and gameDate<="2026-11-28" and playerId=3',
-  ]);
+  expect(requests.map(r => [r.query, r.options.isGame])).toEqual([[ROOKIE_QUERY, 'true']]);
   const rookies = Object.fromEntries(result.players.map(p => [p.id, p]));
   expect(rookies[1].stats.points).toEqual(metric(17, 2, 1, true));
   expect(rookies[1].stats.goals).toEqual(metric(9, 2, 0, true));
   expect(rookies[3].team).toBe('CHI');
   expect(rookies[4].stats.goals).toEqual(metric(2, 4, null));
-  await expect(collectRookies(NOW, async () => ({ data:current, total:current.length + 1 })))
+  await expect(collectRookies(NOW, async () => ({ data:games, total:games.length + 1 })))
     .rejects.toThrow('Incomplete NHL rookie standings');
+  await expect(collectRookies(NOW, async () => ({ data:[...games, games[0]], total:games.length + 1 })))
+    .rejects.toThrow('Invalid skater in NHL rookie standings'); // the same game twice
 });
 
 test('evening collector adds live and final games to yesterday once and ranks across teams', async () => {
   const { collectRookies, collectScheduledRookies } = await import('../scripts/nhl-rookies.mjs');
   const now = new Date('2026-11-30T03:17:00Z'); // 7:17 PM Pacific on Nov 29
   const stats = (goals, assists) => ({ goals, assists, points:goals + assists });
-  const rookie = (playerId, team, goals, assists, positionCode) => ({
-    playerId, skaterFullName:`Player ${playerId}`, ...team, ...stats(goals, assists), positionCode,
-  });
-  const prior = [rookie(1, { teamAbbrevs:'SJS' }, 5, 2, 'L'), rookie(2, { teamAbbrevs:'BOS' }, 3, 5, 'D')];
-  const today = [rookie(2, { teamAbbrev:'BOS' }, 2, 0, 'D'), rookie(3, { teamAbbrev:'VGK' }, 0, 1, 'C')];
+  // through yesterday: Player 1 (SJS) 5-2, Player 2 (BOS) 3-5; today's official entries: Players 2 and 3
+  const season = [game(1, 1, '2026-11-20', 'SJS', 5, 2, 'L'), game(2, 2, '2026-11-20', 'BOS', 3, 5, 'D'),
+    game(2, 3, '2026-11-29', 'BOS', 2, 0, 'D'), game(3, 3, '2026-11-29', 'VGK', 0, 1, 'C')];
   const calls = [];
   const request = async (query, options) => {
     calls.push([query, options.isGame]);
-    const data = options.isGame === 'true' ? today : prior;
-    return { data, total:data.length };
+    return { data:season, total:season.length };
   };
-  const game = (id, gameState, gameScheduleState = 'OK') => ({ id, gameState, gameScheduleState, gameType:2, season:20262027 });
+  const scheduled = (id, gameState, gameScheduleState = 'OK') => ({ id, gameState, gameScheduleState, gameType:2, season:20262027 });
   const line = (playerId, position, goals, assists) => ({ playerId, position, ...stats(goals, assists) });
   const box = (id, gameState, abbrev, lines) => ({
     id, gameState, awayTeam:{ abbrev }, homeTeam:{ abbrev:'EDM' },
@@ -77,16 +78,13 @@ test('evening collector adds live and final games to yesterday once and ranks ac
   const webCalls = [];
   const requestGame = async path => {
     webCalls.push(path);
-    if (path.startsWith('score/')) return { games:[game(101, 'LIVE'), game(102, 'OFF'), game(103, 'FUT'), game(104, 'FUT', 'PPD')] };
+    if (path.startsWith('score/')) return { games:[scheduled(101, 'LIVE'), scheduled(102, 'OFF'), scheduled(103, 'FUT'), scheduled(104, 'FUT', 'PPD')] };
     if (path.includes('/101/')) return box(101, 'LIVE', 'SJS', [line(1, 'C', 1, 2), line(99, 'C', 2, 3)]);
     return box(102, 'OFF', 'BOS', [line(2, 'D', 2, 0), line(3, 'C', 0, 1)]);
   };
   const result = await collectScheduledRookies(now, request, requestGame);
   expect(result).toMatchObject({ through:'2026-11-29', previousThrough:'2026-11-28', updatedAt:now.toISOString() });
-  expect(calls).toEqual([
-    ['seasonId=20262027 and gameTypeId=2 and isRookie=1 and gameDate<="2026-11-28"', 'false'],
-    ['seasonId=20262027 and gameTypeId=2 and isRookie=1 and gameDate="2026-11-29"', 'true'],
-  ]);
+  expect(calls).toEqual([[ROOKIE_QUERY, 'true']]);
   expect(webCalls).toEqual(['score/2026-11-29', 'gamecenter/101/boxscore', 'gamecenter/102/boxscore']);
   expect(result.players).toEqual([
     { ...player(1, 'Player 1', 'SJS', metric(6, 1), metric(4, 2), metric(10, 1, 1, true)), position:'C' },
@@ -95,12 +93,12 @@ test('evening collector adds live and final games to yesterday once and ranks ac
   ]);
 
   const completed = await collectRookies(now, request, { live:true, game:async path => path.startsWith('score/')
-    ? { games:[game(102, 'FINAL')] } : box(102, 'FINAL', 'BOS', [line(2, 'D', 2, 0), line(3, 'C', 0, 1)]) });
+    ? { games:[scheduled(102, 'FINAL')] } : box(102, 'FINAL', 'BOS', [line(2, 'D', 2, 0), line(3, 'C', 0, 1)]) });
   expect(completed).not.toHaveProperty('updatedAt');
   await expect(collectRookies(now, request, { live:true, game:async path => path.startsWith('score/')
-    ? { games:[game(101, 'LIVE')] } : { id:101, gameState:'LIVE' } })).rejects.toThrow('Incomplete NHL box score 101');
+    ? { games:[scheduled(101, 'LIVE')] } : { id:101, gameState:'LIVE' } })).rejects.toThrow('Incomplete NHL box score 101');
   const count = calls.length;
-  expect(await collectRookies(now, request, { live:true, game:async () => ({ games:[game(103, 'FUT')] }) })).toBeNull();
+  expect(await collectRookies(now, request, { live:true, game:async () => ({ games:[scheduled(103, 'FUT')] }) })).toBeNull();
   expect(calls).toHaveLength(count);
 });
 
@@ -185,7 +183,7 @@ test('an open team overview refreshes evening rookie ranks and keeps the newest 
   await expect(panel).toContainText('Through Nov 29 · Rank change vs Nov 28');
 });
 
-test('NHL Stats requests page past the API cap of 100 rows', async () => {
+test('NHL Stats requests page in pages of at most 100 rows, the most the API accepts', async () => {
   const { requestStats } = await import('../scripts/nhl-rookies.mjs');
   const rows = Array.from({ length:101 }, (_, i) => ({ playerId:i + 1 }));
   const realFetch = globalThis.fetch;
@@ -195,7 +193,8 @@ test('NHL Stats requests page past the API cap of 100 rows', async () => {
     const start = Number(params.get('start'));
     starts.push(start);
     if (params.get('limit') !== '1') expect(JSON.parse(params.get('sort'))).toEqual([{ property:'playerId', direction:'ASC' }]);
-    const size = Math.min(100, Number(params.get('limit')));
+    expect(Number(params.get('limit'))).toBeLessThanOrEqual(100); // a larger page is rejected (PAGINATION)
+    const size = Number(params.get('limit'));
     return { ok:true, json:async () => ({ data:rows.slice(start, start + size), total:rows.length }) };
   };
   try {
