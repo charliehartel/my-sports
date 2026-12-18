@@ -43,16 +43,42 @@ test('WNBA: the full league table shows the 8-team playoff line', async ({ page 
   expect(r).toEqual({ cut:8, label:'Playoffs', seeds:'1', note:'Line after 8th: playoffs cutoff. Order follows ESPN\'s playoff seeding when available.' });
 });
 
+// The team overview's per-league rules, pinned to what each league did before they moved into LEAGUES
+test('results, records and overview sections by league', async ({ page }) => {
+  const r = await page.evaluate(() => Object.fromEntries(Object.keys(SPORT).map(l => {
+    const L = leagueOf(l), sport = sportOf(l);
+    return [l, [L.draws ? 'draws' : '', L.otPoint ? 'otPoint' : '', L.otWins ? 'otWins' : '', L.winPoints ? `win=${L.winPoints}` : '', L.typeOneIsRegular ? 'type1' : '',
+      L.article ? '' : 'noThe', L.rankings ? 'ranked' : '', `upset>=${L.upsetMinGames}`, L.injuries ? 'injuries' : '', `overview=${L.overview}`, L.rookieWatch ? 'rookies' : '',
+      `leaders=${sport.overviewLeaders.length}`, sport.teamStreaks ? 'ownStreaks' : ''].filter(Boolean).join(' ')];
+  })));
+  expect(r).toEqual({
+    nba:'upset>=8 injuries overview=players leaders=3', wnba:'upset>=8 injuries overview=players leaders=3',
+    nfl:'upset>=5 injuries overview=players leaders=3', 'college-football':'noThe ranked upset>=5 overview=players leaders=3',
+    mlb:'upset>=8 injuries overview=players leaders=3', nhl:'otPoint win=2 upset>=8 injuries overview=players rookies leaders=3',
+    pwhl:'otPoint otWins win=3 upset>=8 overview=null leaders=3',
+    'usa.1':'draws win=3 type1 noThe upset>=8 overview=team leaders=0 ownStreaks', 'usa.nwsl':'draws win=3 type1 noThe upset>=8 overview=team leaders=0 ownStreaks',
+  });
+});
+
 // Standings and the playoff race ask LEAGUES; they don't name leagues
 test('standings and the playoff race read league rules, not league names', () => {
   const fs = require('fs'), path = require('path');
   const read = f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-  const body = (f, name) => { const src = read(f), i = src.search(new RegExp(`^(const ${name} =|function ${name}\\()`, 'm'));
-    return i < 0 ? null : src.slice(i, src.indexOf('\n}\n', i) > 0 && /function/.test(src.slice(i, i + 20)) ? src.indexOf('\n}\n', i) : src.indexOf('\n', i)); };
+  // a function's whole text: from its first line to the next line that starts at column 0 (closing lines included)
+  const body = (f, name) => { const src = read(f), i = src.search(new RegExp(`^(const ${name} =|(async )?function ${name}\\()`, 'm'));
+    if (i < 0) return null;
+    const rest = src.slice(i + 1), end = rest.search(/\n(?![\s})\]])/);
+    return src.slice(i, end < 0 ? undefined : i + 1 + end); };
   const checks = [/league === '/, /league !== '/, /\bfam\(/, /\bisHockey\(/, /\bisSoccer\(/, /STAND_COLS|PLAYOFF_LINES|CLINCH_BY/];
   const found = [];
   for (const [f, name] of [['team-overview.js', 'raceTables'], ['team-overview.js', 'raceGap'], ['team-overview.js', 'teamRace'], ['team-overview.js', 'pointsLeague'],
-    ['standings.js', 'renderStandings'], ['standings.js', 'standTable'], ['standings.js', 'playoffLines'], ['standings.js', 'rankOrder'], ['standings.js', 'clinchText']]) {
+    ['standings.js', 'renderStandings'], ['standings.js', 'standTable'], ['standings.js', 'playoffLines'], ['standings.js', 'rankOrder'], ['standings.js', 'clinchText'],
+    // the team overview and schedule
+    ['team-overview.js', 'regularRaceGame'], ['team-overview.js', 'watchTeamPhrase'], ['team-overview.js', 'matchupUpsetReason'], ['team-overview.js', 'upsetRecord'],
+    ['team-overview.js', 'pregameUpsetReason'], ['team-overview.js', 'fanRaceTeams'], ['team-overview.js', 'overviewLeaders'], ['team-overview.js', 'loadLeaderRanks'],
+    ['team-overview.js', 'injuryLeague'], ['team-overview.js', 'overviewStreakFinals'], ['team-overview.js', 'overviewPlayerStreaks'], ['team-overview.js', 'renderRookieWatch'],
+    ['team-overview.js', 'loadTeamOverview'], ['team-overview.js', 'overviewRecord'], ['team-overview.js', 'resultsChart'], ['team-overview.js', 'renderTeamOverview'],
+    ['team-overview.js', 'srow'], ['team-overview.js', 'renderTeamSchedule']]) {
     const b = body(f, name);
     if (b == null) found.push(`${name} missing`); else found.push(...checks.filter(re => re.test(b)).map(re => `${name}: ${re}`));
   }
