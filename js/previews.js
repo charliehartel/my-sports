@@ -546,12 +546,8 @@ function nhlStreaks(g){
     const rows = [];
     nhlSkaters(t.id).slice(0, 8).forEach((p, i) => { for (const s2 of nhlStreaksFor(x.logs[p.id], false, i + 1)) rows.push({ name:p.name, pos:p.pos, id:String(p.id), ...s2 }); });
     for (const a of nhlStreakGoalies(g, t)) for (const s2 of nhlStreaksFor(x.logs[a.id], true)) rows.push({ name:a.name, pos:'G', id:a.id, ...s2 });
-    // Once the game is on, only players who are playing tonight. Basketball's and baseball's box scores list everyone
-    // dressed or in the lineup; football's lists a player only once he has a stat, so during a game a football player
-    // shows unless he's ruled out (afterward, one with no stat line didn't play).
-    const boxListsEveryone = pxBall(g) || pxBase(g), live = g.state === 'in';
-    const playing = id => tonight[id] || (!boxListsEveryone && live && !out.has(id));
-    const shown = pre ? rows : rows.filter(r => playing(r.id));
+    // once the game is on, only players who are playing tonight
+    const shown = pre ? rows : rows.filter(r => tonight[r.id]);
     if (!shown.length) return `<div class="empty">No notable streaks${pre ? '' : ' among tonight’s players'}.</div>`;
     shown.sort((a, b) => b.hot - a.hot);
     // one row per player and kind (hot or cold), each streak on its own line with what tonight has done to it
@@ -958,11 +954,11 @@ function pxStreaks(g){
       const key = c.p.id + '|' + s2.text;
       if (!seenRow.has(key)) { seenRow.add(key); rows.push({ name:c.p.name, pos:c.p.pos, id:String(c.p.id), ...s2 }); }
     }
-    // Once the game is on, only players who are playing tonight. Basketball's and baseball's box scores list everyone
-    // dressed or in the lineup; football's lists a player only once he has a stat, so during a game a football player
-    // shows unless he's ruled out (afterward, one with no stat line didn't play).
-    const boxListsEveryone = pxBall(g) || pxBase(g), live = g.state === 'in';
-    const playing = id => tonight[id] || (!boxListsEveryone && live && !out.has(id));
+    // Once the game is on, only players who are playing tonight. Football's box score lists a player only once he has a
+    // stat, so during a football game a streak player shows unless he's ruled out; afterward, one with no stat line didn't
+    // play. Basketball's and baseball's box scores list everyone dressed or in the lineup.
+    const live = g.state === 'in', football = sportOf(g.league)?.key === 'football';
+    const playing = id => tonight[id] || (football && live && !out.has(id));
     const shown = pre ? rows : rows.filter(r => playing(r.id));
     if (!shown.length) return `<div class="empty">No notable streaks${pre ? '' : ' among tonight’s players'}.</div>`;
     shown.sort((a, b) => b.hot - a.hot);

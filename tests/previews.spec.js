@@ -125,3 +125,12 @@ test('in-game streaks: football players show before they have a stat', async ({ 
   // after the game, a player with no stat line didn't play
   expect(r.final.map(x => x.name)).toEqual(['Christian McCaffrey']);
 });
+
+// The football rule stays out of the NHL: a backup goalie who hasn't played doesn't show his streaks
+test('in-game streaks: NHL still goes by who has played', () => {
+  const fs = require('fs'), path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'previews.js'), 'utf8');
+  const nhl = src.slice(src.indexOf('function nhlStreaks('), src.indexOf('\n}\n', src.indexOf('function nhlStreaks(')));
+  expect(nhl).toContain('rows.filter(r => tonight[r.id])');
+  expect(nhl).not.toContain('playing(');
+});
