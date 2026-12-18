@@ -70,7 +70,7 @@ async function showLeague(league, tab, refresh = false){
   if (!lv.rendered) $('#app').innerHTML = `${leagueHead(lv)}<div class="loading">Loading…</div>`;
   try {
     if (tab === 'standings') { if (refresh) lv.stand = null; await loadStandings(lv, refresh); }
-    else if (isStatsTab(tab)) { if (league !== 'pwhl') await loadLeagueStats(lv, refresh); }
+    else if (isStatsTab(tab)) { if (leagueOf(league).seasonStats) await loadLeagueStats(lv, refresh); }
     else await loadLeagueBoard(lv, refresh);
     if (!active()) return;
     renderLeague();
@@ -93,13 +93,13 @@ function leagueHead(lv){
   return `<a class="back" href="#/">← All games</a>
     <div class="league-hero" style="${leagueStyle(lv.league)}">${leagueLogo(lv.league, 'lhlogo')}<div><div class="tname">${esc(leagueName(lv.league))}</div>
       <div class="small">${esc(LEAGUE_MENU.find(x => x[0] === lv.league)?.[2] || '')}</div></div></div>
-    <div class="tabs fit" role="tablist">${LEAGUE_TABS.filter(([k]) => lv.league !== 'pwhl' || !isStatsTab(k)).map(([k, label, short]) =>
+    <div class="tabs fit" role="tablist">${LEAGUE_TABS.filter(([k]) => leagueOf(lv.league).seasonStats || !isStatsTab(k)).map(([k, label, short]) =>
       `<a class="tab" role="tab" href="#/l/${esc(lv.league)}/${k}" aria-selected="${lv.tab === k}">${short ? `<span data-short="${short}">${label}</span>` : label}</a>`).join('')}</div>`;
 }
 function renderLeague(){
   const lv = lview;
   const body = lv.tab === 'standings' ? renderStandings(lv) : isStatsTab(lv.tab)
-    ? lv.league === 'pwhl' ? '<div class="empty">Season stats are unavailable.</div>' : renderLeagueStats(lv) : renderLeagueBoard(lv);
+    ? !leagueOf(lv.league).seasonStats ? '<div class="empty">Season stats are unavailable.</div>' : renderLeagueStats(lv) : renderLeagueBoard(lv);
   $('#app').innerHTML = leagueHead(lv) + body;
   lv.rendered = true;
   wireLeague(lv);
@@ -126,7 +126,7 @@ function wireLeague(lv){
 const ymd = s => s.replace(/-/g, '');
 function leagueBoardUrl(lv){
   const q = new URLSearchParams();
-  if (lv.league === 'college-football') q.set('groups', '80');
+  if (leagueOf(lv.league).espnGroups) q.set('groups', leagueOf(lv.league).espnGroups);
   if (lv.day) q.set('dates', lv.day);
   if (lv.week) { q.set('seasontype', lv.week.type); q.set('week', lv.week.week); }
   const qs = q.toString();
@@ -186,7 +186,7 @@ const PLAYER_SORT = {
   hockey:[['offensive', 'points'], ['general', 'timeOnIcePerGame'], ['defensive', 'saves'], ['penalties', 'penaltyMinutes']],
   baseball:[['batting', 'avg'], ['pitching', 'ERA', 'asc'], ['fielding', 'fieldingPct']],
 };
-const sortFam = league => league === 'college-football' ? 'college' : SPORT[league];
+const sortFam = league => leagueOf(league).statsFamily || SPORT[league];
 const CAT_NAMES = { offensive:'Offense', defensive:'Defense', general:'General', defensiveinterceptions:'Interceptions', differential:'Differential', miscellaneous:'Downs & penalties' };
 const catName = (name, display) => CAT_NAMES[name] || String(display || name).replace(/^Own /, '').replace(/^\w/, c => c.toUpperCase());
 
@@ -469,9 +469,9 @@ function playerSortFor(lv){
 }
 async function loadLeagueStats(lv, refresh){
   const { league } = lv, fam = SPORT[league], maxAge = refresh ? 0 : LEAGUE_STATS_MS;
-  const web = `${WEB_API}/${fam}/${league}/statistics`, cfb = league === 'college-football' ? '&groups=80' : '';
+  const groups = leagueOf(league).espnGroups, web = `${WEB_API}/${fam}/${league}/statistics`, cfb = groups ? `&groups=${groups}` : '';
   let snap, table;
-  if (isSoccer(league)) {
+  if (sortFam(league) === 'soccer') {
     if (lv.who === 'teams') {
       snap = await getStandings(league, undefined, refresh ? 0 : STANDINGS_MS);
       table = soccerTeamTable(snap.value);
@@ -479,7 +479,7 @@ async function loadLeagueStats(lv, refresh){
       snap = await snapshotJSON(leagueCaches.soccer, `${API}/soccer/${league}/statistics`, maxAge);
       table = soccerLeaders(snap.value);
     }
-  } else if (league === 'college-football' && lv.who === 'players') {
+  } else if (sortFam(league) === 'college' && lv.who === 'players') {
     const [leaders, teams] = await Promise.all([snapshotJSON(leagueCaches.players, `${API}/football/college-football/statistics`, maxAge),
       snapshotJSON(leagueCaches.teams, `${web}/byteam?limit=500${cfb}`, maxAge).catch(() => null)]);
     const fbs = teams?.value?.teams?.length ? new Set(teams.value.teams.map(t => String(t.team?.id))) : null;
@@ -560,8 +560,8 @@ function renderLeagueStats(lv){
   const std = cats.filter(c => !c.adv), adv = cats.filter(c => c.adv);
   const chip = c => `<button class="chip${c.adv ? ' adv' : ''}" data-lcat="${esc(c.name)}" aria-pressed="${c.name === cat.name}">${esc(c.adv ? c.label.replace(/^Advanced (\w)/, (_, x) => x.toUpperCase()) : c.label)}</button>`;
   const advTips = cat.adv ? `<div class="note">${cols.filter(c => c.calc).map(c => `<b>${esc(c.label)}</b>: ${esc(c.tip)}`).join(' · ')}. Calculated from ESPN's season numbers${cat.adv.min ? `; players with at least ${cat.adv.min[1]} ${esc(cat.adv.min[2])}` : ''}.</div>` : '';
-  const source = isSoccer(lv.league) && lv.who === 'players' ? "ESPN's goal and assist leaders." :
-    lv.league === 'college-football' && lv.who === 'players' ? "FBS players in ESPN's leader lists (top 50 in 13 stats)." :
+  const source = sortFam(lv.league) === 'soccer' && lv.who === 'players' ? "ESPN's goal and assist leaders." :
+    sortFam(lv.league) === 'college' && lv.who === 'players' ? "FBS players in ESPN's leader lists (top 50 in 13 stats)." :
     lv.who === 'players' ? "Players who qualify in ESPN's list for this category." : '';
   return `<div class="pchips">${std.map(chip).join('')}</div>
     ${adv.length ? `<div class="pchips"><span class="small advlabel">Advanced</span>${adv.map(chip).join('')}</div>` : ''}

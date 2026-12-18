@@ -6,7 +6,7 @@ test('every league has an adapter with every method', async ({ page }) => {
   await page.goto('/?view=bayarea#/changelog');
   const r = await page.evaluate(() => {
     const methods = ['game', 'playsTab', 'scoringSummary', 'lastPlays', 'playRow', 'playIds', 'breakStop', 'gamecastLive', 'gamecastCharts', 'gamecastEnd', 'gamecastEmpty', 'summaryTop', 'summaryEnd',
-      'preview', 'previewTeamStats', 'insightPlayers', 'loadExtras', 'loadPreview', 'finalNote'];
+      'preview', 'previewTeamStats', 'insightPlayers', 'loadExtras', 'loadPreview', 'finalNote', 'streakCandidates', 'streakRows', 'playerStreaks', 'teamTiles'];
     return { leagues:Object.keys(SPORT).map(l => `${l}:${sportOf(l)?.key}`),
       missing:Object.values(SPORT_ADAPTERS).flatMap(a => methods.filter(m => typeof a[m] !== 'function').map(m => `${a.key}.${m}`)),
       none:sportOf('xfl'), boxLabels:Object.keys(SPORT).map(l => sportOrDefaults(l).boxLabel), defaults:sportOrDefaults('xfl') === SPORT_DEFAULTS,

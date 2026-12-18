@@ -69,6 +69,99 @@ const SPORT = { nba:'basketball', wnba:'basketball', nfl:'football', 'college-fo
 const FAMILY = { wnba:'nba', 'college-football':'nfl' };
 const fam = league => FAMILY[league] || league;
 const LEAGUE_LABEL = { 'college-football':'NCAAF', 'usa.1':'MLS', 'usa.nwsl':'NWSL' };
+/* Each league's rules: what differs by league rather than by sport (the NHL and PWHL are both hockey, with different
+   points and playoffs). Sport adapters (js/sports.js) cover the game pages; this covers standings and races.
+   standing:  'points' (hockey, soccer: tables by points) or 'record' (by win percentage)
+   order:     the standings sort: 'record' (the default), 'pwhl', 'nwsl', 'soccer', or 'espn' (keep ESPN's order)
+   playoffs:  the format, for the standings page's cut lines and the team overview's playoff race
+     divisionCut:[n, label]          the top n of each division are in (NHL 3, MLB and NFL 1: the division lead)
+     wildCard:{ spots, label, short } then the next best in the conference, from every division (NHL, MLB)
+     scope:'conference'|'league'|'division', cuts:[[n, label, short]…]   a ranked table and its cut lines: the label
+                                     for the team overview's race, the short one for the standings page
+     seeding:'divisionWinners'       without ESPN's seeds, division winners rank first (NFL)
+     tableName:'group'               the race table is named for the conference, not the division (PWHL)
+   rivalGap:  how far back (in games, or points) another team can be and still count as a rival in the race
+   gap:       'conference' to measure games back by conference record (college football)
+   conferenceWord: the standings page's middle view
+   cols:      the standings table's columns: [ESPN stat name (or _gb, _ptspct), header]
+   clinch:    ESPN's clinch letters
+   Results and records:
+   draws:     games can end level (soccer: W-L-D, "D")
+   otPoint:   an overtime or shootout loss is its own column and earns a point (hockey: W-L-OTL, "OT"/"SO" results)
+   otWins:    overtime and shootout wins are their own column too (PWHL: W-OTW-OTL-L)
+   winPoints: points for a win, where standings use points (NHL 2; PWHL, soccer 3)
+   typeOneIsRegular: ESPN's season type 1 is the regular season, not the preseason (soccer)
+   The team overview:
+   article:   false: no "the" before a team's name ("Stanford", not "the Stanford")
+   rankings:  AP rankings decide upsets (college football)
+   upsetMinGames: games each team needs before records can make a result an upset (8 unless set)
+   injuries:  false: ESPN lists no injuries
+   overview:  'players' (season leaders and player streaks, the default), 'team' (team season stats; soccer) or null
+   rookieWatch: the NHL's rookie rankings (from its own API)
+   The player page:
+   contracts: ESPN has contracts for this league's players; undrafted: a player with no draft line is "Undrafted"
+   rankBoard: league ranks come from ESPN's leaderboards, by stat name: { player page stat: leaderboard category }
+              (the other leagues' ranks come with the player's own stats or his team's)
+   boardOnly: only the leaderboards: no team stats to rank among teammates (soccer: the leaderboard gives team ranks)
+   qualifiedRates: rate stats rank only among qualified players (MLB's batting average, ERA…)
+   Other pages:
+   espnGroups: ESPN's group filter for scoreboards and stats (college football: '80', FBS)
+   overallRecord: a team's record is ESPN's overall summary (college football), not wins and losses from the standings
+   ties:      games can end tied without being draws (NFL: "T")
+   splitSeason: seasons span two years ("2026–27": NBA, hockey)
+   seasonStats: false: no season stats from ESPN (no Stats tabs)
+   espnTeamRecord: false: ESPN's team record and standing summaries aren't reliable (PWHL: the header uses the standings)
+   standingsBySeason: false: don't ask ESPN for a season's standings by year (PWHL)
+   statsFamily: the league page's stats family where it isn't the sport's ('college': leader lists and sorts)
+   logoDir:   team logos filed by id under this folder ('ncaa', 'soccer') rather than by abbreviation under the league
+   leagueRanks: the Team Stats tab ranks a team among the league ('nbaStats': ESPN's NBA stats; 'nhlApi': the NHL's API)
+   officialRoster: { teamId: { name, url } } where ESPN has no roster */
+const LEAGUES = {
+  nba:{ standing:'record', rivalGap:3, contracts:true, undrafted:true, splitSeason:true, leagueRanks:'nbaStats',
+    playoffs:{ scope:'conference', cuts:[[6, 'Direct playoff spot', 'Playoffs'], [10, 'Play-in spot', 'Play-in']] },
+    cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','ROAD'],['vs. Conf.','CONF'],['Last Ten Games','L10'],['streak','STRK'],['differential','DIFF']],
+    clinch:{ x:'clinched playoffs', y:'clinched division', z:'clinched top seed in conference', '*':'clinched best record in league', pb:'clinched play-in', pi:'clinched play-in', e:'eliminated' } },
+  wnba:{ standing:'record', rivalGap:3,
+    rankBoard:{ avgPoints:'pointsPerGame', avgRebounds:'reboundsPerGame', avgAssists:'assistsPerGame', avgSteals:'stealsPerGame',
+      avgBlocks:'blocksPerGame', fieldGoalPct:'fieldGoalPercentage', freeThrowPct:'FreeThrowPct', avgMinutes:'minutesPerGame' },
+    playoffs:{ scope:'league', cuts:[[8, 'Playoff spot', 'Playoffs']] },
+    cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','ROAD'],['vs. Conf.','CONF'],['Last Ten Games','L10'],['streak','STRK'],['differential','DIFF']] },
+  nfl:{ standing:'record', rivalGap:1.5, upsetMinGames:5, contracts:true, undrafted:true, ties:true,
+    playoffs:{ divisionCut:[1, 'Division lead'], scope:'conference', cuts:[[7, 'Playoff spot', 'Playoffs']], seeding:'divisionWinners' },
+    cols:[['wins','W'],['losses','L'],['ties','T'],['winPercent','PCT'],['Home','HOME'],['Road','AWAY'],['divisionRecord','DIV'],['vs. Conf.','CONF'],['pointsFor','PF'],['pointsAgainst','PA'],['differential','DIFF'],['streak','STRK']],
+    clinch:{ x:'clinched playoffs', y:'clinched wild card', z:'clinched division', '*':'clinched top seed and bye', e:'eliminated' } },
+  'college-football':{ standing:'record', order:'espn', rivalGap:1.5, gap:'conference', playoffs:null,
+    article:false, rankings:true, upsetMinGames:5, injuries:false, espnGroups:'80', overallRecord:true, statsFamily:'college', logoDir:'ncaa',
+    rankBoard:Object.fromEntries(['passingYards', 'rushingYards', 'receivingYards', 'passingTouchdowns', 'rushingTouchdowns',
+      'receivingTouchdowns', 'receptions', 'totalTackles'].map(k => [k, k])),
+    cols:[['vs. Conf.','CONF'],['overall','OVERALL'],['Home','HOME'],['Away','AWAY'],['pointsFor','PF'],['pointsAgainst','PA'],['streak','STRK']] },
+  mlb:{ standing:'record', rivalGap:3, conferenceWord:'League', qualifiedRates:true,
+    playoffs:{ divisionCut:[1, 'Division lead'], wildCard:{ spots:3, label:'Wild-card spot', short:'Wild card' }, scope:'conference', cuts:[[6, 'Playoff spot', 'Playoffs']] },
+    cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','AWAY'],['Last Ten Games','L10'],['streak','STRK'],['pointsFor','RS'],['pointsAgainst','RA'],['pointDifferential','DIFF']],
+    clinch:{ x:'clinched division', y:'clinched wild card', z:'clinched playoffs', w:'clinched wild card', '*':'clinched best record / home field', e:'eliminated' } },
+  nhl:{ standing:'points', rivalGap:4, conferenceWord:'Wild card', otPoint:true, winPoints:2, rookieWatch:true, splitSeason:true, leagueRanks:'nhlApi',
+    playoffs:{ divisionCut:[3, 'Division playoff spot'], wildCard:{ spots:2, label:'Wild-card spot', short:'Wild card' } },
+    cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['otLosses','OTL'],['points','PTS'],['_ptspct','P%'],['regWins','RW'],['rotWins','ROW'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','DIFF'],['Home','HOME'],['Road','AWAY'],['Last Ten Games','L10'],['streak','STRK']],
+    clinch:{ x:'clinched playoffs', y:'clinched division', z:'clinched conference', p:"clinched Presidents' Trophy", '*':"clinched Presidents' Trophy", e:'eliminated' } },
+  pwhl:{ standing:'points', order:'pwhl', rivalGap:6, otPoint:true, otWins:true, winPoints:3, injuries:false, overview:null,
+    splitSeason:true, seasonStats:false, espnTeamRecord:false, standingsBySeason:false,
+    officialRoster:{ 135286:{ name:'Sea Lions', url:'https://www.thepwhl.com/en/stats/roster/13/10?league=1' } },
+    playoffs:{ scope:'division', cuts:[[4, 'Playoff spot', 'Playoffs']], tableName:'group' },
+    cols:[['gamesPlayed','GP'],['wins','W'],['otWins','OTW'],['otLosses','OTL'],['losses','L'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','DIFF'],['streak','STRK']] },
+  'usa.1':{ standing:'points', order:'soccer', rivalGap:6, draws:true, winPoints:3, typeOneIsRegular:true, article:false, injuries:false, overview:'team', logoDir:'soccer',
+    rankBoard:{ totalGoals:'goals', goalAssists:'assists', totalShots:'totalShots', shotsOnTarget:'shotsOnTarget', saves:'saves' }, boardOnly:true,
+    playoffs:{ scope:'division', cuts:[[7, 'Direct playoff spot', 'Playoffs'], [9, 'Wild-card spot', 'Wild card']] },
+    cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']] },
+  'usa.nwsl':{ standing:'points', order:'nwsl', rivalGap:6, draws:true, winPoints:3, typeOneIsRegular:true, article:false, injuries:false, overview:'team', logoDir:'soccer',
+    rankBoard:{ totalGoals:'goals', goalAssists:'assists', totalShots:'totalShots', shotsOnTarget:'shotsOnTarget', saves:'saves' }, boardOnly:true,
+    playoffs:{ scope:'division', cuts:[[8, 'Playoff spot', 'Playoffs']] },
+    cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']] },
+};
+// A league's rules with the defaults filled in
+const LEAGUE_DEFAULTS = { standing:'record', rivalGap:3, playoffs:null, cols:[], article:true, upsetMinGames:8, injuries:true, overview:'players',
+  seasonStats:true, espnTeamRecord:true, standingsBySeason:true };
+const leagueRules = Object.fromEntries(Object.entries(LEAGUES).map(([k, v]) => [k, { ...LEAGUE_DEFAULTS, ...v }]));
+const leagueOf = league => leagueRules[league] || LEAGUE_DEFAULTS;
 const isSoccer = league => SPORT[league] === 'soccer';
 const isHockey = league => SPORT[league] === 'hockey';
 const usesNumericTeamId = league => league === 'college-football' || league === 'pwhl' || isSoccer(league);
