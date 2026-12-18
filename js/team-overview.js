@@ -1,5 +1,5 @@
 /* ---------- Local team overview and standings races ---------- */
-const pointsLeague = league => isHockey(league) || isSoccer(league);
+const pointsLeague = league => leagueOf(league).standing === 'points';
 const regularRaceGame = (league, event) => {
   const slug = event.season?.slug || event.seasonType?.slug;
   if (slug) return /^regular(?:-season)?$/i.test(slug);
@@ -23,42 +23,39 @@ function raceTables(league, data, id){
   const group = groups.find(c => c.divisions.some(d => d.rows.some(mine)));
   const division = group?.divisions.find(d => d.rows.some(mine));
   if (!division || !division.rows.find(mine).gp) return [];
-  if (league === 'college-football') return [{ key:'division', name:division.name || 'Conference', rows:division.rows, cuts:[] }];
+  const P = leagueOf(league).playoffs;
+  if (!P) return [{ key:'division', name:division.name || 'Conference', rows:division.rows, cuts:[] }]; // college: ESPN's order, no format
   for (const c of groups) for (const d of c.divisions) d.rows.sort(order);
 
   const rows = group.divisions.flatMap(d => d.rows);
   const seeded = list => list.every(r => Number.isInteger(r.seed) && r.seed > 0 && r.seed <= list.length)
     && new Set(list.map(r => r.seed)).size === list.length;
   const playoffOrder = list => list.sort(seeded(list) ? (a, b) => a.seed - b.seed : order);
-  const table = { key:'division', name:division.name || 'Standings', rows:division.rows, cuts:[] };
-  if (league === 'nhl') {
-    table.cuts = [[3, 'Division playoff spot']];
-    const wildCards = group.divisions.flatMap(d => d.rows.slice(3)).sort(order);
-    return [table, { key:'wild-card', name:`${shortGroup(group.group.name)} Wild Card`, rows:wildCards, cuts:[[2, 'Wild-card spot']] }];
+  const confName = shortGroup(group.group.name);
+  const cuts = (P.cuts || []).map(([n, label]) => [n, label]); // the race's wording (the standings page has its own short labels)
+  const table = { key:'division', name:division.name || 'Standings', rows:division.rows, cuts:P.divisionCut ? [P.divisionCut] : [] };
+  // Division spots, then wild cards from the rest of the conference (NHL, MLB)
+  if (P.wildCard) {
+    const n = P.divisionCut[0], wildCards = group.divisions.flatMap(d => d.rows.slice(n)).sort(order);
+    return [table, { key:'wild-card', name:`${confName} Wild Card`, rows:wildCards, cuts:[[P.wildCard.spots, P.wildCard.label]] }];
   }
-  if (league === 'mlb') {
-    table.cuts = [[1, 'Division lead']];
-    const wildCards = group.divisions.flatMap(d => d.rows.slice(1)).sort(order);
-    return [table, { key:'wild-card', name:`${shortGroup(group.group.name)} Wild Card`, rows:wildCards, cuts:[[3, 'Wild-card spot']] }];
+  // A conference seeded for the playoffs (NFL: division winners first without ESPN's seeds; NBA)
+  if (P.scope === 'conference') {
+    const seeds = P.seeding === 'divisionWinners' && !seeded(rows)
+      ? [...group.divisions.map(d => d.rows[0]).filter(Boolean).sort(order), ...group.divisions.flatMap(d => d.rows.slice(1)).sort(order)]
+      : playoffOrder(rows);
+    return [table, { key:'playoffs', name:`${confName} playoff race`, rows:seeds, cuts }];
   }
-  if (league === 'nfl') {
-    table.cuts = [[1, 'Division lead']];
-    const seeds = seeded(rows) ? playoffOrder(rows) : [...group.divisions.map(d => d.rows[0]).filter(Boolean).sort(order),
-      ...group.divisions.flatMap(d => d.rows.slice(1)).sort(order)];
-    return [table, { key:'playoffs', name:`${shortGroup(group.group.name)} playoff race`, rows:seeds, cuts:[[7, 'Playoff spot']] }];
-  }
-  if (league === 'nba') return [table, { key:'playoffs', name:`${shortGroup(group.group.name)} playoff race`,
-    rows:playoffOrder(rows), cuts:[[6, 'Direct playoff spot'], [10, 'Play-in spot']] }];
-  if (league === 'wnba') return [{ key:'playoffs', name:'WNBA playoff race',
-    rows:playoffOrder(groups.flatMap(c => c.divisions.flatMap(d => d.rows))), cuts:[[8, 'Playoff spot']] }];
-  if (league === 'pwhl') return [{ ...table, name:group.group.name, cuts:[[4, 'Playoff spot']] }];
-  table.cuts = league === 'usa.1' ? [[7, 'Direct playoff spot'], [9, 'Wild-card spot']] : [[8, 'Playoff spot']];
-  return [table];
+  // The whole league (WNBA)
+  if (P.scope === 'league') return [{ key:'playoffs', name:`${LEAGUE_LABEL[league] || league.toUpperCase()} playoff race`,
+    rows:playoffOrder(groups.flatMap(c => c.divisions.flatMap(d => d.rows))), cuts }];
+  // The division (or conference, where there are no divisions) is the playoff table (PWHL, MLS, NWSL)
+  return [{ ...table, name:P.tableName === 'group' ? group.group.name : table.name, cuts }];
 }
 
 function raceGap(league, mine, rival){
   if (pointsLeague(league)) return mine.pts == null || rival.pts == null ? null : Math.abs(rival.pts - mine.pts);
-  if (league === 'college-football') {
+  if (leagueOf(league).gap === 'conference') {
     const conference = row => (row.st.vsConf || row.st.conference)?.summary?.match(/^(\d+)-(\d+)/);
     const a = conference(mine), b = conference(rival);
     if (a && b) return Math.abs((+a[1] - +a[2] - +b[1] + +b[2]) / 2);
@@ -97,7 +94,7 @@ function teamRace(league, data, teamId){
       // A race for the cutoff can matter even when the next team in the table isn't playing tonight.
       const cut = cuts.find(([n]) => n < rows.length && (i < n) !== (j < n));
       const gap = raceGap(league, mine, r);
-      const limit = league === 'nhl' ? 4 : league === 'pwhl' || isSoccer(league) ? 6 : fam(league) === 'nfl' ? 1.5 : 3;
+      const limit = leagueOf(league).rivalGap;
       if (gap == null || gap > limit || Math.abs(i - j) > (cut ? 3 : 2)) return;
       const priority = (cut ? 10 : 0) + (key === 'division' ? 0 : 2) + (3 - Math.abs(i - j)) / 2 - gap / limit;
       if (!rivals.has(r.id) || rivals.get(r.id).priority < priority) {

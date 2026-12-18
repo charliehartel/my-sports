@@ -2,6 +2,9 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
+  { date:'2026-12-17', title:'WNBA playoff line in the full standings', by:['Kelly'], area:'Standings', prs:[154],
+    why:'The top 8 make the WNBA playoffs regardless of conference, but no standings table showed that line.',
+    changes:['The WNBA\'s Full league standings number the teams and draw the line after 8th.', 'Its conference tables no longer end with a stray note about seeding.'] },
   { date:'2026-12-17', title:'Football streaks during a game', by:['Kelly'], area:'Game page', prs:[153],
     why:'ESPN\'s football box score lists a player only once he has a stat, so early in a game the Streaks box said no notable streaks for a team whose offense hadn\'t had the ball yet.',
     changes:['During an NFL or college football game, Streaks shows each team\'s streak players unless they\'re ruled out, with how tonight is going (none yet, so far tonight).', 'After the game it still lists only players who played. Basketball and baseball are unchanged.'] },
