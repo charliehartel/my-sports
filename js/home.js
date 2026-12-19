@@ -600,9 +600,11 @@ function renderHome(){
       ? `<div class="note">ESPN updates delayed. Some scores or schedules were last fetched ${esc(timeAgo(new Date(staleAt).toISOString()))}.</div>`
       : partial ? '<div class="note">Some ESPN scores or schedules are temporarily unavailable.</div>' : ''}
     ${b.live.length ? section('Live now', b.live, '') : ''}
-    ${!b.today.length && !b.recent.length
+    ${!b.today.length && !b.recent.length && !b.live.length
       ? waiting ? '' : '<h2 class="sec">Today</h2><div class="empty slim">No games today or in the last 36 hours.</div>'
-      : section('Today', b.today, 'No games today.') + section('Last 36 hours', b.recent, 'No games finished in the last 36 hours.')}
+      // with a game live, an empty Today would read as "no games today": leave it out
+      : (b.today.length || !b.live.length ? section('Today', b.today, 'No games today.') : '')
+        + section('Last 36 hours', b.recent, 'No games finished in the last 36 hours.')}
     ${b.upcoming.length || !waiting ? section('Next 7 days', b.upcoming, 'Nothing scheduled in the next 7 days.') : ''}
     ${waiting ? '<div class="loading">Loading scores and schedules…</div>' : ''}
     ${VIEW.news ? `<div id="home-news">${newsBlock({ team:filter === 'all' ? null : filter, limit:homeNewsLimit, home:true })}</div>` : ''}`;
