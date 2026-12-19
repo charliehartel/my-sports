@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-18', title:'No empty Today while a game is live', by:['Kelly'], area:'Home', prs:[0],
+  { date:'2026-12-18', title:'No empty Today while a game is live', by:['Kelly'], area:'Home', prs:[159],
     why:'With a game live and nothing else on today, the home page said "No games today" right under the live game.',
     changes:['When a game is live and nothing else is on today, the Today section is left out. It shows as usual when another game is still to come today.'] },
   { date:'2026-12-18', title:'Rookie watch updates again', by:['Kelly'], area:'Team overview', prs:[158],
