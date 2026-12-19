@@ -72,6 +72,8 @@
      possession,          true: the scoreboard's live situation has possession and timeouts (football)
      decidedFinal({ league, a, h, ended, period, detail, seasonType }), 'Final', 'Final/OT'… for a game ESPN still has
                           in progress that can't go on (see decidedFinal in normalize.js), or ''
+     pxStreakRoles(top),  the players the preview checks for streaks: top(group, stat, n, role) is the team's top n by
+                          a stat (football by default: the QB, two rushers, four receivers, two pass rushers)
    }
    The Gamecast and Summary sections are arrays of HTML ('' to skip one), each called when its place on the page comes up.
    Methods call the sport files' functions when they run, so this file can load in any order. */
@@ -89,6 +91,7 @@ const SPORT_DEFAULTS = {
   box:{}, teamStats:{}, periodLabel:n => footballQuarter(n), chartPeriodLabels:true,
   lineScore:{ regulation:4, extraLabel:(i, regs) => i === regs ? 'OT' : `${i - regs + 1}OT` },
   timeoutsLeft:null, heroStats:null, breakLabel:null, liveBadges:null, periodEnded:null, possession:false, decidedFinal:null,
+  pxStreakRoles:top => [...top('passing', 'passingYards', 1, 'qb'), ...top('rushing', 'rushingYards', 2, 'rb'), ...top('receiving', 'receivingYards', 4, 'wr'), ...top('defensive', 'sacks', 2, 'def')],
 };
 // Four quarters: over when a quarter at or after the 4th has ended with the score apart ("Final/2OT" after two)
 // (an NFL regular-season overtime can also end tied)
@@ -210,6 +213,7 @@ const SPORT_ADAPTERS = {
       return { left, max:T.perGame };
     },
     decidedFinal:fourQuarterFinal,
+    pxStreakRoles:top => top('game', 'avgPoints', 8, 'ball'), // the top 8 scorers
     // pace-adjusted ratings from season totals
     teamTiles:({ S, O, pp, v, d, fix, add, tiles }) => {
       const o = S.offensive || {};
@@ -369,6 +373,7 @@ const SPORT_ADAPTERS = {
     playPeriod:p => p.inning,
     periodLabel:n => ordinal(n), chartPeriodLabels:false,
     lineScore:{ regulation:9, extraLabel:i => String(i + 1), hitsErrors:true },
+    pxStreakRoles:top => [...top('batting', 'plateAppearances', 9, 'bat'), ...top('pitching', 'gamesStarted', 5, 'sp')], // the lineup, the rotation
     // over after the 9th or later with the score apart, or mid-inning with the home team ahead ("Final/10" in extras)
     decidedFinal:({ a, h, period, detail }) => {
       const inning = Number(detail.match(/(\d+)(?:st|nd|rd|th)/)?.[1]) || period;

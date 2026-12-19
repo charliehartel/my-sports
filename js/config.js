@@ -126,7 +126,8 @@ const LEAGUE_LABEL = { 'college-football':'NCAAF', 'usa.1':'MLS', 'usa.nwsl':'NW
    rankNeedsGames: a team that hasn't played isn't ranked in the header's "5th in …" (ESPN lists the PWHL's teams before)
    gamecastAtStart: a game that starts while its Pregame tab is open moves to Gamecast (PWHL: its preview empties)
    gameCenter: the game page's data comes from the league's own Game Center as well as ESPN (PWHL)
-   watchLink: where to find broadcasts when ESPN lists none */
+   watchLink: where to find broadcasts when ESPN lists none
+   careerMilestones: false: no career milestones in the preview (college careers are short; baseball's aren't kept) */
 const LEAGUES = {
   nba:{ standing:'record', rivalGap:3, contracts:true, undrafted:true, splitSeason:true, leagueRanks:'nbaStats',
     timeouts:{ perGame:7, lastQuarterMax:4 },
@@ -144,11 +145,11 @@ const LEAGUES = {
     clinch:{ x:'clinched playoffs', y:'clinched wild card', z:'clinched division', '*':'clinched top seed and bye', e:'eliminated' } },
   'college-football':{ standing:'record', order:'espn', rivalGap:1.5, gap:'conference', playoffs:null,
     article:false, rankings:true, upsetMinGames:5, injuries:false, espnGroups:'80', overallRecord:true, statsFamily:'college', logoDir:'ncaa',
-    schoolNames:true, glossary:'nfl', postseason:{ label:'Postseason', playoffRound:/\bCFP\b|College Football Playoff/i },
+    schoolNames:true, glossary:'nfl', careerMilestones:false, postseason:{ label:'Postseason', playoffRound:/\bCFP\b|College Football Playoff/i },
     rankBoard:Object.fromEntries(['passingYards', 'rushingYards', 'receivingYards', 'passingTouchdowns', 'rushingTouchdowns',
       'receivingTouchdowns', 'receptions', 'totalTackles'].map(k => [k, k])),
     cols:[['vs. Conf.','CONF'],['overall','OVERALL'],['Home','HOME'],['Away','AWAY'],['pointsFor','PF'],['pointsAgainst','PA'],['streak','STRK']] },
-  mlb:{ standing:'record', rivalGap:3, conferenceWord:'League', qualifiedRates:true,
+  mlb:{ standing:'record', rivalGap:3, conferenceWord:'League', qualifiedRates:true, careerMilestones:false,
     playoffs:{ divisionCut:[1, 'Division lead'], wildCard:{ spots:3, label:'Wild-card spot', short:'Wild card' }, scope:'conference', cuts:[[6, 'Playoff spot', 'Playoffs']] },
     cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','AWAY'],['Last Ten Games','L10'],['streak','STRK'],['pointsFor','RS'],['pointsAgainst','RA'],['pointDifferential','DIFF']],
     clinch:{ x:'clinched division', y:'clinched wild card', z:'clinched playoffs', w:'clinched wild card', '*':'clinched best record / home field', e:'eliminated' } },
@@ -173,7 +174,7 @@ const LEAGUES = {
 };
 // A league's rules with the defaults filled in
 const LEAGUE_DEFAULTS = { standing:'record', rivalGap:3, playoffs:null, cols:[], article:true, upsetMinGames:8, injuries:true, overview:'players',
-  seasonStats:true, espnTeamRecord:true, standingsBySeason:true };
+  seasonStats:true, espnTeamRecord:true, standingsBySeason:true, careerMilestones:true };
 const leagueRules = Object.fromEntries(Object.entries(LEAGUES).map(([k, v]) => [k, { ...LEAGUE_DEFAULTS, ...v }]));
 const leagueOf = league => leagueRules[league] || LEAGUE_DEFAULTS;
 const isSoccer = league => SPORT[league] === 'soccer';

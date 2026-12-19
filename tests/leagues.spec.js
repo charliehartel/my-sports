@@ -138,9 +138,27 @@ test('standings and the playoff race read league rules, not league names', () =>
     // the game header, line score, timeouts and final labels
     ['game.js', 'endOfPeriod'], ['game.js', 'gameCtx'], ['game.js', 'statGlossary'], ['game.js', 'timeoutsLeft'], ['game.js', 'sogMid'], ['game.js', 'tolMid'],
     ['game.js', 'winBanner'], ['game.js', 'hero'], ['game.js', 'divRank'], ['game.js', 'linescore'], ['game.js', 'loadGameSituation'],
-    ['normalize.js', 'decidedFinal'], ['normalize.js', 'playoffLabel']]) {
+    ['normalize.js', 'decidedFinal'], ['normalize.js', 'playoffLabel'],
+    // Bay Area TV and the preview's player streaks and milestones
+    ['bay-tv.js', 'isPackage'], ['bay-tv.js', 'bayArea'], ['bay-tv.js', 'refineBay'], ['game.js', 'loadGameBay'],
+    ['previews.js', 'scheduleRecentEvents'], ['previews.js', 'previewMatchup'], ['previews.js', 'seriesResult'], ['previews.js', 'pxBall'], ['previews.js', 'pxBase'],
+    ['previews.js', 'pxStreakCandidates'], ['previews.js', 'pxMilestonePlayers'], ['previews.js', 'pxMilestones'], ['previews.js', 'pxLoadDetails']]) {
     const b = body(f, name);
     if (b == null) found.push(`${name} missing`); else found.push(...checks.filter(re => re.test(b)).map(re => `${name}: ${re}`));
   }
   expect(found).toEqual([]);
+});
+
+// Bay Area TV rules by league (bay-tv.js BAY.rules) and which leagues get career milestones in the preview
+test('Bay Area TV rules and preview milestones by league', async ({ page }) => {
+  await page.goto('/#/changelog');
+  await page.waitForFunction(() => typeof bayArea === 'function');
+  const r = await page.evaluate(() => Object.fromEntries(Object.keys(SPORT).map(l => {
+    const R = bayRules(l);
+    return [l, [...Object.keys(R).sort(), leagueOf(l).careerMilestones ? 'milestones' : ''].filter(Boolean).join(' ')];
+  })));
+  expect(r).toEqual({
+    nba:'milestones', wnba:'milestones', nfl:'localTv regional sameSlot milestones', 'college-football':'', mlb:'regional',
+    nhl:'package milestones', pwhl:'listings skip milestones', 'usa.1':'nationalStreams milestones', 'usa.nwsl':'allNational nationalStreams milestones',
+  });
 });

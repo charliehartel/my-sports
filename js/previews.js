@@ -67,7 +67,7 @@ function previewRecentGames(g, teamId){
   for (const e of group?.events || []) {
     const date = Date.parse(e.gameDate), id = String(e.id ?? '');
     const scoreType = String(e.score ?? '').match(/\b(?:\d*OT|SO)\b/i)?.[0]?.toUpperCase();
-    const result = isHockey(g.league) && e.gameResult === 'L' && scoreType ? 'OTL' : e.gameResult;
+    const result = leagueOf(g.league).otPoint && e.gameResult === 'L' && scoreType ? 'OTL' : e.gameResult;
     if (!(date < before) || id === String(g.id) || !Object.hasOwn(PREVIEW_RESULTS, result) || (id && seen.has(id))) continue;
     if (id) seen.add(id);
     const home = String(e.homeTeamId) === teamId;
@@ -134,10 +134,10 @@ function previewMatchup(g){
     return new Map((box?.statistics || []).map(stat => [stat.name, stat]));
   });
   const leagueStats = g.state === 'pre' ? sportOrDefaults(g.league).previewTeamStats(g) : [];
-  const nhlRegular = g.league === 'nhl' && Number(g.s.header?.season?.type ?? 2) === 2;
+  const nhlRanks = leagueOf(g.league).leagueRanks === 'nhlApi', nhlRegular = nhlRanks && Number(g.s.header?.season?.type ?? 2) === 2;
   const rows = leagueStats.map(([key, label, unit]) => {
     const values = teams.map((t, i) => {
-      const ranked = g.league === 'nhl' ? view.nx?.teamStats?.[t.id]?.[key] : null;
+      const ranked = nhlRanks ? view.nx?.teamStats?.[t.id]?.[key] : null;
       const stat = stats[i].get(key);
       if (nhlRegular && key === 'avgGoals' && !ranked?.rank && !stat?.rankDisplayValue) {
         const scoring = view.nx?.matchupScoring, rk = nhlRank(scoring, t.id, 'gpg');
@@ -572,7 +572,7 @@ function seriesResult(league, away, home){
   const winner = winnerId && sides.find(side => playoffTeamId(side) === winnerId);
   if (!winner) {
     return num(scoreOf(away.score)) === num(scoreOf(home.score))
-      ? `<span class="tagx">${isSoccer(league) ? 'Draw' : 'Tie'}</span>` : '';
+      ? `<span class="tagx">${leagueOf(league).draws ? 'Draw' : 'Tie'}</span>` : '';
   }
   const mine = sides.filter(side => isMine(league, playoffTeamId(side)));
   const abbr = side => side.team?.abbreviation || side.team?.shortDisplayName || side.team?.displayName || '';
@@ -638,8 +638,8 @@ function nhlScratchNote(g){
    Data: each team's player stats (site API), league ranks and career totals (ESPN core API), game logs (site.web). */
 const pxCore = g => `https://sports.core.api.espn.com/v2/sports/${SPORT[g.league]}/leagues/${g.league}`;
 const pxWeb = g => `https://site.web.api.espn.com/apis/common/v3/sports/${SPORT[g.league]}/${g.league}`;
-const pxBall = g => fam(g.league) === 'nba';
-const pxBase = g => g.league === 'mlb';
+const pxBall = g => sportOf(g.league)?.key === 'basketball';
+const pxBase = g => sportOf(g.league)?.key === 'baseball';
 const PX_LEAGUE = { nba:'NBA', wnba:'WNBA', nfl:'NFL', 'college-football':'FBS', mlb:'MLB' };
 const pxSides = g => [g.away, g.home].filter(Boolean).map(c => ({ id:String(c.team?.id), abbr:c.team?.abbreviation, name:c.team?.displayName, team:c.team }))
   .sort((a, b) => isMine(g.league, b.id) - isMine(g.league, a.id));
@@ -716,7 +716,7 @@ async function pxLoadDetails(game, g, x, redraw){
   ]);
   x.done = true;
   redraw();
-  if (!isCurrentGame(game) || g.league === 'college-football' || pxBase(g) || game.tab !== 'preview') return; // milestones are for the preview; not college or baseball
+  if (!isCurrentGame(game) || !leagueOf(g.league).careerMilestones || game.tab !== 'preview') return; // milestones are for the preview
   const ids = [...new Set(sides.flatMap(t => pxMilestonePlayers(g, t.id).map(p => String(p.id))))];
   await runPool(ids.filter(aid => !Object.hasOwn(x.career, aid)), 8, async aid => {
     const d = await getJSON(`${pxCore(g)}/athletes/${aid}/statistics/0`);
@@ -733,9 +733,7 @@ function pxCandidates(g, tid){
 }
 function pxStreakCandidates(league, P, out = new Set()){
   const top = (cat, k, n, role) => [...(P[cat] || [])].sort((a, b) => pxN(b, k) - pxN(a, k)).filter(p => pxN(p, k) > 0 && !out.has(String(p.id))).slice(0, n).map((p, i) => ({ p, role, rank:i + 1 }));
-  if (fam(league) === 'nba') return top('game', 'avgPoints', 8, 'ball');
-  if (league === 'mlb') return [...top('batting', 'plateAppearances', 9, 'bat'), ...top('pitching', 'gamesStarted', 5, 'sp')];
-  return [...top('passing', 'passingYards', 1, 'qb'), ...top('rushing', 'rushingYards', 2, 'rb'), ...top('receiving', 'receivingYards', 4, 'wr'), ...top('defensive', 'sacks', 2, 'def')];
+  return sportOrDefaults(league).pxStreakRoles(top);
 }
 function pxMilestonePlayers(g, tid){
   const P = view.px?.players[tid] || {};
@@ -984,7 +982,7 @@ const PX_MS = {
       ['receivingTouchdowns', 'receiving TDs', 25, 'receivingTouchdowns'], ['sacks', 'sacks', 10, 'sacks'], ['gamesPlayed', 'games', 50, null]],
 };
 function pxMilestones(g){
-  if (g.league === 'college-football' || pxBase(g)) return ''; // no career milestones for college or baseball
+  if (!leagueOf(g.league).careerMilestones) return '';
   const x = view.px, out = [];
   if (!x?.playersDone) return '';
   for (const t of pxSides(g)) {
