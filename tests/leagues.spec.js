@@ -118,7 +118,9 @@ test('standings and the playoff race read league rules, not league names', () =>
     ['league.js', 'showLeague'], ['league.js', 'leagueHead'], ['league.js', 'renderLeague'], ['league.js', 'leagueBoardUrl'], ['league.js', 'sortFam'], ['league.js', 'loadLeagueStats'],
     ['team.js', 'seasonLabel'], ['team.js', 'showTeam'], ['team.js', 'teamHeaderParts'], ['team.js', 'lastFiveText'], ['standings.js', 'loadStandings'],
     ['team-stats.js', 'teamTiles'], ['team-stats.js', 'renderTeamStatsPage'], ['team-stats.js', 'playerColumns'],
-    ['team-overview.js', 'loadTeamStats'], ['team-overview.js', 'loadTeamRanks'], ['team-overview.js', 'renderTeam'], ['roster.js', 'loadRoster'], ['roster.js', 'renderRoster']]) {
+    ['team-overview.js', 'loadTeamStats'], ['team-overview.js', 'loadTeamRanks'], ['team-overview.js', 'renderTeam'], ['roster.js', 'loadRoster'], ['roster.js', 'renderRoster'],
+    // the game page's shared tables
+    ['game-tabs.js', 'renderBox'], ['game-tabs.js', 'renderTeamStats'], ['game-tabs.js', 'winProb'], ['game-tabs.js', 'scoringSummary'], ['game-tabs.js', 'renderPlays'], ['game-tabs.js', 'renderSummary']]) {
     const b = body(f, name);
     if (b == null) found.push(`${name} missing`); else found.push(...checks.filter(re => re.test(b)).map(re => `${name}: ${re}`));
   }

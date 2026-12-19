@@ -51,6 +51,16 @@
                           don't have points allowed)
      loadTeamStats(team, active), teamStatsPage(), optional: the sport's own Team Stats tab (soccer, from standings and lineups)
      cardForm,            true: game cards show recent form (W-D-L) from match results, and no winning-streak flame
+     The game page's tables:
+     box:                 the box score: own(g) (the sport's own tab: soccer's lineups), teams(g, teams) (which teams
+                          to show), groups(g, groups) (ESPN's stat groups, merged or reordered), columns(g, group) (its
+                          own columns: { labels, descs, pick(stats) }), derived(group) (columns worked out from the
+                          line: { labels, calc(stats) }), title(g, group), star(g, athlete) (three-star marks),
+                          startersBench (split each table), groupTitles (false: no title over each table),
+                          top(g), end(g) (sections above and below the tables)
+     teamStats:           the Team stats tab: own(g, away, home, vars), top(g, away, home, vars), afterRow(g, stat, away, home)
+     periodLabel(n),      a period's short name on the win probability chart ("Q2", "P3", "OT")
+     chartPeriodLabels,   false: no period names on the chart (baseball's innings)
    }
    The Gamecast and Summary sections are arrays of HTML ('' to skip one), each called when its place on the page comes up.
    Methods call the sport files' functions when they run, so this file can load in any order. */
@@ -65,6 +75,7 @@ const SPORT_DEFAULTS = {
   overviewLeaders:[], streakCandidates:() => [], streakRows:() => [],
   playerBox:{}, playerStreaks:() => {},
   teamTiles:() => {}, pointsFromSchedule:false, loadTeamStats:null, teamStatsPage:null, cardForm:false,
+  box:{}, teamStats:{}, periodLabel:n => footballQuarter(n), chartPeriodLabels:true,
 };
 // Football, basketball and baseball: player streaks, milestones and the preview from season stats and game logs (pxLoad)
 const PLAYER_STREAKS = {
@@ -156,6 +167,12 @@ const SPORT_ADAPTERS = {
     },
     playerStreaks:(league, { addRole }) => addRole('ball'),
     pointsFromSchedule:true,
+    box:{
+      derived:gp => nbaDerived(gp), startersBench:true, groupTitles:false,
+      end:() => `<div class="note">TS% (true shooting) and eFG% (effective field goal) are calculated from the box score.</div>`,
+    },
+    teamStats:{ top:(g, a, h, vars) => nbaAdvanced(g, a, h, vars) },
+    periodLabel:n => nbaPer(n),
     // pace-adjusted ratings from season totals
     teamTiles:({ S, O, pp, v, d, fix, add, tiles }) => {
       const o = S.offensive || {};
@@ -196,6 +213,19 @@ const SPORT_ADAPTERS = {
     loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(g, state).catch(fail); else if (g.league === 'pwhl') loadPwhlDetails(game, g); },
     loadPreview:g => g.league === 'nhl' ? loadNhlLeaderRanks(g) : null,
     finalNote:g => { const n = hockeyShootout(hockeyGame(g))?.rounds.length; return n ? `${n} round${n === 1 ? '' : 's'}` : ''; },
+    // The NHL's box score has its own columns, three stars and line combinations; the PWHL's comes from its Game
+    // Center, with a team that has no lines left out
+    box:{
+      teams:(g, teams) => g.league === 'pwhl' ? teams.filter(team => team.statistics?.some(group => group.athletes?.length)) : teams,
+      groups:(g, groups) => g.league === 'nhl' ? nhlMergeSkaters(groups) : groups,
+      columns:(g, gp) => g.league === 'nhl' ? nhlBox(gp) : null,
+      title:(g, gp) => g.league === 'nhl' ? NHL_GROUP[gp.name] : null,
+      star:(g, a) => g.league === 'nhl' && g.state === 'post' ? nhlStarMap(g)[String(a.athlete?.id)] : null,
+      top:g => g.league === 'nhl' ? nhlThreeStars(g) : '',
+      end:g => g.league === 'nhl' ? nhlLinesBox(g) + nhlScratchNote(g) : '',
+    },
+    teamStats:{ afterRow:(g, st, a, h) => g.league === 'nhl' && st.name === 'shotsTotal' ? nhlShotPeriodRows(g, a, h) : '' },
+    periodLabel:n => n <= 3 ? `P${n}` : nhlPerLabel(n),
     // the NHL's (the PWHL has no player stats from ESPN)
     overviewLeaders:[['team', 'points', 'Points'], ['team', 'goals', 'Goals'], ['team', 'assists', 'Assists']],
     streakCandidates:(league, players) => [...nhlScorers(players).slice(0, 8).map((p, i) => ({ p, rank:i + 1 })), ...nhlGoaliesWithGames(players).map(p => ({ p, goalie:true }))],
@@ -255,6 +285,8 @@ const SPORT_ADAPTERS = {
     boxLabel:'Lineups',
     teamStreaks:(league, id, finals, refresh, active) => soccerOverviewStreaks(league, id, finals, refresh, active),
     playerBox:{ fromRosters:true },
+    box:{ own:g => soccerBox(g) },
+    teamStats:{ own:(g, a, h, vars) => soccerTeamStats(g, a, h, vars) },
     cardForm:true,
     loadTeamStats:(team, active) => loadSoccerStats(team, active),
     teamStatsPage:() => renderSoccerStats(),
@@ -272,6 +304,7 @@ const SPORT_ADAPTERS = {
     playIds:(s, league) => baseballGame({ s, league }).plays.map(p => p.id),
     breakStop:(g, L) => baseballBreak(g, baseballGame(g), L),
     playPeriod:p => p.inning,
+    periodLabel:n => ordinal(n), chartPeriodLabels:false,
     gamecastLive:g => [mlbDiamond(g), baseInsights(g), pxStreaks(g)],
     summaryTop:g => [baseInsights(g)],
     summaryEnd:g => [pxStreaks(g)],

@@ -63,31 +63,30 @@ function nhlBox(gp){
   return { labels:useCols.map(c => c.label), pick:st => useCols.map(c => c.get(st) ?? ''), descs:useCols.map(c => (gp.descriptions || [])[L.indexOf(c.label)] || '') };
 }
 function renderBox(g){
-  if (isSoccer(g.league)) return soccerBox(g);
-  const players = g.league === 'pwhl'
-    ? orderedPlayers(g).filter(team => team.statistics?.some(group => group.athletes?.length))
-    : orderedPlayers(g);
+  const box = sportOrDefaults(g.league).box;
+  if (box.own) return box.own(g);
+  const players = box.teams ? box.teams(g, orderedPlayers(g)) : orderedPlayers(g);
   if (!players.length) return `<div class="empty">Box score isn't available yet.</div>`;
   const teams = players.map(p => {
-    const groups = (g.league === 'nhl' ? nhlMergeSkaters(p.statistics || []) : p.statistics || []).filter(gp => (gp.athletes || []).length).map(gp => {
-      const der = fam(g.league) === 'nba' ? nbaDerived(gp) : null;
-      const nhl = g.league === 'nhl' ? nhlBox(gp) : null;
+    const groups = (box.groups ? box.groups(g, p.statistics || []) : p.statistics || []).filter(gp => (gp.athletes || []).length).map(gp => {
+      const der = box.derived?.(gp) || null;
+      const nhl = box.columns?.(g, gp) || null; // the sport's own columns, in place of ESPN's
       const labels = nhl ? nhl.labels : [...(gp.labels || []), ...(der ? der.labels : [])];
       const desc = nhl ? nhl.descs : gp.descriptions || [];
-      const title = (g.league === 'nhl' && NHL_GROUP[gp.name]) || grpTitle(gp);
+      const title = box.title?.(g, gp) || grpTitle(gp);
       const head = `<tr><th>${esc(title || 'Player')}</th>${labels.map((l, i) => `<th title="${esc(desc[i] || '')}">${esc(l)}</th>`).join('')}</tr>`;
       let ath = gp.athletes;
       const rows = [];
       const rowFor = a => {
         const pos = a.athlete?.position?.abbreviation || a.position?.abbreviation || '';
-        const star = g.league === 'nhl' && g.state === 'post' ? nhlStarMap(g)[String(a.athlete?.id)] : null;
+        const star = box.star?.(g, a) || null;
         const name = `${playerLink(g.league, a.athlete?.id, esc(a.athlete?.shortName || a.athlete?.displayName))}${pos ? `<span class="pos">${esc(pos)}</span>` : ''}${star ? `<span class="star" title="${esc(star.label)} star">${'★'.repeat(star.n)}</span>` : ''}`;
         if (!a.stats?.length) return `<tr><td class="pl">${name}</td><td colspan="${labels.length}" style="text-align:left"><span class="dnp">${esc(a.reason || 'Did not play')}</span></td></tr>`;
         const extra = der ? der.calc(a.stats) : [];
         const vals = nhl ? nhl.pick(a.stats) : [...a.stats, ...extra];
         return `<tr><td class="pl">${name}</td>${vals.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`;
       };
-      if (fam(g.league) === 'nba') {
+      if (box.startersBench) {
         const st = ath.filter(a => a.starter), bn = ath.filter(a => !a.starter);
         rows.push(`<tr class="divider"><td colspan="${labels.length + 1}">Starters</td></tr>`, ...st.map(rowFor));
         if (bn.length) rows.push(`<tr class="divider"><td colspan="${labels.length + 1}">Bench</td></tr>`, ...bn.map(rowFor));
@@ -96,12 +95,11 @@ function renderBox(g){
         const extra = der ? der.calc(gp.totals) : [];
         rows.push(`<tr class="total"><td>Team</td>${[...gp.totals, ...extra].map(v => `<td>${esc(v)}</td>`).join('')}</tr>`);
       }
-      return `${fam(g.league) !== 'nba' ? `<div class="grp-title">${esc(title)}</div>` : ''}<div class="tablewrap"><table><thead>${head}</thead><tbody>${rows.join('')}</tbody></table></div>`;
+      return `${box.groupTitles !== false ? `<div class="grp-title">${esc(title)}</div>` : ''}<div class="tablewrap"><table><thead>${head}</thead><tbody>${rows.join('')}</tbody></table></div>`;
     }).join('');
     return `<div class="box"><div class="teamhead">${teamLink(g.league, p.team, img(logoOf(p.team), 'logo', p.team?.abbreviation) + esc(p.team?.displayName))}</div>${groups}</div>`;
   });
-  return (g.league === 'nhl' ? nhlThreeStars(g) : '') + teams.join('') + (fam(g.league) === 'nba' ? `<div class="note">TS% (true shooting) and eFG% (effective field goal) are calculated from the box score.</div>` : '')
-    + (g.league === 'nhl' ? nhlLinesBox(g) + nhlScratchNote(g) : '');
+  return (box.top?.(g) || '') + teams.join('') + (box.end?.(g) || '');
 }
 
 /* ---------- Team stats ---------- */
@@ -129,9 +127,9 @@ function renderTeamStats(g){
   const [a, h] = orderedTeams(g);
   if (!a || !h || !(a.statistics || []).length) return `<div class="empty">Team stats aren't available yet.</div>`;
   const vars = `style="--ac:${g.ac};--hc:${g.hc}"`;
-  if (isSoccer(g.league)) return soccerTeamStats(g, a, h, vars) || `<div class="empty">Team stats aren't available yet.</div>`;
-  let out = '';
-  if (fam(g.league) === 'nba') out += nbaAdvanced(g, a, h, vars);
+  const ts = sportOrDefaults(g.league).teamStats;
+  if (ts.own) return ts.own(g, a, h, vars) || `<div class="empty">Team stats aren't available yet.</div>`;
+  let out = ts.top?.(g, a, h, vars) || '';
   if (a.statistics[0]?.stats) {
     // Grouped (MLB): batting / pitching / fielding
     const groups = a.statistics.map((ga, i) => {
@@ -149,7 +147,7 @@ function renderTeamStats(g){
       const hv = (h.statistics || []).find(x => x.name === st.name)?.displayValue ?? '';
       const pctLike = /pct|percent|%/i.test(st.name + st.label);
       return cmpRow(st.label || st.name, st.displayValue, hv, { lowerBetter:lowerBetter.test(st.name + st.label), noBar:pctLike && false })
-        + (g.league === 'nhl' && st.name === 'shotsTotal' ? nhlShotPeriodRows(g, a, h) : '');
+        + (ts.afterRow?.(g, st, a, h) || '');
     }).join('');
     out += `<div class="box"><h3>Team stats</h3>${cmpHead(g)}<div class="cmp" ${vars}>${rows}</div></div>`;
   }
@@ -211,11 +209,11 @@ function winProb(g){
     if (pers[i] < prev) pers[i] = prev;
     else if (pers[i] > prev && pers.slice(i + 1, i + 3).some(v => v != null && v < pers[i])) pers[i] = prev;
   }
-  const label = fam(g.league) === 'nba' ? nbaPer : g.league === 'nhl' ? (x => x <= 3 ? `P${x}` : nhlPerLabel(x)) : g.league === 'mlb' ? ordinal : footballQuarter;
+  const rules = sportOrDefaults(g.league), label = x => rules.periodLabel(x);
   const segs = [];
   pers.forEach((p, i) => { if (p != null && (!segs.length || segs[segs.length - 1].p !== p)) segs.push({ p, i }); });
   const dividers = segs.slice(1).map(sg => `<line x1="${xs(sg.i)}" x2="${xs(sg.i)}" y1="0" y2="${Hh}" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('');
-  const perLabels = g.league === 'mlb' ? '' : segs.map((sg, k) => {
+  const perLabels = rules.chartPeriodLabels === false ? '' : segs.map((sg, k) => {
     const a = sg.i / (n - 1), b = (k + 1 < segs.length ? segs[k + 1].i : n - 1) / (n - 1);
     return b - a > .06 ? `<span style="left:${((a + b) / 2 * 100).toFixed(1)}%">${esc(label(sg.p))}</span>` : '';
   }).join('');
