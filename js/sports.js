@@ -61,6 +61,17 @@
      teamStats:           the Team stats tab: own(g, away, home, vars), top(g, away, home, vars), afterRow(g, stat, away, home)
      periodLabel(n),      a period's short name on the win probability chart ("Q2", "P3", "OT")
      chartPeriodLabels,   false: no period names on the chart (baseball's innings)
+     The game header:
+     lineScore:           { regulation, extraLabel(i, regulation), hitsErrors }: the line score's columns (periods after
+                          regulation: OT, 2OT; ET1, PK; SO), and baseball's R/H/E
+     timeoutsLeft(g, team, side, period), { left, max } for the header's TOL, or null (no team timeouts)
+     heroStats(g),        extra numbers under the clock (hockey's shots on goal)
+     breakLabel(g),       the live status during a break, in place of ESPN's ("2nd Intermission")
+     liveBadges(g),       badges under the clock (the NHL's power play and empty net)
+     periodEnded(g, detail), true: a period is over though ESPN still says in progress (the NHL's "End of Regulation")
+     possession,          true: the scoreboard's live situation has possession and timeouts (football)
+     decidedFinal({ league, a, h, ended, period, detail, seasonType }), 'Final', 'Final/OT'… for a game ESPN still has
+                          in progress that can't go on (see decidedFinal in normalize.js), or ''
    }
    The Gamecast and Summary sections are arrays of HTML ('' to skip one), each called when its place on the page comes up.
    Methods call the sport files' functions when they run, so this file can load in any order. */
@@ -76,7 +87,16 @@ const SPORT_DEFAULTS = {
   playerBox:{}, playerStreaks:() => {},
   teamTiles:() => {}, pointsFromSchedule:false, loadTeamStats:null, teamStatsPage:null, cardForm:false,
   box:{}, teamStats:{}, periodLabel:n => footballQuarter(n), chartPeriodLabels:true,
+  lineScore:{ regulation:4, extraLabel:(i, regs) => i === regs ? 'OT' : `${i - regs + 1}OT` },
+  timeoutsLeft:null, heroStats:null, breakLabel:null, liveBadges:null, periodEnded:null, possession:false, decidedFinal:null,
 };
+// Four quarters: over when a quarter at or after the 4th has ended with the score apart ("Final/2OT" after two)
+// (an NFL regular-season overtime can also end tied)
+function fourQuarterFinal({ league, a, h, ended, period, seasonType }){
+  if (!ended || period < 4) return '';
+  if (a !== h) return period > 4 ? (period - 4 > 1 ? `Final/${period - 4}OT` : 'Final/OT') : 'Final';
+  return leagueOf(league).ties && period >= 5 && seasonType !== 3 ? 'Final/OT' : '';
+}
 // Football, basketball and baseball: player streaks, milestones and the preview from season stats and game logs (pxLoad)
 const PLAYER_STREAKS = {
   streakCandidates:(league, players) => pxStreakCandidates(league, players),
@@ -100,6 +120,12 @@ const SPORT_ADAPTERS = {
     playIds:(s, league) => footballGame({ s, league }).plays.map(p => p.id).filter(id => id != null),
     breakStop:(g, L) => footballBreak(footballGame(g), g.league, L),
     playPeriod:p => p.period,
+    possession:true,
+    timeoutsLeft:(g, c, side) => {
+      const n = view.sit?.[side + 'Timeouts'];
+      return n == null || n < 0 ? null : { left:Math.min(n, 3), max:3 };
+    },
+    decidedFinal:fourQuarterFinal,
     keyStats:['totalYards', 'netPassingYards', 'rushingYards', 'thirdDownEff', 'turnovers', 'possessionTime', 'totalPenaltiesYards'],
     gamecastLive:g => [nflField(g), fbInsights(g), pxStreaks(g)],
     summaryTop:g => [fbInsights(g)],
@@ -173,6 +199,17 @@ const SPORT_ADAPTERS = {
     },
     teamStats:{ top:(g, a, h, vars) => nbaAdvanced(g, a, h, vars) },
     periodLabel:n => nbaPer(n),
+    // a game's allowance (LEAGUES timeouts: NBA 7, at most 4 in the 4th; WNBA 5); each overtime 2 more, unused ones don't carry over
+    timeoutsLeft:(g, c, side, per) => {
+      const T = leagueOf(g.league).timeouts || { perGame:7 };
+      const mine = (basketballGame(g)?.plays || []).filter(p => /^(full |20 sec\.? |short )?timeout$/i.test(p.label) && p.teamId === String(c.team?.id));
+      const used = f => mine.filter(p => f(p.period || 0)).length;
+      if (per > 4) return { left:Math.max(0, 2 - used(n => n === per)), max:2 };
+      let left = Math.max(0, T.perGame - used(n => n <= 4));
+      if (per === 4 && T.lastQuarterMax) left = Math.min(left, Math.max(0, T.lastQuarterMax - used(n => n === 4)));
+      return { left, max:T.perGame };
+    },
+    decidedFinal:fourQuarterFinal,
     // pace-adjusted ratings from season totals
     teamTiles:({ S, O, pp, v, d, fix, add, tiles }) => {
       const o = S.offensive || {};
@@ -226,6 +263,31 @@ const SPORT_ADAPTERS = {
     },
     teamStats:{ afterRow:(g, st, a, h) => g.league === 'nhl' && st.name === 'shotsTotal' ? nhlShotPeriodRows(g, a, h) : '' },
     periodLabel:n => n <= 3 ? `P${n}` : nhlPerLabel(n),
+    lineScore:{ regulation:3, extraLabel:i => nhlPerLabel(i + 1) },
+    // The NHL: one a game, logged as a stoppage ("Timeout - Home"; the away side as Away or Visitor)
+    timeoutsLeft:(g, c, side) => {
+      if (g.league !== 'nhl') return null;
+      const re = new RegExp(`^timeout\\s*-\\s*(${side === 'away' ? 'away|visitor' : 'home'})$`, 'i');
+      return { left:(hockeyGame(g)?.plays || []).some(p => re.test(p.text.trim())) ? 0 : 1, max:1 };
+    },
+    // Shots on goal under the clock, like the timeouts: away · SOG · home
+    heroStats:g => {
+      const n = c => (orderedTeams(g).find(t => String(t?.team?.id) === String(c?.team?.id))?.statistics || []).find(s => s.name === 'shotsTotal')?.displayValue
+        ?? (g.league === 'nhl' ? nhlShotsByPeriod(g)?.[c === g.away ? 'away' : 'home'].total : null);
+      const a = n(g.away), h = n(g.home);
+      if (a == null || h == null) return '';
+      const label = `Shots on goal: ${g.away?.team?.abbreviation} ${a}, ${g.home?.team?.abbreviation} ${h}`;
+      return `<div class="tol sog" title="${esc(label)}" aria-label="${esc(label)}"><b class="num">${esc(a)}</b><span>SOG</span><b class="num">${esc(h)}</b></div>`;
+    },
+    breakLabel:g => nhlIntermissionLabel(g),
+    liveBadges:g => g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : '',
+    periodEnded:(g, detail) => g.league === 'nhl' && /^end (?:of )?(?:regulation|ot|overtime|shootout)\b/i.test(detail),
+    // The NHL: over at the end of regulation or overtime with the score apart; a regular-season shootout always ends it
+    decidedFinal:({ league, a, h, ended, period, seasonType }) => {
+      if (league !== 'nhl' || !ended || period < 3) return '';
+      if (a === h && !(period >= 5 && seasonType !== 3)) return '';
+      return period > 3 ? (period >= 5 && seasonType !== 3 ? 'Final/SO' : 'Final/OT') : 'Final';
+    },
     // the NHL's (the PWHL has no player stats from ESPN)
     overviewLeaders:[['team', 'points', 'Points'], ['team', 'goals', 'Goals'], ['team', 'assists', 'Assists']],
     streakCandidates:(league, players) => [...nhlScorers(players).slice(0, 8).map((p, i) => ({ p, rank:i + 1 })), ...nhlGoaliesWithGames(players).map(p => ({ p, goalie:true }))],
@@ -286,6 +348,7 @@ const SPORT_ADAPTERS = {
     teamStreaks:(league, id, finals, refresh, active) => soccerOverviewStreaks(league, id, finals, refresh, active),
     playerBox:{ fromRosters:true },
     box:{ own:g => soccerBox(g) },
+    lineScore:{ regulation:2, extraLabel:i => i === 2 ? 'ET1' : i === 3 ? 'ET2' : 'PK' },
     teamStats:{ own:(g, a, h, vars) => soccerTeamStats(g, a, h, vars) },
     cardForm:true,
     loadTeamStats:(team, active) => loadSoccerStats(team, active),
@@ -305,6 +368,14 @@ const SPORT_ADAPTERS = {
     breakStop:(g, L) => baseballBreak(g, baseballGame(g), L),
     playPeriod:p => p.inning,
     periodLabel:n => ordinal(n), chartPeriodLabels:false,
+    lineScore:{ regulation:9, extraLabel:i => String(i + 1), hitsErrors:true },
+    // over after the 9th or later with the score apart, or mid-inning with the home team ahead ("Final/10" in extras)
+    decidedFinal:({ a, h, period, detail }) => {
+      const inning = Number(detail.match(/(\d+)(?:st|nd|rd|th)/)?.[1]) || period;
+      if (inning < 9 || a === h) return '';
+      if (/^end\b/i.test(detail) || (/^mid/i.test(detail) && h > a)) return inning > 9 ? `Final/${inning}` : 'Final';
+      return '';
+    },
     gamecastLive:g => [mlbDiamond(g), baseInsights(g), pxStreaks(g)],
     summaryTop:g => [baseInsights(g)],
     summaryEnd:g => [pxStreaks(g)],

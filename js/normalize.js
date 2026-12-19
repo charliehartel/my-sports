@@ -38,23 +38,7 @@ function decidedFinal(league, status, awayScore, homeScore, seasonType){
   const a = Number(scoreOf(awayScore)), h = Number(scoreOf(homeScore));
   if (!isFinite(a) || !isFinite(h)) return '';
   const ended = t.name === 'STATUS_END_PERIOD' || /^end\b/i.test(detail);
-  const fin = reg => period > reg ? (period - reg > 1 && league !== 'nhl' ? `Final/${period - reg}OT` : league === 'nhl' && period >= 5 && seasonType !== 3 ? 'Final/SO' : 'Final/OT') : 'Final';
-  if (fam(league) === 'nba' || fam(league) === 'nfl') {
-    if (!ended || period < 4) return '';
-    if (a !== h) return fin(4);
-    return league === 'nfl' && period >= 5 && seasonType !== 3 ? 'Final/OT' : ''; // an NFL regular-season overtime can end tied
-  }
-  if (league === 'nhl') {
-    if (!ended || period < 3) return '';
-    return a !== h || (period >= 5 && seasonType !== 3) ? fin(3) : '';
-  }
-  if (league === 'mlb') {
-    const inning = Number(detail.match(/(\d+)(?:st|nd|rd|th)/)?.[1]) || period;
-    if (inning < 9 || a === h) return '';
-    if (/^end\b/i.test(detail)) return inning > 9 ? `Final/${inning}` : 'Final';
-    if (/^mid/i.test(detail) && h > a) return inning > 9 ? `Final/${inning}` : 'Final';
-  }
-  return '';
+  return sportOrDefaults(league).decidedFinal?.({ league, a, h, ended, period, detail, seasonType }) || '';
 }
 // Competitors with winner flags from the score, for a game decidedFinal promoted to final
 function withWinners(home, away){
@@ -173,7 +157,8 @@ function playoffSeriesStatus(g, p){
 function playoffLabel(g){
   const p = mergePlayoffs(playoffDetails.get(gameKey(g.league, g.id))?.value, g.playoff);
   if (!p) return '';
-  const label = g.league === 'college-football' && !/\bCFP\b|College Football Playoff/i.test(p.round || '') ? 'Postseason' : 'Playoffs';
+  const post = leagueOf(g.league).postseason;
+  const label = post && !post.playoffRound.test(p.round || '') ? post.label : 'Playoffs';
   return '<span class="playoff-meta"><b>' + label + '</b>' +
     [p.round, p.game && 'Game ' + p.game, playoffSeriesStatus(g, p)].filter(Boolean).map(text => ' ·&nbsp;' + esc(text)).join('') + '</span>';
 }

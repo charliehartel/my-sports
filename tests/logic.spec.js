@@ -1552,7 +1552,7 @@ test('a team timeout in the header names the team that called it', async ({ page
   const r = await page.evaluate(() => {
     const away = { team:{ id:'18', abbreviation:'SJ' } }, home = { team:{ id:'1', abbreviation:'NJ' } };
     const g = league => ({ league, away, home, byId:id => [away, home].find(c => c.team.id === String(id)) });
-    const caller = (league, play) => timeoutCaller(g(league), play)?.team?.abbreviation || null;
+    const caller = (league, play) => hockeyTimeoutCaller(g(league), play)?.team?.abbreviation || null;
     const now = Date.now();
     const nhlGame = { ...g('nhl'), state:'in', st:{ name:'STATUS_IN_PROGRESS' }, comp:{ status:{ period:2, displayClock:'6:04' } },
       s:{ plays:[{ id:'9', type:{ text:'Stoppage' }, text:'Timeout - Home', period:{ number:2 }, clock:{ displayValue:'13:56' }, wallclock:new Date(now - 5000).toISOString() }] } };
