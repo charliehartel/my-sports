@@ -90,6 +90,20 @@ test('home, league, team and roster rules by league', async ({ page }) => {
   });
 });
 
+// The game page's per-league rules, pinned to what each league did before they moved into LEAGUES
+test('game page rules by league', async ({ page }) => {
+  const r = await page.evaluate(() => Object.fromEntries(Object.keys(SPORT).map(l => {
+    const L = leagueOf(l);
+    return [l, [L.schoolNames ? 'school' : '', L.oneLineNames ? 'oneLine' : '', L.postseason ? `post=${L.postseason.label}` : '',
+      L.timeouts ? `timeouts=${L.timeouts.perGame}/${L.timeouts.lastQuarterMax || '-'}` : '', L.glossary ? `glossary=${L.glossary}` : '',
+      L.rankNeedsGames ? 'rankNeedsGames' : '', L.gamecastAtStart ? 'gamecastAtStart' : '', L.gameCenter ? 'gameCenter' : '', L.watchLink ? 'watchLink' : ''].filter(Boolean).join(' ')];
+  })));
+  expect(r).toEqual({
+    nba:'timeouts=7/4', wnba:'timeouts=5/- glossary=nba', nfl:'', 'college-football':'school post=Postseason glossary=nfl', mlb:'',
+    nhl:'', pwhl:'rankNeedsGames gamecastAtStart gameCenter watchLink', 'usa.1':'oneLine', 'usa.nwsl':'oneLine',
+  });
+});
+
 // Standings and the playoff race ask LEAGUES; they don't name leagues
 test('standings and the playoff race read league rules, not league names', () => {
   const fs = require('fs'), path = require('path');
@@ -120,7 +134,11 @@ test('standings and the playoff race read league rules, not league names', () =>
     ['team-stats.js', 'teamTiles'], ['team-stats.js', 'renderTeamStatsPage'], ['team-stats.js', 'playerColumns'],
     ['team-overview.js', 'loadTeamStats'], ['team-overview.js', 'loadTeamRanks'], ['team-overview.js', 'renderTeam'], ['roster.js', 'loadRoster'], ['roster.js', 'renderRoster'],
     // the game page's shared tables
-    ['game-tabs.js', 'renderBox'], ['game-tabs.js', 'renderTeamStats'], ['game-tabs.js', 'winProb'], ['game-tabs.js', 'scoringSummary'], ['game-tabs.js', 'renderPlays'], ['game-tabs.js', 'renderSummary']]) {
+    ['game-tabs.js', 'renderBox'], ['game-tabs.js', 'renderTeamStats'], ['game-tabs.js', 'winProb'], ['game-tabs.js', 'scoringSummary'], ['game-tabs.js', 'renderPlays'], ['game-tabs.js', 'renderSummary'],
+    // the game header, line score, timeouts and final labels
+    ['game.js', 'endOfPeriod'], ['game.js', 'gameCtx'], ['game.js', 'statGlossary'], ['game.js', 'timeoutsLeft'], ['game.js', 'sogMid'], ['game.js', 'tolMid'],
+    ['game.js', 'winBanner'], ['game.js', 'hero'], ['game.js', 'divRank'], ['game.js', 'linescore'], ['game.js', 'loadGameSituation'],
+    ['normalize.js', 'decidedFinal'], ['normalize.js', 'playoffLabel']]) {
     const b = body(f, name);
     if (b == null) found.push(`${name} missing`); else found.push(...checks.filter(re => re.test(b)).map(re => `${name}: ${re}`));
   }

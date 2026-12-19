@@ -103,8 +103,8 @@ test('basketball feature code reads the basketball model, not ESPN\'s plays', ()
   const found = fns.flatMap(([file, name]) => { const b = body(source(file), name);
     return b == null ? [`${name} missing`] : espn.filter(re => re.test(b)).map(re => `${name}: ${re}`); });
   // and the timeouts-left branch
-  const branch = (file, start) => { const src = source(file), i = src.indexOf(start); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }', i)); };
-  for (const [file, start] of [['game.js', "  if (fam(g.league) === 'nba') {\n    // NBA: 7 a game"]]) {
+  const branch = (file, start) => { const src = source(file), i = src.indexOf(start); return i < 0 ? '' : src.slice(i, src.indexOf('\n    },', i)); };
+  for (const [file, start] of [['sports.js', "    timeoutsLeft:(g, c, side, per) => {\n      const T = leagueOf(g.league).timeouts"]]) {
     const b = branch(file, start);
     if (!b) found.push(`${file} basketball branch missing`);
     found.push(...espn.filter(re => re.test(b)).map(re => `${file} branch: ${re}`));

@@ -12,6 +12,8 @@ test('every league has an adapter with every method', async ({ page }) => {
       none:sportOf('xfl'), boxLabels:Object.keys(SPORT).map(l => sportOrDefaults(l).boxLabel), defaults:sportOrDefaults('xfl') === SPORT_DEFAULTS,
       keyStats:Object.values(SPORT_ADAPTERS).filter(a => a.keyStats).map(a => a.key),
       box:Object.fromEntries(Object.values(SPORT_ADAPTERS).map(a => [a.key, Object.keys(a.box).sort().join(',') + ' | ' + Object.keys(a.teamStats).sort().join(',')])),
+      header:Object.fromEntries(Object.values(SPORT_ADAPTERS).map(a => [a.key, ['breakLabel', 'decidedFinal', 'heroStats', 'liveBadges', 'periodEnded', 'possession', 'timeoutsLeft'].filter(k => Object.hasOwn(a, k) && a[k]).join(' ')
+        + ` | ${a.lineScore.regulation} ${[0, 1].map(i => a.lineScore.extraLabel(a.lineScore.regulation + i, a.lineScore.regulation)).join(',')}${a.lineScore.hitsErrors ? ' RHE' : ''}`])),
       periods:Object.values(SPORT_ADAPTERS).map(a => `${a.key}:${[1, 2, 4, 5].map(n => a.periodLabel(n)).join('/')}${a.chartPeriodLabels ? '' : ' (hidden)'}`) };
   });
   expect(r.leagues).toEqual(['nba:basketball', 'wnba:basketball', 'nfl:football', 'college-football:football', 'mlb:baseball', 'nhl:hockey', 'pwhl:hockey', 'usa.1:soccer', 'usa.nwsl:soccer']);
@@ -21,6 +23,9 @@ test('every league has an adapter with every method', async ({ page }) => {
   expect(r.boxLabels).toEqual(['Box Score', 'Box Score', 'Box Score', 'Box Score', 'Box Score', 'Box Score', 'Box Score', 'Lineups', 'Lineups']);
   expect(r.keyStats).toEqual(['football', 'basketball', 'hockey']);
   // the box score and team stats parts each sport adds to the shared tables
+  // the game header's parts each sport has
+  expect(r.header).toEqual({ football:'decidedFinal possession timeoutsLeft | 4 OT,2OT', basketball:'decidedFinal timeoutsLeft | 4 OT,2OT',
+    hockey:'breakLabel decidedFinal heroStats liveBadges periodEnded timeoutsLeft | 3 OT,SO', soccer:' | 2 ET1,ET2', baseball:'decidedFinal | 9 10,11 RHE' });
   expect(r.box).toEqual({ football:' | ', basketball:'derived,end,groupTitles,startersBench | top', hockey:'columns,end,groups,star,teams,title,top | afterRow',
     soccer:'own | own', baseball:' | ' });
 });

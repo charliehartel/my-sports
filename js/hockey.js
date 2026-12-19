@@ -215,8 +215,8 @@ function hockeyBreak(g, L){
     } else if (L.period) [kind, secs] = ['Break', L.period];
   } else if (L.timeout && last) {
     if (!last.period?.number || !period || last.period.number === period) {
-      secs = timeoutLength(g, plays, last, L.timeout);
-      const caller = secs ? timeoutCaller(g, last)?.team?.abbreviation : '';
+      secs = hockeyTimeoutLength(g, plays, last, L.timeout);
+      const caller = secs ? hockeyTimeoutCaller(g, last)?.team?.abbreviation : '';
       if (secs) kind = caller ? `${caller} timeout` : 'Timeout';
       else if (nhlLikelyTvTimeout(g, last)) [kind, secs] = ['TV timeout', L.timeout];
     }
@@ -340,4 +340,25 @@ function hockeyShootoutSummary(g){
   return `<div class="box so-sum"><h3>Shootout summary <span class="sub">${esc(so.over ? hockeyShootoutStatus(so, sides) : per)}</span></h3>
     ${goalies ? `<h4 class="so-h">Goalies</h4><ul class="plays">${goalies}</ul>` : ''}
     <h4 class="so-h">Shooters <span class="small">${esc(so.over ? per : '')}</span></h4><ul class="plays so-list">${shooters}</ul></div>`;
+}
+
+// Who called a hockey timeout: the NHL logs "Timeout - Home"; otherwise the team on the play.
+// Official, TV and media timeouts have no caller.
+function hockeyTimeoutCaller(g, play){
+  const type = play?.type?.text || '', text = play?.text || '';
+  if (/official|\btv\b|media/i.test(`${type} ${text}`)) return null;
+  if (g.league === 'nhl') {
+    const side = text.match(/^timeout\s*-\s*(home|away|visitor)$/i)?.[1]?.toLowerCase();
+    return side ? (side === 'home' ? g.home : g.away) : null;
+  }
+  return play?.team?.id != null ? [g.away, g.home].find(c => String(c?.team?.id) === String(play.team.id)) || null : null;
+}
+function hockeyTimeoutLength(g, plays, play, fallback){
+  const type = play?.type?.text || '', description = play?.text || '';
+  const nhlTeam = g.league === 'nhl' && (/^timeout\s*-\s*(home|away|visitor)$/i.test(description) || /^team timeout$/i.test(type));
+  if (nhlTeam) return 30;
+  // Hockey TV timeouts are typed as Stoppage. Elsewhere use the play type so a review that mentions a timeout doesn't start a clock.
+  if (/^end of\b/i.test(type) || (!/\btimeout\b/i.test(type) && !(g.league === 'nhl' && /^tv timeout$/i.test(description)))) return 0;
+  if (/\b30[\s-]*(?:seconds?|secs?)\b/i.test(type) || /\b30[\s-]*(?:seconds?|secs?)\s+timeout\b/i.test(description)) return 30;
+  return fallback;
 }

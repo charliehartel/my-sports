@@ -115,13 +115,25 @@ const LEAGUE_LABEL = { 'college-football':'NCAAF', 'usa.1':'MLS', 'usa.nwsl':'NW
    statsFamily: the league page's stats family where it isn't the sport's ('college': leader lists and sorts)
    logoDir:   team logos filed by id under this folder ('ncaa', 'soccer') rather than by abbreviation under the league
    leagueRanks: the Team Stats tab ranks a team among the league ('nbaStats': ESPN's NBA stats; 'nhlApi': the NHL's API)
-   officialRoster: { teamId: { name, url } } where ESPN has no roster */
+   officialRoster: { teamId: { name, url } } where ESPN has no roster
+   The game page:
+   schoolNames: teams by school ("Stanford", not "Stanford Cardinal"), on one line
+   oneLineNames: names on one line, not city over nickname (soccer clubs)
+   postseason: { label, playoffRound } the label over a postseason game, unless its round matches playoffRound
+              ("Postseason" for a bowl, "Playoffs" for the College Football Playoff); "Playoffs" without it
+   timeouts:  { perGame, lastQuarterMax } basketball's allowance ("TOL" in the header)
+   glossary:  which league's stat definitions it shares (the WNBA the NBA's, college football the NFL's)
+   rankNeedsGames: a team that hasn't played isn't ranked in the header's "5th in …" (ESPN lists the PWHL's teams before)
+   gamecastAtStart: a game that starts while its Pregame tab is open moves to Gamecast (PWHL: its preview empties)
+   gameCenter: the game page's data comes from the league's own Game Center as well as ESPN (PWHL)
+   watchLink: where to find broadcasts when ESPN lists none */
 const LEAGUES = {
   nba:{ standing:'record', rivalGap:3, contracts:true, undrafted:true, splitSeason:true, leagueRanks:'nbaStats',
+    timeouts:{ perGame:7, lastQuarterMax:4 },
     playoffs:{ scope:'conference', cuts:[[6, 'Direct playoff spot', 'Playoffs'], [10, 'Play-in spot', 'Play-in']] },
     cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','ROAD'],['vs. Conf.','CONF'],['Last Ten Games','L10'],['streak','STRK'],['differential','DIFF']],
     clinch:{ x:'clinched playoffs', y:'clinched division', z:'clinched top seed in conference', '*':'clinched best record in league', pb:'clinched play-in', pi:'clinched play-in', e:'eliminated' } },
-  wnba:{ standing:'record', rivalGap:3,
+  wnba:{ standing:'record', rivalGap:3, timeouts:{ perGame:5 }, glossary:'nba',
     rankBoard:{ avgPoints:'pointsPerGame', avgRebounds:'reboundsPerGame', avgAssists:'assistsPerGame', avgSteals:'stealsPerGame',
       avgBlocks:'blocksPerGame', fieldGoalPct:'fieldGoalPercentage', freeThrowPct:'FreeThrowPct', avgMinutes:'minutesPerGame' },
     playoffs:{ scope:'league', cuts:[[8, 'Playoff spot', 'Playoffs']] },
@@ -132,6 +144,7 @@ const LEAGUES = {
     clinch:{ x:'clinched playoffs', y:'clinched wild card', z:'clinched division', '*':'clinched top seed and bye', e:'eliminated' } },
   'college-football':{ standing:'record', order:'espn', rivalGap:1.5, gap:'conference', playoffs:null,
     article:false, rankings:true, upsetMinGames:5, injuries:false, espnGroups:'80', overallRecord:true, statsFamily:'college', logoDir:'ncaa',
+    schoolNames:true, glossary:'nfl', postseason:{ label:'Postseason', playoffRound:/\bCFP\b|College Football Playoff/i },
     rankBoard:Object.fromEntries(['passingYards', 'rushingYards', 'receivingYards', 'passingTouchdowns', 'rushingTouchdowns',
       'receivingTouchdowns', 'receptions', 'totalTackles'].map(k => [k, k])),
     cols:[['vs. Conf.','CONF'],['overall','OVERALL'],['Home','HOME'],['Away','AWAY'],['pointsFor','PF'],['pointsAgainst','PA'],['streak','STRK']] },
@@ -145,14 +158,15 @@ const LEAGUES = {
     clinch:{ x:'clinched playoffs', y:'clinched division', z:'clinched conference', p:"clinched Presidents' Trophy", '*':"clinched Presidents' Trophy", e:'eliminated' } },
   pwhl:{ standing:'points', order:'pwhl', rivalGap:6, otPoint:true, otWins:true, winPoints:3, injuries:false, overview:null,
     splitSeason:true, seasonStats:false, espnTeamRecord:false, standingsBySeason:false,
+    rankNeedsGames:true, gamecastAtStart:true, gameCenter:true, watchLink:{ text:'PWHL broadcast listings', url:'https://www.thepwhl.com/en/where-to-watch' },
     officialRoster:{ 135286:{ name:'Sea Lions', url:'https://www.thepwhl.com/en/stats/roster/13/10?league=1' } },
     playoffs:{ scope:'division', cuts:[[4, 'Playoff spot', 'Playoffs']], tableName:'group' },
     cols:[['gamesPlayed','GP'],['wins','W'],['otWins','OTW'],['otLosses','OTL'],['losses','L'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','DIFF'],['streak','STRK']] },
-  'usa.1':{ standing:'points', order:'soccer', rivalGap:6, draws:true, winPoints:3, typeOneIsRegular:true, article:false, injuries:false, overview:'team', logoDir:'soccer',
+  'usa.1':{ standing:'points', order:'soccer', rivalGap:6, draws:true, winPoints:3, typeOneIsRegular:true, article:false, injuries:false, overview:'team', logoDir:'soccer', oneLineNames:true,
     rankBoard:{ totalGoals:'goals', goalAssists:'assists', totalShots:'totalShots', shotsOnTarget:'shotsOnTarget', saves:'saves' }, boardOnly:true,
     playoffs:{ scope:'division', cuts:[[7, 'Direct playoff spot', 'Playoffs'], [9, 'Wild-card spot', 'Wild card']] },
     cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']] },
-  'usa.nwsl':{ standing:'points', order:'nwsl', rivalGap:6, draws:true, winPoints:3, typeOneIsRegular:true, article:false, injuries:false, overview:'team', logoDir:'soccer',
+  'usa.nwsl':{ standing:'points', order:'nwsl', rivalGap:6, draws:true, winPoints:3, typeOneIsRegular:true, article:false, injuries:false, overview:'team', logoDir:'soccer', oneLineNames:true,
     rankBoard:{ totalGoals:'goals', goalAssists:'assists', totalShots:'totalShots', shotsOnTarget:'shotsOnTarget', saves:'saves' }, boardOnly:true,
     playoffs:{ scope:'division', cuts:[[8, 'Playoff spot', 'Playoffs']] },
     cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['ties','D'],['points','PTS'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','GD']] },

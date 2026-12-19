@@ -106,17 +106,6 @@ const BREAK_SECS = { // typical lengths, TV breaks included
   mlb:  { inning:140 },
   soccer: { half:15*60 },
 };
-// Hockey logs "Timeout - Home" and basketball puts the team on the play.
-// Official, TV and media timeouts have no caller.
-function timeoutCaller(g, play){
-  const type = play?.type?.text || '', text = play?.text || '';
-  if (/official|\btv\b|media/i.test(`${type} ${text}`)) return null;
-  if (g.league === 'nhl') {
-    const side = text.match(/^timeout\s*-\s*(home|away|visitor)$/i)?.[1]?.toLowerCase();
-    return side ? (side === 'home' ? g.home : g.away) : null;
-  }
-  return play?.team?.id != null ? [g.away, g.home].find(c => String(c?.team?.id) === String(play.team.id)) || null : null;
-}
 /* Basketball breaks from the model: halftime and period breaks from the game status, timeouts from the last play.
    ESPN logs substitutions after a timeout at the same moment, so the timeout behind them counts. Mandatory and extra
    team timeouts share one label ("Full Timeout"): a period's third or later is short; otherwise national TV runs
@@ -154,15 +143,6 @@ function basketballTimeoutLength(g, plays, play, fallback){
   }
   return fallback;
 }
-function timeoutLength(g, plays, play, fallback){
-  const type = play?.type?.text || '', description = play?.text || '';
-  const nhlTeam = g.league === 'nhl' && (/^timeout\s*-\s*(home|away|visitor)$/i.test(description) || /^team timeout$/i.test(type));
-  if (nhlTeam) return 30;
-  // Hockey TV timeouts are typed as Stoppage. Elsewhere use the play type so a review that mentions a timeout doesn't start a clock.
-  if (/^end of\b/i.test(type) || (!/\btimeout\b/i.test(type) && !(g.league === 'nhl' && /^tv timeout$/i.test(description)))) return 0;
-  if (/\b30[\s-]*(?:seconds?|secs?)\b/i.test(type) || /\b30[\s-]*(?:seconds?|secs?)\s+timeout\b/i.test(description)) return 30;
-  return fallback;
-}
 /* NHL TV timeouts come at the first stoppage after 6, 10 and 14 minutes of each period, but ESPN often doesn't log them.
    So when play is stopped and this is the first stoppage past one of those marks, expect a TV timeout. None comes
    after an icing or during a power play (it waits for the next even-strength stoppage), and a team timeout or one
@@ -186,10 +166,11 @@ function nhlLikelyTvTimeout(g, rawLast){
   if (earlier.length) return false;
   return !uneven(last);
 }
+// A period is over: ESPN's status says so, or the sport's own reading of it does (the NHL keeps "End of Regulation"
+// in progress)
 function endOfPeriod(g){
-  const { st } = g, detail = st.shortDetail || st.detail || '';
-  return endedNumberedPeriod(st) || (st.name === 'STATUS_IN_PROGRESS' &&
-    g.league === 'nhl' && /^end (?:of )?(?:regulation|ot|overtime|shootout)\b/i.test(detail));
+  const { st } = g;
+  return endedNumberedPeriod(st) || (st.name === 'STATUS_IN_PROGRESS' && !!sportOrDefaults(g.league).periodEnded?.(g, st.shortDetail || st.detail || ''));
 }
 function nhlIntermissionLabel(g){
   if (!endOfPeriod(g)) return '';
@@ -275,7 +256,7 @@ async function loadGameSituation(game){
     const situation = samePeriod && sameScore ? comp?.situation : null;
     const boardPlay = String(situation?.lastPlay?.id ?? '');
     const stalePlay = boardPlay !== game.lastPlayId && (playAtRequest !== game.lastPlayId || game.seen.has(boardPlay));
-    const receivingTeam = fam(game.league) === 'nfl' && situation?.possession && footballChangeOfPossession(game);
+    const receivingTeam = sportOrDefaults(game.league).possession && situation?.possession && footballChangeOfPossession(game);
     const stalePossession = receivingTeam && receivingTeam !== String(situation.possession);
     setSitDelayed(game, !situation || stalePlay || !!stalePossession);
     if (!game.sitDelayed) {
@@ -322,13 +303,13 @@ async function showGame(league, id){
     else if (game.sit && game.lastPlayId !== lastPlayId) {
       // Position and counts can change on every play. Keep only football's scoreboard-only timeout totals.
       const { homeTimeouts, awayTimeouts } = game.sit;
-      game.sit = fam(league) === 'nfl' && (homeTimeouts != null || awayTimeouts != null) ? { homeTimeouts, awayTimeouts } : null;
+      game.sit = sportOrDefaults(league).possession && (homeTimeouts != null || awayTimeouts != null) ? { homeTimeouts, awayTimeouts } : null;
       setSitDelayed(game, true);
     }
     game.sitKey = sitKey;
     game.lastPlayId = lastPlayId;
     loadGameBay(game, g);
-    if (!game.tab || (league === 'pwhl' && game.tab === 'preview' && previousState === 'pre' && state === 'in')) {
+    if (!game.tab || (leagueOf(league).gamecastAtStart && game.tab === 'preview' && previousState === 'pre' && state === 'in')) {
       game.tab = state === 'in' ? 'gamecast' : state === 'post' ? 'box' : 'preview';
     }
     renderGame();
@@ -402,7 +383,8 @@ function teamColors(awayTeam, homeTeam){
 }
 
 function gameCtx(){
-  const s = view.league === 'pwhl' ? pwhlGameData(view.s, view.pwhl) : view.s, comp = s.header.competitions[0];
+  const gameCenter = leagueOf(view.league).gameCenter;
+  const s = gameCenter ? pwhlGameData(view.s, view.pwhl) : view.s, comp = s.header.competitions[0];
   const cs = comp.competitors || [];
   let home = cs.find(c => c.homeAway === 'home') || cs[0];
   let away = cs.find(c => c.homeAway === 'away') || cs[1];
@@ -420,7 +402,7 @@ function gameCtx(){
   const playoff = mergePlayoffs(playoffDetails.get(gameKey(view.league, view.id))?.value, view.playoff);
   const officialFinal = !!final || isConfirmedFinal(comp.status?.type, home, away);
   return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, id:view.id, ac, hc, rooting, playoff, sit:view.sit,
-    officialFinal, hockeyPlays:view.league === 'pwhl' ? pwhlModelPlays(view.s, view.pwhl) : null, byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
+    officialFinal, hockeyPlays:gameCenter ? pwhlModelPlays(view.s, view.pwhl) : null, byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
 }
 
 /* Stat definitions, at the very bottom of every game page, for the abbreviations and derived stats this app shows */
@@ -447,7 +429,7 @@ const GLOSSARY = {
   nfl: [['TOL', 'Timeouts left: away on the left, home on the right. 3 per half.']],
 };
 function statGlossary(g){
-  const list = GLOSSARY[g.league] || GLOSSARY[fam(g.league)] || [];
+  const list = GLOSSARY[leagueOf(g.league).glossary || g.league] || [];
   if (!list.length) return '';
   return `<div class="glossary"><h4>Stat definitions</h4><dl>${list.map(([k, d]) => `<dt>${esc(k)}</dt><dd>${esc(d)}</dd>`).join('')}</dl></div>`;
 }
@@ -501,36 +483,12 @@ function liveStatus(text){
 function timeoutsLeft(g, c){
   if (g.state !== 'in' || !c) return null;
   const side = c.homeAway === 'home' ? 'home' : 'away', per = Number(g.comp.status?.period) || 1;
-  if (fam(g.league) === 'nfl') {
-    const n = view.sit?.[side + 'Timeouts'];
-    return n == null || n < 0 ? null : { left:Math.min(n, 3), max:3 };
-  }
-  if (fam(g.league) === 'nba') {
-    // NBA: 7 a game, at most 4 in the 4th quarter; WNBA: 5 a game. Each overtime: 2 more; unused ones don't carry over.
-    const mine = (basketballGame(g)?.plays || []).filter(p => /^(full |20 sec\.? |short )?timeout$/i.test(p.label) && p.teamId === String(c.team?.id));
-    const used = f => mine.filter(p => f(p.period || 0)).length;
-    if (per > 4) return { left:Math.max(0, 2 - used(n => n === per)), max:2 };
-    const max = g.league === 'wnba' ? 5 : 7;
-    let left = Math.max(0, max - used(n => n <= 4));
-    if (per === 4 && g.league === 'nba') left = Math.min(left, Math.max(0, 4 - used(n => n === 4)));
-    return { left, max };
-  }
-  if (g.league === 'nhl') { // one a game; ESPN logs it as a stoppage: "Timeout - Home"
-    const re = new RegExp(`^timeout\\s*-\\s*(${side === 'away' ? 'away|visitor' : 'home'})$`, 'i'); // ESPN writes the away side as Away or Visitor
-    return { left:(hockeyGame(g)?.plays || []).some(p => re.test(p.text.trim())) ? 0 : 1, max:1 };
-  }
-  return null;
+  return sportOrDefaults(g.league).timeoutsLeft?.(g, c, side, per) || null;
 }
 // Timeouts left as numbers in the middle of the header, under the clock: away (left) · TOL · home (right), like the teams
 // Hockey shots on goal the same way, under the clock (and under TOL): away · SOG · home
 function sogMid(g){
-  if (!isHockey(g.league) || g.state === 'pre') return '';
-  const n = c => (orderedTeams(g).find(t => String(t?.team?.id) === String(c?.team?.id))?.statistics || []).find(s => s.name === 'shotsTotal')?.displayValue
-    ?? (g.league === 'nhl' ? nhlShotsByPeriod(g)?.[c === g.away ? 'away' : 'home'].total : null);
-  const a = n(g.away), h = n(g.home);
-  if (a == null || h == null) return '';
-  const label = `Shots on goal: ${g.away?.team?.abbreviation} ${a}, ${g.home?.team?.abbreviation} ${h}`;
-  return `<div class="tol sog" title="${esc(label)}" aria-label="${esc(label)}"><b class="num">${esc(a)}</b><span>SOG</span><b class="num">${esc(h)}</b></div>`;
+  return g.state === 'pre' ? '' : sportOrDefaults(g.league).heroStats?.(g) || '';
 }
 function tolMid(g){
   const a = timeoutsLeft(g, g.away), h = timeoutsLeft(g, g.home);
@@ -544,7 +502,7 @@ function winBanner(g){
   const c = [g.away, g.home].find(x => x?.winner && isMine(g.league, x.team?.id));
   if (!c) return '';
   const color = hexColor(c.team?.color) || TEAMS.find(t => t.league === g.league && String(t.id) === String(c.team?.id))?.color || 'var(--live)';
-  const name = g.league === 'college-football' ? c.team?.location || c.team?.shortDisplayName : c.team?.name || c.team?.shortDisplayName;
+  const name = leagueOf(g.league).schoolNames ? c.team?.location || c.team?.shortDisplayName : c.team?.name || c.team?.shortDisplayName;
   const bits = Array.from({ length:14 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${(i % 5) * .12}s;--r:${(i * 53) % 360}deg"></i>`).join('');
   return `<div class="winbanner" style="--tc:${color}"><span class="confetti" aria-hidden="true">${bits}</span>${esc(name)} win!</div>`;
 }
@@ -559,9 +517,10 @@ function hero(g){
     const rec = recOf(c);
     const poss = possession && String(possession) === String(c.team?.id);
     // College teams by school ("Stanford", not "Stanford Cardinal"); record and rank on one line
-    const name = g.league === 'college-football' ? c.team?.location || c.team?.shortDisplayName : c.team?.shortDisplayName || c.team?.displayName;
+    const L = leagueOf(g.league);
+    const name = L.schoolNames ? c.team?.location || c.team?.shortDisplayName : c.team?.shortDisplayName || c.team?.displayName;
     // Pro teams: city over mascot ("San Jose" / "Sharks"), so both sides take the same two lines
-    const twoLine = !isSoccer(g.league) && g.league !== 'college-football' && c.team?.location && c.team?.name;
+    const twoLine = !L.oneLineNames && !L.schoolNames && c.team?.location && c.team?.name;
     const nameHtml = twoLine ? `${esc(c.team.location)}<br>${esc(c.team.name)}` : esc(name);
     const sub = [rec, divRank(c.team?.id)].filter(Boolean).join(' · ');
     return `<div class="hteam ${cls}">${teamLink(g.league, c.team, img(logoOf(c.team), '', c.team?.abbreviation))}
@@ -569,13 +528,13 @@ function hero(g){
       ${state !== 'pre' ? `<div class="ts num">${esc(scoreOf(c.score) ?? 0)}</div>` : ''}</div>`;
   };
   const date = new Date(comp.date);
-  const intermission = isHockey(g.league) && state === 'in' ? nhlIntermissionLabel(g) : '';
+  const sport = sportOrDefaults(g.league), intermission = state === 'in' ? sport.breakLabel?.(g) || '' : '';
   const mid = state === 'pre'
     ? `<div class="st">${esc(fmtTime(date))}</div><div>${esc(fmtDay(date))}</div>`
-    : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : ''}${tolMid(g)}${sogMid(g)}` : `<div class="st">${esc([st.detail || 'Final', sportOrDefaults(g.league).finalNote(g)].filter(Boolean).join(' · '))}</div><div>${esc(fmtDay(date))}</div>${sogMid(g)}`;
+    : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${sport.liveBadges?.(g) || ''}${tolMid(g)}${sogMid(g)}` : `<div class="st">${esc([st.detail || 'Final', sportOrDefaults(g.league).finalNote(g)].filter(Boolean).join(' · '))}</div><div>${esc(fmtDay(date))}</div>${sogMid(g)}`;
   const venue = view.s.gameInfo?.venue?.fullName;
-  const bc = bcOf(comp), watch = g.league === 'pwhl' && showBayTV && state !== 'post'
-    ? '<div class="baynote"><a class="plink" href="https://www.thepwhl.com/en/where-to-watch">PWHL broadcast listings</a></div>' : '';
+  const link = leagueOf(g.league).watchLink, bc = bcOf(comp), watch = link && showBayTV && state !== 'post'
+    ? `<div class="baynote"><a class="plink" href="${esc(link.url)}">${esc(link.text)}</a></div>` : '';
   const footer = [esc([venue, bc].filter(Boolean).join(' · ')),
     bayPill(view.bay) + regionMatchup(g.league, away?.team?.id, home?.team?.id)].filter(Boolean).join('<br>');
   return `<div class="score-hero">${playoffLabel(g)}<div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>${winBanner(g)}
@@ -589,7 +548,7 @@ function hero(g){
 function divRank(teamId){
   for (const gr of view.s?.standings?.groups || []) {
     const es = gr.standings?.entries || [], i = es.findIndex(e => String(e.id) === String(teamId));
-    if (i >= 0 && view.league === 'pwhl' && !es[i].stats?.some(s => s.name === 'gamesPlayed' && s.value > 0)) continue;
+    if (i >= 0 && leagueOf(view.league).rankNeedsGames && !es[i].stats?.some(s => s.name === 'gamesPlayed' && s.value > 0)) continue;
     if (i >= 0) return `${ordinal(i + 1)} in ${shortGroup(String(gr.header || '').replace(/^\d{4}(-\d{2,4})?\s+/, '').replace(/\s+Standings$/i, ''))}`;
   }
   return '';
@@ -599,12 +558,10 @@ function linescore(g){
   if (state === 'pre' || !home || !away) return '';
   const n = Math.max(home.linescores?.length || 0, away.linescores?.length || 0);
   if (!n) return '';
-  const regs = league === 'mlb' ? 9 : isHockey(league) ? 3 : isSoccer(league) ? 2 : 4;
-  // every regulation period, blank until played
-  const cols = Array.from({ length:Math.max(n, regs) }, (_, i) => isHockey(league) && i >= regs ? nhlPerLabel(i + 1)
-    : isSoccer(league) && i >= regs ? (i === 2 ? 'ET1' : i === 3 ? 'ET2' : 'PK')
-    : i < regs ? String(i+1) : (league === 'mlb' ? String(i+1) : (i === regs ? 'OT' : `${i-regs+1}OT`)));
-  const mlbExtra = league === 'mlb';
+  const ls = sportOrDefaults(league).lineScore, regs = ls.regulation;
+  // every regulation period, blank until played; then the sport's names for overtime (OT, 2OT; ET1, PK; SO)
+  const cols = Array.from({ length:Math.max(n, regs) }, (_, i) => i < regs ? String(i + 1) : ls.extraLabel(i, regs));
+  const mlbExtra = !!ls.hitsErrors;
   const teamHits = c => {
     const t = (view.s.boxscore?.teams || []).find(x => String(x.team?.id) === String(c.team?.id));
     const bat = (t?.statistics || []).find(gp => gp.name === 'batting');
