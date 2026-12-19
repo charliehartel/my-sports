@@ -545,17 +545,17 @@ test('Local bias keeps the right insights in football, baseball, soccer, and hoc
     mlsGame.s.keyEvents = [...goals(191, 'Local Scorer'), ...goals('5', 'Opponent Scorer'), ...goals(null, 'Unknown Scorer')];
     const mls = list(soccerInsights(mlsGame));
     const goalie = (id, name, saves) => athlete(id, name, ['20', saves]);
-    view.nx = { players:{
-      18:{ goalkeeping:[{ id:'g1', vals:{ savePct:{ displayValue:'.920' } } }] },
-      21:{ goalkeeping:[{ id:'g2', vals:{ savePct:{ displayValue:'91.0%' } } }] },
-    } };
-    const nhl = list(nhlInsights(makeGame('nhl', '18', '21', 'SJ', {
+    const nhlGame = makeGame('nhl', '18', '21', 'SJ', {
       players:[
         playerTeam('18', 'SJ', [{ name:'goalies', keys:['shotsAgainst', 'saves'], athletes:[goalie('g1', 'Local Goalie', '17'), goalie('g3', 'No Season Data', '20')] }]),
         playerTeam('21', 'OPP', [{ name:'goalies', keys:['shotsAgainst', 'saves'], athletes:[goalie('g2', 'Opponent Goalie', '16')] }]),
       ],
-    }, [{ period:{ number:1 }, clock:{ displayValue:'15:00' }, type:{ text:'Stoppage' } }])));
-    view.nx = null;
+    }, [{ period:{ number:1 }, clock:{ displayValue:'15:00' }, type:{ text:'Stoppage' } }]);
+    nhlGame.nx = { players:{
+      18:{ goalkeeping:[{ id:'g1', vals:{ savePct:{ displayValue:'.920' } } }] },
+      21:{ goalkeeping:[{ id:'g2', vals:{ savePct:{ displayValue:'91.0%' } } }] },
+    } };
+    const nhl = list(nhlInsights(nhlGame));
     return { nfl, mlb, mls, nhl };
   });
   expect(items.nfl).toEqual([
@@ -1044,11 +1044,11 @@ test('NHL samples retry failed faceoffs and stop upstream calls at the cap', asy
   const samples = await page.evaluate(async () => {
     const seen = Object.fromEntries(Array.from({ length:89 }, (_, i) => [String(i), true]));
     const lines = { seen, samples:Array.from({ length:89 }, () => ({})) };
-    view.nx = { lines };
-    await nhlLoadLines('456');
+    const game = { id:'456', nx:{ lines } }, g = { league:'nhl', s:{ plays:[] } };
+    await nhlLoadLines(game, g);
     const afterFailure = lines.samples.length;
-    await nhlLoadLines('456');
-    await nhlLoadLines('456');
+    await nhlLoadLines(game, g);
+    await nhlLoadLines(game, g);
     return [afterFailure, lines.samples.length];
   });
   expect(samples).toEqual([89, 90]);

@@ -28,7 +28,7 @@
      liveSituation,       true: poll the scoreboard's situation during the game (down and distance, count and runners)
      loadExtras(game, g, state, fail),  start loading the sport's extra game data: the NHL's API, the PWHL's game
                           center, season stats and logs for player streaks
-     loadPreview(g),      start loading what the Pregame tab adds when it opens (a promise), or null
+     loadPreview(game, g), start loading what the Pregame tab adds when it opens (a promise), or null
      finalNote(g),        a few words after a final's status on the game page ("5 rounds" after Final/SO), or ''
      The team overview:
      overviewLeaders,     its season leader tiles: [ESPN stat group, stat, label]
@@ -105,8 +105,8 @@ const PLAYER_STREAKS = {
   streakCandidates:(league, players) => pxStreakCandidates(league, players),
   streakRows:(log, c) => c.role === 'sp' ? pitchingStreaks(log) : pxStreakRows(log, c),
   preview:g => pxPreview(g),
-  loadExtras:(game, g, state, fail) => { pxLoad(g).catch(fail); },
-  loadPreview:g => pxLoad(g),
+  loadExtras:(game, g, state, fail) => { pxLoad(game, g).catch(fail); },
+  loadPreview:(game, g) => pxLoad(game, g),
   insightLogs:true,
 };
 // Play ids straight from ESPN's summary: the sports whose models keep ESPN's play ids and order
@@ -251,8 +251,8 @@ const SPORT_ADAPTERS = {
     summaryEnd:g => [hockeyShootoutSummary(g), ...g.league === 'nhl' ? [nhlPenaltySummary(g), nhlStreaks(g), nhlMilestones(g)] : []],
     preview:g => g.league === 'nhl' ? nhlPreview(g) : null,
     previewTeamStats:g => g.league === 'nhl' ? [['avgGoals', 'Goals / game'], ['avgGoalsAgainst', 'Goals allowed / game'], ['powerPlayPct', 'Power play', '%'], ['penaltyKillPct', 'Penalty kill', '%']] : [],
-    loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(g, state).catch(fail); else if (g.league === 'pwhl') loadPwhlDetails(game, g); },
-    loadPreview:g => g.league === 'nhl' ? loadNhlLeaderRanks(g) : null,
+    loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(game, g, state).catch(fail); else if (g.league === 'pwhl') loadPwhlDetails(game, g); },
+    loadPreview:(game, g) => g.league === 'nhl' ? loadNhlLeaderRanks(game, g) : null,
     finalNote:g => { const n = hockeyShootout(hockeyGame(g))?.rounds.length; return n ? `${n} round${n === 1 ? '' : 's'}` : ''; },
     // The NHL's box score has its own columns, three stars and line combinations; the PWHL's comes from its Game
     // Center, with a team that has no lines left out

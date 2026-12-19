@@ -401,7 +401,8 @@ function gameCtx(){
   const rooting = localBias && view.rooting?.region === fanRegionId() ? view.rooting.items : [];
   const playoff = mergePlayoffs(playoffDetails.get(gameKey(view.league, view.id))?.value, view.playoff);
   const officialFinal = !!final || isConfirmedFinal(comp.status?.type, home, away);
-  return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, id:view.id, ac, hc, rooting, playoff, sit:view.sit,
+  // nx, px: the NHL and preview side data (loaded into the game by loadNhlExtra and pxLoad), for the renderers
+  return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, id:view.id, ac, hc, rooting, playoff, sit:view.sit, nx:view.nx, px:view.px,
     officialFinal, hockeyPlays:gameCenter ? pwhlModelPlays(view.s, view.pwhl) : null, byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
 }
 
@@ -585,7 +586,7 @@ function wireGame(){
     game.fresh.clear(); game.tab = b.dataset.tab; renderGame();
     // Load preview details when the Pregame tab first opens.
     if (game.tab !== 'preview' || !game.s) return;
-    sportOrDefaults(game.league).loadPreview(gameCtx())?.catch(e => console.warn(e.message));
+    sportOrDefaults(game.league).loadPreview(game, gameCtx())?.catch(e => console.warn(e.message));
   });
   $('#app').querySelectorAll('details[data-id]').forEach(d => d.addEventListener('toggle', () => {
     const id = d.dataset.id;

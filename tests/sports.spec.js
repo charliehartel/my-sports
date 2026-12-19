@@ -43,7 +43,7 @@ test('each league loads its own extra game data', async ({ page }) => {
       const sport = sportOrDefaults(league), g = { league };
       calls.length = 0; sport.loadExtras({}, g, 'in', () => {});
       const extras = calls.join('+');
-      calls.length = 0; sport.loadPreview(g);
+      calls.length = 0; sport.loadPreview({}, g);
       out[league] = [extras || '-', calls.join('+') || '-', sport.insightLogs ? 'logs' : '-', sport.liveSituation ? 'situation' : '-',
         sport.previewTeamStats(g).map(x => x[0]).join(',') || '-'].join(' ');
     }
@@ -82,4 +82,27 @@ test('play features, Gamecast and Summary dispatch through the sport adapter, no
   found.push(...[/\bloadNhlExtra\(/, /\bloadPwhlDetails\(/, /\bpxLoad\(/, /\bloadGameSituation\(game\)[^\n]*fam\(|fam\([^\n]*loadGameSituation/].filter(re => re.test(show)).map(re => `showGame: ${re}`));
   if (!show) found.push('showGame missing');
   expect(found).toEqual([]);
+});
+
+// Step 4a (#90): the NHL and preview side data travel with the game (g.nx, g.px), filled in by loaders that are given
+// the game they load for. Nothing outside game.js reads them from the global view.
+test('side data comes with the game, not the global view', async ({ page }) => {
+  const fs = require('fs'), path = require('path');
+  const uses = fs.readdirSync(path.join(__dirname, '..', 'js')).filter(f => f !== 'game.js')
+    .filter(f => /\bview\.(nx|px)\b/.test(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
+  expect(uses).toEqual([]);
+  await page.route(/espn\.com/, r => r.fulfill({ json:{ events:[] } }));
+  await page.goto('/#/changelog');
+  await page.waitForFunction(() => typeof nhlLeaders === 'function');
+  const r = await page.evaluate(() => {
+    const team = (id, abbr) => ({ team:{ id, abbreviation:abbr, displayName:abbr } });
+    const skater = (id, name, points) => ({ id, name, vals:{ goals:{ value:points, displayValue:String(points) }, assists:{ value:0, displayValue:'0' }, points:{ value:points, displayValue:String(points) } } });
+    const nx = name => ({ playersDone:true, roster:{}, ranks:{}, players:{ 1:{ team:[skater('9', name, 20)] }, 2:{ team:[] } } });
+    const g = { league:'nhl', state:'pre', s:{}, away:team('1', 'A'), home:team('2', 'B'), nx:nx('This Game') };
+    view.nx = nx('Another Game');
+    const el = document.createElement('div'); el.innerHTML = nhlLeaders(g);
+    view.nx = null;
+    return [...new Set([...el.querySelectorAll('li')].map(li => li.textContent.match(/This Game|Another Game/)?.[0]))];
+  });
+  expect(r).toEqual(['This Game']);
 });

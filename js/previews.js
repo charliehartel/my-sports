@@ -137,10 +137,10 @@ function previewMatchup(g){
   const nhlRanks = leagueOf(g.league).leagueRanks === 'nhlApi', nhlRegular = nhlRanks && Number(g.s.header?.season?.type ?? 2) === 2;
   const rows = leagueStats.map(([key, label, unit]) => {
     const values = teams.map((t, i) => {
-      const ranked = nhlRanks ? view.nx?.teamStats?.[t.id]?.[key] : null;
+      const ranked = nhlRanks ? g.nx?.teamStats?.[t.id]?.[key] : null;
       const stat = stats[i].get(key);
       if (nhlRegular && key === 'avgGoals' && !ranked?.rank && !stat?.rankDisplayValue) {
-        const scoring = view.nx?.matchupScoring, rk = nhlRank(scoring, t.id, 'gpg');
+        const scoring = g.nx?.matchupScoring, rk = nhlRank(scoring, t.id, 'gpg');
         if (rk) return { value:scoring[t.id].gpg.toFixed(2), rank:`${rk.tied ? 'Tied-' : ''}${ordinal(rk.rank)}` };
       }
       if (num(ranked?.v) == null) return { value:stat?.displayValue, rank:stat?.rankDisplayValue };
@@ -182,12 +182,14 @@ const NHL_CORE = 'https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl'
 // Both teams, my team first (otherwise away, then home)
 const nhlSides = g => [g.away, g.home].filter(Boolean).map(c => ({ id:String(c.team?.id), abbr:c.team?.abbreviation, name:c.team?.displayName, team:c.team }))
   .sort((a, b) => isMine('nhl', b.id) - isMine('nhl', a.id));
-async function loadNhlExtra(g, state){
-  const game = view, id = game.id, season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
+// Loads the NHL side data into game.nx (the page's own game, not whichever game is showing when a request returns)
+async function loadNhlExtra(game, g, state){
+  const id = game.id, season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
   const x = game.nx ||= { players:{}, roster:{}, rosterChecks:{}, ranks:{}, logs:{}, career:{}, lines:{ seen:{}, samples:[] }, linesAt:0,
     started:false, done:false, playersStarted:false, playersDone:false, careerStarted:false, careerDone:false };
+  g = { ...g, nx:x };
   const alive = () => isCurrentGame(game);
-  const redraw = () => { if (alive() && ['preview', 'box', 'gamecast', 'summary'].includes(view.tab)) renderGame(); };
+  const redraw = () => { if (alive() && ['preview', 'box', 'gamecast', 'summary'].includes(game.tab)) renderGame(); };
   const sides = nhlSides(g);
   if (state === 'pre' && season && Number(stype) === 2 && !x.matchupScoring && !x.matchupScoringPending) {
     x.matchupScoringPending = true;
@@ -214,7 +216,7 @@ async function loadNhlExtra(g, state){
     const check = x.rosterChecks[tid];
     if (!check || check.pre !== pre) return true;
     if (check.pending || now - check.at < 5*60e3) return false;
-    return pre || !check.ok || (state === 'in' && !nhlScratches(tid).length);
+    return pre || !check.ok || (state === 'in' && !nhlScratches(g, tid).length);
   });
   if (due.length) {
     await Promise.all(due.map(async ({ id:tid }) => {
@@ -233,7 +235,7 @@ async function loadNhlExtra(g, state){
   // Lines: who was on the ice at even-strength faceoffs (live: new faceoffs every 30 seconds)
   if (nhlLinesDue(x, state, hockeyGoals(hockeyGame(g)))) {
     x.linesBusy = true;
-    nhlLoadLines(id).catch(() => {}).finally(() => { x.linesBusy = false; redraw(); });
+    nhlLoadLines(game, g).catch(() => {}).finally(() => { x.linesBusy = false; redraw(); });
   }
   if (!x.playersStarted) {
     x.playersStarted = true;
@@ -248,7 +250,7 @@ async function loadNhlExtra(g, state){
     redraw();
   }
   if (!x.playersDone) return;
-  if (game.tab === 'preview') loadNhlLeaderRanks(g).catch(e => console.warn(e.message));
+  if (game.tab === 'preview') loadNhlLeaderRanks(game, g).catch(e => console.warn(e.message));
   // Career totals for upcoming milestones: everyone who has played this season
   if (state !== 'post' && !x.careerStarted) {
     x.careerStarted = true;
@@ -263,7 +265,7 @@ async function loadNhlExtra(g, state){
   if (x.started) return;
   x.started = true;
   const goalieIds = sides.flatMap(t => nhlStreakGoalies(g, t).map(a => a.id));
-  const scorers = sides.flatMap(t => nhlSkaters(t.id).slice(0, 8).map(p => p.id));
+  const scorers = sides.flatMap(t => nhlSkaters(g, t.id).slice(0, 8).map(p => p.id));
   await Promise.all([...new Set([...scorers, ...goalieIds])].map(async aid => {
     try { x.logs[aid] = await playerGameLog(g, aid); } catch {}
   }));
@@ -298,45 +300,45 @@ function normalizePlayerGameLog(d){
   }).filter(e => !isNaN(e.date)).sort((a, b) => b.date - a.date);
 }
 const nhlScorers = players => [...(players.team || [])].sort((a, b) => (b.vals.points?.value ?? 0) - (a.vals.points?.value ?? 0));
-const nhlSkaters = tid => nhlScorers(view.nx?.players[tid] || {});
+const nhlSkaters = (g, tid) => nhlScorers(g.nx?.players[tid] || {});
 const nhlGoaliesWithGames = players => (players.goalkeeping || []).filter(p => Number(p.vals.games?.value) > 0);
-function nhlPlayer(tid, aid){
-  const P = view.nx?.players[tid] || {};
-  const sk = nhlSkaters(tid), i = sk.findIndex(p => String(p.id) === String(aid));
+function nhlPlayer(g, tid, aid){
+  const P = g.nx?.players[tid] || {};
+  const sk = nhlSkaters(g, tid), i = sk.findIndex(p => String(p.id) === String(aid));
   if (i >= 0) return { p:sk[i], goalie:false, teamRank:i + 1 };
   const gk = (P.goalkeeping || []).find(p => String(p.id) === String(aid));
   return gk ? { p:gk, goalie:true } : null;
 }
 const sv = (p, k) => p?.vals[k]?.displayValue ?? '';
-function nhlStatLine(tid, aid){
-  const f = nhlPlayer(tid, aid);
-  if (!f) return view.nx?.players[tid] ? 'No games this season' : '';
+function nhlStatLine(g, tid, aid){
+  const f = nhlPlayer(g, tid, aid);
+  if (!f) return g.nx?.players[tid] ? 'No games this season' : '';
   const p = f.p;
   if (f.goalie) return `${sv(p, 'games')} GP · ${sv(p, 'wins')}-${sv(p, 'losses')}-${sv(p, 'overtimeLosses') || 0} · ${sv(p, 'savePct')} SV% · ${sv(p, 'avgGoalsAgainst')} GAA`;
   const pts = Number(sv(p, 'points')) || 0;
   return `${sv(p, 'games')} GP · ${sv(p, 'goals')} G, ${sv(p, 'assists')} A, ${pts} PTS${pts ? ` · ${ordinal(f.teamRank)} on team in points` : ''}${sv(p, 'timeOnIcePerGame') ? ` · ${sv(p, 'timeOnIcePerGame')} TOI` : ''}`;
 }
 const rankText = r => r ? r.replace(/^Tied-/, 'T-') + ' in NHL' : '';
-const nhlInjuries = tid => previewInjuries(view.s.injuries).find(t => String(t.team?.id) === tid)?.injuries || [];
-const nhlScratches = tid => (view.nx?.roster[tid] || []).filter(e => e.scratched);
+const nhlInjuries = (g, tid) => previewInjuries(g.s.injuries).find(t => String(t.team?.id) === tid)?.injuries || [];
+const nhlScratches = (g, tid) => (g.nx?.roster[tid] || []).filter(e => e.scratched);
 const NHL_POS_ID = { 1:'C', 2:'LW', 3:'RW', 4:'D', 5:'G', 8:'W' };
 // A roster entry's position: from season stats, else ESPN's position id ("…/positions/4" is D)
-const nhlRosterPos = (tid, e) => nhlPos(tid, e.playerId) || NHL_POS_ID[String(e.position?.$ref || '').match(/positions\/(\d+)/)?.[1]] || '';
+const nhlRosterPos = (g, tid, e) => nhlPos(g, tid, e.playerId) || NHL_POS_ID[String(e.position?.$ref || '').match(/positions\/(\d+)/)?.[1]] || '';
 /* Everyone out tonight in three groups: injured reserve, other injuries (out, day-to-day), and healthy scratches.
    Injured players ESPN also marks scratched stay in their injury group. */
 const NHL_OUT_GROUPS = [['ir', 'Injured reserve'], ['out', 'Out'], ['scr', 'Scratched']];
-function nhlOutList(tid){
-  const inj = nhlInjuries(tid).map(i => ({ id:String(i.athlete?.id), name:i.athlete?.displayName, short:i.athlete?.shortName || i.athlete?.displayName,
+function nhlOutList(g, tid){
+  const inj = nhlInjuries(g, tid).map(i => ({ id:String(i.athlete?.id), name:i.athlete?.displayName, short:i.athlete?.shortName || i.athlete?.displayName,
     pos:i.athlete?.position?.abbreviation, tag:injuryStatus(i) || 'Injured', grp:/injured reserve|^ir\b/i.test(injuryStatus(i)) ? 'ir' : 'out',
     why:[i.details?.type, i.details?.detail].filter(Boolean).join(', '), back:i.details?.returnDate }));
   const injIds = new Set(inj.map(i => i.id));
-  const scr = nhlScratches(tid).filter(e => !injIds.has(String(e.playerId))).map(e => ({ id:String(e.playerId), name:nhlName(tid, e.playerId, e.displayName),
-    short:e.displayName, pos:nhlRosterPos(tid, e), tag:'Scratched', grp:'scr', why:'' }));
+  const scr = nhlScratches(g, tid).filter(e => !injIds.has(String(e.playerId))).map(e => ({ id:String(e.playerId), name:nhlName(g, tid, e.playerId, e.displayName),
+    short:e.displayName, pos:nhlRosterPos(g, tid, e), tag:'Scratched', grp:'scr', why:'' }));
   return [...inj, ...scr];
 }
-function nhlOutIds(tid){ return new Set([...nhlInjuries(tid).map(i => String(i.athlete?.id)), ...nhlScratches(tid).map(e => String(e.playerId))]); }
-const nhlName = (tid, aid, fallback) => nhlPlayer(tid, aid)?.p?.name || fallback || '';
-const nhlPos = (tid, aid, fallback) => fallback || nhlPlayer(tid, aid)?.p?.pos || '';
+function nhlOutIds(g, tid){ return new Set([...nhlInjuries(g, tid).map(i => String(i.athlete?.id)), ...nhlScratches(g, tid).map(e => String(e.playerId))]); }
+const nhlName = (g, tid, aid, fallback) => nhlPlayer(g, tid, aid)?.p?.name || fallback || '';
+const nhlPos = (g, tid, aid, fallback) => fallback || nhlPlayer(g, tid, aid)?.p?.pos || '';
 const shortDate = d => d.toLocaleDateString([], { month:'short', day:'numeric' });
 const twoCols = (g, fn) => `<div class="two">${nhlSides(g).map(t => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.name)}</div>${fn(t)}</div>`).join('')}</div>`;
 
@@ -368,7 +370,7 @@ function nhlGoaliesInGame(g){
       const tag = x.id === starter ? '<span class="tagx ok">Started</span>' : played(x) && starter ? '<span class="tagx">In relief</span>' : '';
       const pct = x.svPct == null ? '' : ` (${x.svPct.toFixed(3).replace(/^0/, '')})`;
       const tonight = played(x) ? `Tonight: ${x.sv ?? 0}/${x.sa ?? 0} saves${pct}${x.toi ? ` · ${x.toi} TOI` : ''}` : g.state === 'post' ? 'Did not play' : 'Backup';
-      const season = nhlStatLine(t.id, x.id);
+      const season = nhlStatLine(g, t.id, x.id);
       return `<li><div class="top"><span class="nm">${playerLink('nhl', x.id, esc(x.name))}</span>${tag}</div>
         <div class="meta">${esc(tonight)}</div>${season ? `<div class="meta">${esc(season)}</div>` : ''}</li>`;
     }).join('')}</ul>`;
@@ -378,7 +380,7 @@ function nhlGoaliesInGame(g){
 function nhlGoalies(g){
   if (g.state !== 'pre' && Object.values(hockeyGame(g)?.goalies || {}).some(list => list.length)) return nhlGoaliesInGame(g);
   const keyOf = t => String(g.home?.team?.id) === t.id ? 'homeTeam' : 'awayTeam';
-  const x = view.nx;
+  const x = g.nx;
   const body = t => {
     const list = [...(g.s.goalies?.[keyOf(t)]?.athletes || [])];
     if (!list.length) return `<div class="empty">No goalies listed yet.</div>`;
@@ -400,11 +402,11 @@ function nhlGoalies(g){
   return `<div class="box"><h3>Goalies</h3>${twoCols(g, body)}</div>`;
 }
 function nhlOutTonight(g){
-  const x = view.nx;
+  const x = g.nx;
   const body = t => {
     // most important first within each group: goalies, then by points
-    const weight = r => { const f = nhlPlayer(t.id, r.id); return f ? (f.goalie ? 1000 + (Number(sv(f.p, 'games')) || 0) : Number(sv(f.p, 'points')) || 0) : -1; };
-    const all = nhlOutList(t.id);
+    const weight = r => { const f = nhlPlayer(g, t.id, r.id); return f ? (f.goalie ? 1000 + (Number(sv(f.p, 'games')) || 0) : Number(sv(f.p, 'points')) || 0) : -1; };
+    const all = nhlOutList(g, t.id);
     const check = x?.rosterChecks?.[t.id];
     const status = x?.roster[t.id] ? '' : !check || check.pending ? 'Checking for scratches…' : 'Scratch list unavailable.';
     const note = status ? `<div class="meta" style="margin-top:6px">${status}</div>` : '';
@@ -415,7 +417,7 @@ function nhlOutTonight(g){
       // the group says it; only an unusual status (day-to-day, questionable) gets its own tag
       const odd = r.grp === 'out' && !/^out$/i.test(r.tag);
       return `<li><div class="top"><span class="nm">${r.grp === 'scr' ? esc(r.name) : playerLink('nhl', r.id, esc(r.name))}</span><span class="small">${esc(r.pos || '')}</span>${odd ? `<span class="tagx">${esc(r.tag)}</span>` : ''}</div>
-        ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}<div class="meta">${esc(nhlStatLine(t.id, r.id) || 'Loading stats…')}</div></li>`;
+        ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}<div class="meta">${esc(nhlStatLine(g, t.id, r.id) || 'Loading stats…')}</div></li>`;
     };
     return NHL_OUT_GROUPS.map(([k, label]) => {
       const list = all.filter(r => r.grp === k).sort((a, b) => weight(b) - weight(a));
@@ -425,19 +427,20 @@ function nhlOutTonight(g){
   return `<div class="box"><h3>Out tonight</h3>${twoCols(g, body)}</div>`;
 }
 // The game summary switches to game leaders at puck drop. Team season stats work in all game states.
-function nhlTeamLeaders(tid){
-  const skaters = nhlSkaters(tid);
+function nhlTeamLeaders(g, tid){
+  const skaters = nhlSkaters(g, tid);
   return [['goals', 'Goals'], ['assists', 'Assists'], ['points', 'Points']].flatMap(([key, label]) => {
     const value = p => Number(p?.vals[key]?.value ?? -Infinity);
     const player = skaters.reduce((best, p) => value(p) > value(best) ? p : best, null);
     return player ? [{ key, label, player }] : [];
   });
 }
-async function loadNhlLeaderRanks(g){
-  const game = view, x = game.nx, season = g.s.header?.season?.year;
+async function loadNhlLeaderRanks(game, g){
+  const x = game.nx, season = g.s.header?.season?.year;
+  g = { ...g, nx:x };
   if (!x?.playersDone || x.rankRequest || !season) return;
   const stype = g.s.header?.season?.type || 2;
-  const ids = new Set(nhlSides(g).flatMap(t => nhlTeamLeaders(t.id).map(({ player }) => player.id)));
+  const ids = new Set(nhlSides(g).flatMap(t => nhlTeamLeaders(g, t.id).map(({ player }) => player.id)));
   const missing = [...ids].filter(id => id && !Object.hasOwn(x.ranks, id));
   if (!missing.length) return;
   x.rankRequest = runPool(missing, 4, async aid => {
@@ -450,11 +453,11 @@ async function loadNhlLeaderRanks(g){
   if (isCurrentGame(game) && game.tab === 'preview') renderGame();
 }
 function nhlLeaders(g){
-  const x = view.nx;
+  const x = g.nx;
   const body = t => {
-    const leaders = nhlTeamLeaders(t.id);
+    const leaders = nhlTeamLeaders(g, t.id);
     if (!leaders.length) return `<div class="empty">${x?.playersDone ? 'Season stats unavailable.' : 'Loading season stats…'}</div>`;
-    const out = nhlOutIds(t.id);
+    const out = nhlOutIds(g, t.id);
     return `<ul class="pvl">${leaders.map(({ key, label, player }) => {
       const aid = String(player.id), rank = rankText(x?.ranks[aid]?.[key]);
       return seasonLeaderRow(label, player.name, player.vals[key].displayValue ?? player.vals[key].value, rank, out.has(aid));
@@ -513,7 +516,7 @@ function nhlStreaksFor(evs, goalie, teamRank){
 function nhlStreakGoalies(g, t){
   const key = String(g.home?.team?.id) === t.id ? 'homeTeam' : 'awayTeam';
   const pre = (g.s.goalies?.[key]?.athletes || []).map(a => ({ id:String(a.id), name:a.displayName }));
-  return pre.length ? pre : nhlGoaliesWithGames(view.nx?.players[t.id] || {}).map(p => ({ id:String(p.id), name:p.name }));
+  return pre.length ? pre : nhlGoaliesWithGames(g.nx?.players[t.id] || {}).map(p => ({ id:String(p.id), name:p.name }));
 }
 // What tonight's game has done to a streak so far: { cls, text } or null
 function nhlStreakTonight(g, tid, r, tn){
@@ -539,12 +542,12 @@ function previewStreakThrough(logs){
   return latest ? ` <span class="sub">Through ${esc(shortDate(latest))}</span>` : '';
 }
 function nhlStreaks(g){
-  const x = view.nx, pre = g.state === 'pre', tonight = nhlTonight(g);
+  const x = g.nx, pre = g.state === 'pre', tonight = nhlTonight(g);
   const body = t => {
     if (!x?.done) return `<div class="empty">Checking recent games…</div>`;
-    const out = nhlOutIds(t.id);
+    const out = nhlOutIds(g, t.id);
     const rows = [];
-    nhlSkaters(t.id).slice(0, 8).forEach((p, i) => { for (const s2 of nhlStreaksFor(x.logs[p.id], false, i + 1)) rows.push({ name:p.name, pos:p.pos, id:String(p.id), ...s2 }); });
+    nhlSkaters(g, t.id).slice(0, 8).forEach((p, i) => { for (const s2 of nhlStreaksFor(x.logs[p.id], false, i + 1)) rows.push({ name:p.name, pos:p.pos, id:String(p.id), ...s2 }); });
     for (const a of nhlStreakGoalies(g, t)) for (const s2 of nhlStreaksFor(x.logs[a.id], true)) rows.push({ name:a.name, pos:'G', id:a.id, ...s2 });
     // once the game is on, only players who are playing tonight
     const shown = pre ? rows : rows.filter(r => tonight[r.id]);
@@ -622,7 +625,7 @@ function nhlPreview(g){
 function nhlScratchNote(g){
   const last = r => String(r.short || r.name || '').replace(/^[A-Z][a-z]?\.\s*/, '');
   const parts = nhlSides(g).map(t => {
-    const all = nhlOutList(t.id);
+    const all = nhlOutList(g, t.id);
     const groups = NHL_OUT_GROUPS.map(([k, label]) => {
       const list = all.filter(r => r.grp === k);
       return list.length ? `<span class="outlbl ${k}">${esc(label === 'Injured reserve' ? 'IR' : label)}</span> ${esc(list.map(r => `${last(r)}${r.pos ? ' ' + r.pos : ''}`).join(', '))}` : '';
@@ -653,8 +656,9 @@ const PX_FB = [['passing', 'passingYards', 'passing yards'], ['rushing', 'rushin
 const PX_RANK_STAT = { pointsPerGame:'avgPoints', assistsPerGame:'avgAssists', reboundsPerGame:'avgRebounds' };
 const pxRankStat = c => PX_RANK_STAT[c.name] || c.name;
 
-async function pxLoad(g){
-  const game = view, season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
+// Loads the preview's side data into game.px
+async function pxLoad(game, g){
+  const season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
   const x = game.px ||= { players:{}, playerErrors:new Set(), ranks:{}, rankFallbackErrors:new Set(), logs:{}, career:{},
     playersDone:false, done:false, careerDone:false };
   const redraw = () => { if (isCurrentGame(game)) renderGame(); };
@@ -674,7 +678,7 @@ async function pxLoad(g){
   // Player stats can recover while an earlier batch is still fetching ranks or career totals.
   if (x.detailsRequest) await x.detailsRequest;
   if (!isCurrentGame(game) || x.detailsRequest) return;
-  x.detailsRequest = pxLoadDetails(game, gameCtx(), x, redraw).finally(() => { x.detailsRequest = null; });
+  x.detailsRequest = pxLoadDetails(game, { ...gameCtx(), px:x }, x, redraw).finally(() => { x.detailsRequest = null; });
   await x.detailsRequest;
 }
 
@@ -729,14 +733,14 @@ async function pxLoadDetails(game, g, x, redraw){
 }
 // Players worth checking for streaks: basketball's top 8 scorers; football's QB, top 2 rushers, top 4 receivers and top 2 pass rushers
 function pxCandidates(g, tid){
-  return pxStreakCandidates(g.league, view.px?.players[tid] || {}, pxOutIds(g, tid));
+  return pxStreakCandidates(g.league, g.px?.players[tid] || {}, pxOutIds(g, tid));
 }
 function pxStreakCandidates(league, P, out = new Set()){
   const top = (cat, k, n, role) => [...(P[cat] || [])].sort((a, b) => pxN(b, k) - pxN(a, k)).filter(p => pxN(p, k) > 0 && !out.has(String(p.id))).slice(0, n).map((p, i) => ({ p, role, rank:i + 1 }));
   return sportOrDefaults(league).pxStreakRoles(top);
 }
 function pxMilestonePlayers(g, tid){
-  const P = view.px?.players[tid] || {};
+  const P = g.px?.players[tid] || {};
   if (pxBase(g)) return [];
   if (pxBall(g)) return (P.game || []).filter(p => pxN(p, 'gamesPlayed') > 0);
   const by = (cat, k, n) => [...(P[cat] || [])].sort((a, b) => pxN(b, k) - pxN(a, k)).slice(0, n);
@@ -744,7 +748,7 @@ function pxMilestonePlayers(g, tid){
 }
 // A player's season line and where he ranks on his team
 function pxPlayer(g, tid, aid){
-  const P = view.px?.players[tid] || {};
+  const P = g.px?.players[tid] || {};
   if (pxBall(g)) {
     const rows = [...(P.game || [])].sort((a, b) => pxN(b, 'avgPoints') - pxN(a, 'avgPoints'));
     const i = rows.findIndex(p => String(p.id) === String(aid));
@@ -780,7 +784,7 @@ function pxOut(g){
   const inj = previewInjuries(g.s.injuries);
   if (!inj.length) return '';
   const body = t => {
-    const px = view.px;
+    const px = g.px;
     const statsStatus = px?.playerErrors.has(t.id) ? 'Season stats unavailable' :
       px && Object.hasOwn(px.players, t.id) ? 'No stats this season' : 'Loading stats…';
     const list = (inj.find(x => String(x.team?.id) === t.id)?.injuries || []).map(i => {
@@ -805,7 +809,7 @@ const pxOutIds = (g, tid) => new Set((previewInjuries(g.s.injuries).find(x => St
 function pxLeaders(g){
   const L = g.s.leaders || [];
   if (!L.length) return '';
-  const x = view.px, lg = PX_LEAGUE[g.league] || leagueLabel(g.league);
+  const x = g.px, lg = PX_LEAGUE[g.league] || leagueLabel(g.league);
   const body = t => {
     const tl = L.find(z => String(z.team?.id) === t.id), out = pxOutIds(g, t.id);
     return `<ul class="pvl">${(tl?.leaders || []).map(c => {
@@ -821,7 +825,7 @@ function pxLeaders(g){
 // live game can say what it has done to it.
 const PX_N = (e, k) => { const v = e.st[k]; if (v == null) return 0; const n = parseFloat(String(v).split('-')[0]); return isNaN(n) ? 0 : n; };
 function pxStreaksFor(g, c){
-  return pxStreakRows(view.px?.logs[String(c.p.id)] || [], c);
+  return pxStreakRows(g.px?.logs[String(c.p.id)] || [], c);
 }
 function pxStreakAppearances(evs, role){
   if (role === 'ball') return evs.filter(e => PX_N(e, 'minutes') > 0);
@@ -942,7 +946,7 @@ function pxStreakTonight(g, tid, r, tn){
   return null;
 }
 function pxStreaks(g){
-  const x = view.px, pre = g.state === 'pre', tonight = pre ? {} : pxTonight(g);
+  const x = g.px, pre = g.state === 'pre', tonight = pre ? {} : pxTonight(g);
   const body = t => {
     if (x?.playerErrors.has(t.id)) return `<div class="empty">Recent games unavailable.</div>`;
     if (!x?.done) return `<div class="empty">Checking recent games…</div>`;
@@ -983,7 +987,7 @@ const PX_MS = {
 };
 function pxMilestones(g){
   if (!leagueOf(g.league).careerMilestones) return '';
-  const x = view.px, out = [];
+  const x = g.px, out = [];
   if (!x?.playersDone) return '';
   for (const t of pxSides(g)) {
     const injured = pxOutIds(g, t.id), seen = new Set();
@@ -992,7 +996,7 @@ function pxMilestones(g){
       seen.add(String(p.id));
       const car = x.career[String(p.id)];
       if (!car) continue;
-      const P = view.px.players[t.id] || {};
+      const P = g.px.players[t.id] || {};
       // season pace: basketball rows carry per-game averages; football totals are divided by games played
       // a quarterback's "sacks" are sacks he took: sack milestones are defenders' only
       const rowsFor = k => pxBall(g) ? [p] : (k === 'sacks' ? P.defensive || [] : Object.values(P).flat()).filter(r => String(r.id) === String(p.id) && r.vals[k]);

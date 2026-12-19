@@ -310,7 +310,7 @@ function hockeyShootoutBox(g){
    (NHL, loaded with the game's extras); without them, just tonight. */
 function hockeyShootoutSeason(g, teamId, id){
   if (!id) return null;
-  const p = Object.values(view.nx?.players?.[teamId] || {}).flat().find(x => String(x.id) === String(id));
+  const p = Object.values(g.nx?.players?.[teamId] || {}).flat().find(x => String(x.id) === String(id));
   const v = k => Number(p?.vals?.[k]?.value);
   return p ? { attempts:v('shootoutAttempts'), goals:v('shootoutGoals'), faced:v('shootoutShotsAgainst'), saves:v('shootoutSaves'),
     svPct:p.vals.shootoutSavePct?.displayValue || '' } : null;
