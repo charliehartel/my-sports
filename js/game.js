@@ -339,7 +339,7 @@ async function showGame(league, id){
 function loadGameBay(game, { comp, home, away, state }){
   const { league, id, s } = game, date = new Date(comp.date || 0);
   const bay = { league, date, id, bay:isFinite(date) ? bayArea(league, date, bcList(comp), side(home), side(away)) : null };
-  const regional = state !== 'post' && league === 'nfl' && bay.bay?.regional;
+  const regional = state !== 'post' && !!bayRules(league).sameSlot && bay.bay?.regional;
   const broadcast = regional ? `${date.toISOString()}|${bay.bay.net}` : null;
   game.bay = game.regionalBay?.broadcast === broadcast ? game.regionalBay.result : bay.bay;
   if (!showBayTV || !regional) return;

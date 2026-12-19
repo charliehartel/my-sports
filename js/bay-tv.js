@@ -18,9 +18,27 @@ const BAY = {
   packages: /mlb\.tv|league pass|sunday ticket|nfl\+/i,      // out-of-market packages, not Bay Area TV
   alias: { 'NBC Sports BA':'NBC Sports Bay Area', 'NBCS-BA':'NBC Sports Bay Area', 'NBCS-CA':'NBC Sports California' }, // ESPN's short names
   outOfMarket: { nba:'NBA League Pass', wnba:'WNBA League Pass', mlb:'MLB.TV', nfl:'NFL Sunday Ticket', 'college-football':'ESPN+', nhl:'ESPN+', 'usa.1':'Apple TV', 'usa.nwsl':'NWSL+' },
+  /* Each league's TV rules:
+     package:  more of its out-of-market package (NHL games listed nationally on ESPN+ are blacked out in the home
+               teams' markets, not national TV)
+     skip:     channels that aren't in the US (the PWHL's Canadian broadcasters)
+     allNational: every game is on a national channel or stream, whatever market ESPN lists (NWSL)
+     nationalStreams: these stream every game nationally, whatever market ESPN lists (MLS on Apple TV)
+     regional(network, et): an over-the-air network's game may be regional (the NFL's Sunday-afternoon CBS and FOX, MLB on FOX)
+     sameSlot: { team, path } the Bay Area's own team on the same network at the same time takes the slot (the 49ers)
+     localTv:  the Bay Area team's local broadcast when ESPN lists none ("Local TV": NFL preseason and local games)
+     listings: what to say when ESPN lists nothing (the PWHL) */
+  rules: {
+    nhl:{ package:/^espn\s?\+$/i },
+    pwhl:{ skip:/^(?:cbc|tsn|rds|sportsnet)\b|(?:\(ca\)|canada)$/i, listings:'Check PWHL listings' },
+    'usa.1':{ nationalStreams:/apple tv/i },
+    'usa.nwsl':{ allNational:true, nationalStreams:/apple tv/i },
+    nfl:{ regional:(key, et) => (key === 'CBS' || key === 'FOX') && et.weekday === 'Sun' && Number(et.hour) < 19, sameSlot:{ team:'SF', path:'football/nfl' }, localTv:'Local TV' },
+    mlb:{ regional:key => key === 'FOX' },
+  },
 };
-// NHL games listed nationally on ESPN+ are its out-of-market package (blacked out in the home teams' markets), not national TV.
-const isPackage = (league, name) => BAY.packages.test(name) || (league === 'nhl' && /^espn\s?\+$/i.test(name));
+const bayRules = league => BAY.rules[league] || {};
+const isPackage = (league, name) => BAY.packages.test(name) || !!bayRules(league).package?.test(name);
 function etParts(d){
   const parts = new Intl.DateTimeFormat('en-US', { timeZone:'America/New_York', weekday:'short', hour:'numeric', hourCycle:'h23', year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(d);
   return Object.fromEntries(parts.map(p => [p.type, p.value]));
@@ -29,17 +47,16 @@ function bayArea(league, date, bcs, home, away){
   const teams = BAY.teams[league] || {};
   const baySide = home && home.abbr in teams ? 'home' : away && away.abbr in teams ? 'away' : null;
   const bayTeam = baySide === 'home' ? home : baySide === 'away' ? away : null;
-  const opts = [];
+  const opts = [], R = bayRules(league);
   for (const b of bcs) {
     if (isPackage(league, b.name)) continue;
-    if (league === 'pwhl' && /^(?:cbc|tsn|rds|sportsnet)\b|(?:\(ca\)|canada)$/i.test(b.name)) continue;
+    if (R.skip?.test(b.name)) continue;
     const key = b.name.toUpperCase();
     // Every MLS match streams on Apple TV, whatever market ESPN lists. Every NWSL match is on a national channel or stream, and ESPN often lists no market.
-    if (b.market === 'national' || league === 'usa.nwsl' || (isSoccer(league) && /apple tv/i.test(b.name))) {
+    if (b.market === 'national' || R.allNational || R.nationalStreams?.test(b.name)) {
       if (BAY.ota[key]) {
         const et = etParts(date);
-        const regional = (league === 'nfl' && (key === 'CBS' || key === 'FOX') && et.weekday === 'Sun' && Number(et.hour) < 19)
-                      || (league === 'mlb' && key === 'FOX');
+        const regional = !!R.regional?.(key, et);
         if (regional && !baySide) opts.push({ lvl:1, label:`Maybe · ${key} regional`, net:key, regional:true,
           why:`${key}'s Sunday-afternoon games are regional. ${BAY.ota[key]} airs it only if the Bay Area is in this game's coverage map.` });
         else opts.push({ lvl:2, label:`${BAY.ota[key]} · ${key}`, why:'Free over-the-air TV in the Bay Area.' });
@@ -51,11 +68,11 @@ function bayArea(league, date, bcs, home, away){
     }
   }
   if (baySide && !opts.some(o => o.lvl === 2)) {
-    const ch = teams[bayTeam.abbr] || (league === 'nfl' ? 'Local TV' : '');
+    const ch = teams[bayTeam.abbr] || R.localTv || '';
     if (ch) opts.push({ lvl:2, label:ch, why:`The ${bayTeam.short} broadcast airs in the Bay Area.` });
   }
   if (opts.length) return opts.sort((a, b) => b.lvl - a.lvl)[0];
-  if (league === 'pwhl') return { lvl:1, label:'Check PWHL listings' };
+  if (R.listings) return { lvl:1, label:R.listings };
   if (!bcs.some(b => !isPackage(league, b.name))) return null; // TV not announced yet
   return { lvl:0, label:'Not on Bay Area TV', sub:BAY.outOfMarket[league],
     why:`Only on ${[home, away].some(x => x && TEAMS.some(t => t.league === league && t.abbr.toUpperCase() === String(x.abbr || '').toUpperCase())) ? VIEW.local : 'the teams\' local'} channels. Out of market, you can stream it on ${BAY.outOfMarket[league]}.` };
@@ -65,12 +82,12 @@ const sfCache = {};
 async function refineBay(games){
   if (!showBayTV) return false;
   let changed = false;
-  const jobs = games.filter(g => g.bay?.regional && g.league === 'nfl').map(async g => {
-    const et = etParts(g.date), ymd = `${et.year}${et.month}${et.day}`;
-    const scoreboard = sfCache[ymd] ||= getJSON(`${API}/football/nfl/scoreboard?dates=${ymd}`);
+  const jobs = games.filter(g => g.bay?.regional && bayRules(g.league).sameSlot).map(async g => {
+    const { team, path } = bayRules(g.league).sameSlot, et = etParts(g.date), ymd = `${et.year}${et.month}${et.day}`;
+    const scoreboard = sfCache[ymd] ||= getJSON(`${API}/${path}/scoreboard?dates=${ymd}`);
     try {
       const sb = await scoreboard;
-      const sf = (sb.events || []).find(e => (e.competitions?.[0]?.competitors || []).some(x => x.team?.abbreviation === 'SF'));
+      const sf = (sb.events || []).find(e => (e.competitions?.[0]?.competitors || []).some(x => x.team?.abbreviation === team));
       if (!sf || sf.id === g.id) return;
       const sameTime = new Date(sf.date).getTime() === g.date.getTime();
       const sameNet = bcList(sf.competitions[0]).some(b => b.name.toUpperCase() === g.bay.net);
