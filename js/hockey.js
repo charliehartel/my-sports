@@ -5,6 +5,8 @@
 
    HockeyGame {
      source:'espn', postseason:bool,
+     period                                the period the game is in or ended in: the status's, or the line score's
+                                           length (null if unknown)
      teams:[{ id, abbr, name, side:'away'|'home', score, stats:{ shotsTotal, hits, powerPlayGoals, ... } }]  (away first)
      plays:[HockeyPlay]                    in game order
      skaters:{ [teamId]:[{ id, name, short, pos, jersey, g, a, pts, sog, pm, toi, ppToi, shToi, evToi, shifts,
@@ -151,7 +153,8 @@ function hockeyFromEspn(s, fallback = {}){
   let last = { away:null, home:null };
   for (const p of plays) { if (p.shootout) p.score = { ...last }; else last = p.score; }
   return {
-    source:'espn', postseason, teams, plays, skaters, goalies, onIce, stars,
+    source:'espn', postseason, period:periodNumber((comp.status || fallback.status)?.period) || Math.max(0, ...sides.map(c => c?.linescores?.length || 0)) || null,
+    teams, plays, skaters, goalies, onIce, stars,
     decision:{ win:person(fa.find(x => x.name === 'winningGoalie')), loss:person(fa.find(x => x.name === 'losingGoalie')) },
   };
 }
@@ -198,7 +201,7 @@ function hockeyDecision(m, final){
   const [a, b] = m?.teams || [];
   if (!final || !a || !b || a.score == null || b.score == null || a.score === b.score) return null;
   const W = a.score > b.score ? a : b, L = W === a ? b : a, plays = m.plays;
-  const ot = !m.postseason && plays.some(p => p.shootout || p.periodType === 'ot' || p.periodType === 'so');
+  const ot = !m.postseason && (m.period > 3 || plays.some(p => p.shootout || p.periodType === 'ot' || p.periodType === 'so'));
   const against = plays.filter(p => !p.shootout && p.kind === 'goal' && p.team === L.id).length;
   let n = 0;
   const gwg = plays.findIndex(p => !p.shootout && p.kind === 'goal' && p.team === W.id && ++n === against + 1);

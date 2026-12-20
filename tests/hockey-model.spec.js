@@ -373,6 +373,9 @@ test('goalie decisions: ESPN\'s, or worked out before ESPN names them, a relief 
     // the same overtime final in the playoffs: the loss is an L
     const playoff = JSON.parse(JSON.stringify(s0)); playoff.header.season.type = 3;
     const playoffOt = decide(playoff).ot;
+    // no play-by-play: the status still says it went to overtime
+    const bare = JSON.parse(JSON.stringify(s0)); bare.plays = [];
+    const bareOt = decide(bare).ot;
     // around the winning goal: the same goalie named on both sides, a change in between, none named before it
     const at = (order, gwg) => {
       const m = { goalies:{ A:[{ id:'s', name:'Starter', toi:'30:00' }, { id:'r', name:'Reliever', toi:'30:00' }] },
@@ -386,7 +389,7 @@ test('goalie decisions: ESPN\'s, or worked out before ESPN names them, a relief 
     const el = document.createElement('div'); el.innerHTML = renderBox(g);
     const tags = [...el.querySelectorAll('.dec')].map(t => `${t.closest('td').querySelector('a, span').textContent} ${t.textContent}`);
     view.s = null;
-    return { named, worked, relief:[relief.win.name, relief.loss.name, relief.ot], tags, around, playoffOt };
+    return { named, worked, relief:[relief.win.name, relief.loss.name, relief.ot], tags, around, playoffOt, bareOt };
   }, [final, asGame()]);
   const W = { id:'5188366', name:'Sergei Murashov', team:'16' }, L = { id:'4697394', name:'Yaroslav Askarov', team:'18' };
   expect(r.named).toEqual({ win:W, loss:L, ot:true });
@@ -395,6 +398,7 @@ test('goalie decisions: ESPN\'s, or worked out before ESPN names them, a relief 
   expect(r.tags).toEqual(['Y. Askarov OTL', 'S. Murashov W']);
   // a goal names no goalie: with a change around it, or nobody named before it, it's left unknown until ESPN says
   expect(r.playoffOt).toBe(false);
+  expect(r.bareOt).toBe(true);
   expect(r.around).toEqual({ same:'Starter', change:null, noneBefore:null, finished:'Reliever' });
 });
 
