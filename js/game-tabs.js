@@ -368,12 +368,22 @@ function hockeyGoalKind(g, p){
 }
 // One play-by-play row. The logo is the team ESPN credits (a block: the blocking team's).
 function hockeyPlayRow(g, p, clk = hockeyClk(hockeyGame(g), p)){
+  if (p.review) return hockeyReviewRow(g, p, clk);
   const logo = hockeyNeutral(p) ? '' : teamLogoById(g, hockeyStatTeam(p) || undefined);
   const gk = hockeyGoalKind(g, p);
   const tag = g.league === 'nhl' && p.penalty ? `<span class="penl">Penalty · ${esc(hockeyPenLabel(p.penalty))}</span>` : hockeyGoalTag(p);
   return `<li class="${p.kind === 'goal' ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${view.fresh?.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p.team) : ''}${tag}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`;
 }
+// A challenge or review: the logo of the team whose goal it was, in plain words
+function hockeyReviewRow(g, p, clk){
+  const m = hockeyGame(g), r = hockeyReviews(m).find(x => x.play.id === p.id);
+  if (!r) return '';
+  const tag = hockeyNoGoal(r) ? '<span class="gstr nogoal">No goal</span>' : '<span class="penl">Review</span>';
+  return `<li class="review${hockeyNoGoal(r) ? ' overturned' : ''}${view.fresh?.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(r.team ? teamLogoById(g, r.team) : '', '', '')}<span class="txt">${tag}${esc(hockeyReviewText(m, r))}</span><span class="scr"></span></li>`;
+}
+// Stoppages, period starts and shootout starts stay out of the play-by-play, except challenges and reviews
 const NHL_SKIP = /^(Stoppage|Period Start|Shootout Start)$/;
+const hockeyShown = p => !NHL_SKIP.test(p.label) || !!p.review;
 function renderPlays(g){
   return sportOf(g.league)?.playsTab(g, g.state === 'in') ?? `<div class="empty">No plays yet.</div>`;
 }

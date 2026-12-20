@@ -234,6 +234,9 @@ td.pl{max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .star3{display:inline-block;flex:none;width:3.6em;margin:0!important;font-size:14px!important;letter-spacing:-.05em;white-space:nowrap}
 .star{margin-left:6px;font-size:11px;font-weight:800;color:#c48a00;white-space:nowrap}
 @media (prefers-color-scheme:dark){.star{color:#f5c542}}
+.gstr.nogoal{background:var(--warn);color:#fff}
+.plays li.overturned .txt{font-weight:600;color:var(--muted)}
+.rvw{display:block;font-size:12px;font-weight:400;color:var(--muted)}
 .penl{display:inline-block;margin-right:6px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;color:var(--warn)}
 .ppbar{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
 .ppbar .pprow{display:block;white-space:nowrap}

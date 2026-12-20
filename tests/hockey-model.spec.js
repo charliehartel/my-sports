@@ -296,3 +296,63 @@ test('Goalies card once the game is on: who started, who came on in relief, toni
   expect(r.preName).toBe('A Goalie');
   expect(r.preTags).toBe(0);
 });
+
+// ESPN logs challenges and reviews as stoppages. An overturned goal is taken out of the plays; a goal that stands stays,
+// at the same moment as the challenge.
+test('challenges and reviews: an overturned goal in the scoring summary, a challenged goal that stands, the plays', async ({ page }) => {
+  const r = await page.evaluate(([s0, mk]) => {
+    const s = JSON.parse(JSON.stringify(s0)), P = s.plays;
+    const stop = (id, i, text) => P.splice(i, 0, { ...P[i - 1], id, sequenceNumber:String(Number(P[i - 1].sequenceNumber) + 0.5), type:{ text:'Stoppage', abbreviation:'stoppage' },
+      text, scoringPlay:false, team:undefined, participants:[], coordinate:undefined });
+    // after SJ's Stenberg goal (2nd, 10:55): PIT (home) challenges for offside, the goal stands, and PIT takes a minor
+    const at = P.findIndex(p => /Stenberg Goal/.test(p.text)) + 1;
+    stop('c1', at, 'Challenge Hm - off-side - goal');
+    const unsucc = P.find(p => /Unsucc/.test(p.text));
+    P.splice(at + 1, 0, { ...unsucc, id:'pen1', sequenceNumber:P[at].sequenceNumber + '1', period:P[at].period, clock:P[at].clock });
+    // SJ's Smith goal (1st, 19:07) was waved off on the ice: SJ challenges, and it counts (no minor)
+    stop('c5', P.findIndex(p => /Will Smith Goal/.test(p.text)) + 1, 'Challenge Vis - goal interference - goal');
+    // 3rd period: SJ (visitors) challenge a PIT goal for goaltender interference: no goal, and ESPN drops the goal
+    stop('c2', P.findIndex(p => p.period.number === 3 && p.clock.displayValue === '5:19') + 1 || 200, 'Challenge Vis - goal interference - no goal');
+    // the league's own review, and a video review with no goal at that moment (a high stick)
+    stop('c3', 40, 'Challenge League - missed stoppage - no goal');
+    stop('c4', 60, 'Video Review');
+    const g = eval(mk)(s);
+    g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
+    const m = hockeyGame(g), text = h => { const el = document.createElement('div'); el.innerHTML = h; return el; };
+    view.period = 'all';
+    const summary = text(hockeyScoringSummary(g)), plays = text(hockeyPlaysTab(g, false));
+    const row = li => li.querySelector('.txt').textContent;
+    view.s = null;
+    return {
+      reviews:hockeyReviews(m).map(x => [x.play.id, x.challenger, x.league, x.reason, x.goal, x.goalPlay?.text.slice(0, 13) || null, x.team]),
+      summary:[...summary.querySelectorAll('li')].map(li => `${li.querySelector('.clk').textContent} ${row(li)}${li.classList.contains('overturned') ? ' [off]' : ''}`),
+      plays:[...plays.querySelectorAll('li.review')].map(li => `${li.querySelector('.clk').textContent} ${row(li)}`),
+      stoppages:[...plays.querySelectorAll('li')].filter(li => /Puck in Benches/.test(li.textContent)).length,
+    };
+  }, [final, asGame()]);
+  expect(r.reviews).toEqual([
+    ['c3', '', true, 'missed stoppage', 'overturned', null, ''],
+    ['c4', '', false, '', null, null, ''],
+    ['c5', '18', false, 'goal interference', 'awarded', 'Will Smith Go', '18'],
+    // recorded: PIT challenged its own goal, waved off for goaltender interference; it failed (a delay-of-game minor)
+    ['401892871000000240', '16', false, 'goal interference', 'waved-off', null, '16'],
+    ['c1', '16', false, 'off-side', 'stands', 'Ivar Stenberg', '18'],
+    ['c2', '18', false, 'goal interference', 'overturned', null, '16'],
+  ]);
+  expect(r.summary.filter(x => /overturned|stands|waved off|awarded/.test(x))).toEqual([
+    expect.stringMatching(/^1st \d+:\d\d No goalGoal overturned: League review for missed stoppage \[off\]$/),
+    expect.stringMatching(/^1st 19:07 Will Smith Goal .*SJ challenge for goaltender interference: goal awarded$/),
+    '2nd 8:58 No goalPIT goal stays waved off: PIT challenge for goaltender interference [off]',
+    '2nd 10:55 Power-play goalIvar Stenberg Goal (10) Wrist Shot, assists: Alexander Wennberg (7), Macklin Celebrini (26)PIT challenge for offside: the goal stands',
+    expect.stringMatching(/^3rd \d+:\d\d No goalPIT goal overturned: SJ challenge for goaltender interference \[off\]$/),
+  ]);
+  expect(r.plays).toEqual([
+    expect.stringMatching(/League review for missed stoppage$/),
+    expect.stringMatching(/^1st \d+:\d\d ReviewVideo review$/),
+    '1st 19:07 ReviewSJ goal awarded: SJ challenge for goaltender interference',
+    '2nd 8:58 No goalPIT goal stays waved off: PIT challenge for goaltender interference',
+    '2nd 10:55 ReviewSJ goal stands: PIT challenge for offside',
+    expect.stringMatching(/SJ challenge for goaltender interference$/),
+  ]);
+  expect(r.stoppages).toBe(0); // other stoppages stay out
+});
