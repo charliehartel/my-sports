@@ -388,13 +388,15 @@ test('milestones after the final: career totals before tonight, and a relief goa
   const r = await page.evaluate(async ([s0, mk]) => {
     const g = eval(mk)(JSON.parse(JSON.stringify(s0))); g.state = 'post';
     // ESPN's core feed, stubbed: a season of `games`, an event log of `played` games (tonight's included)
-    const real = window.getJSON, feed = { games:10, played:11 };
-    window.getJSON = async url => /\/eventlog/.test(url) ? { events:{ items:Array.from({ length:feed.played }, () => ({ played:true })) } }
+    const real = window.getJSON, feed = { games:10, played:11, last:'401' };
+    const ev = (i, n) => ({ played:true, event:{ $ref:`https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/${i === n - 1 ? feed.last : '300' + i}?lang=en` } });
+    window.getJSON = async url => /\/eventlog/.test(url) ? { events:{ items:Array.from({ length:feed.played }, (_, i) => ev(i, feed.played)) } }
       : { splits:{ categories:[{ stats:[{ name:'games', value:feed.games }] }] } };
     const career = { games:233, wins:99, shutouts:9 }, tonight = { games:1, wins:1, shutouts:0 };
-    const notYet = await nhlCareerBefore('1', career, tonight, 2027, 2);
-    feed.games = 11; const added = await nhlCareerBefore('1', { games:234, wins:100, shutouts:9 }, tonight, 2027, 2);
-    feed.games = 8; const unsure = await nhlCareerBefore('1', career, tonight, 2027, 2);
+    const notYet = await nhlCareerBefore('1', career, tonight, 2027, 2, '401');
+    feed.games = 11; const added = await nhlCareerBefore('1', { games:234, wins:100, shutouts:9 }, tonight, 2027, 2, '401');
+    const later = await nhlCareerBefore('1', career, tonight, 2027, 2, '40'); // an older final: he has played since
+    feed.games = 8; const unsure = await nhlCareerBefore('1', career, tonight, 2027, 2, '401');
     window.getJSON = real;
     // Murashov won tonight: 99 career wins before it
     const m = hockeyGame(g), pit = '16', row = id => ({ id, name:'Sergei Murashov', pos:'G', vals:{ games:{ value:20 }, wins:{ value:12 } } });
@@ -402,11 +404,12 @@ test('milestones after the final: career totals before tonight, and a relief goa
     g.s.injuries = [];
     const list = nhlMilestoneList(g).map(x => `${x.name}: ${x.text}`);
     view.s = null;
-    return { notYet, added, unsure, list, tonight:nhlTonight(g)['5188366'] };
+    return { notYet, added, later, unsure, list, tonight:nhlTonight(g)['5188366'] };
   }, [final, asGame()]);
   expect(r.notYet).toEqual({ games:233, wins:99, shutouts:9 });   // not added yet: as they are
   expect(r.added).toEqual({ games:233, wins:99, shutouts:9 });    // added: tonight comes back out
   expect(r.unsure).toBeNull();
+  expect(r.later).toBeNull();
   expect(r.tonight).toMatchObject({ games:1, wins:1, shutouts:0 });
   expect(r.list).toEqual(['Sergei Murashov: Reached 100 career wins tonight']); // 66 games from 300 is too far off to list
 });

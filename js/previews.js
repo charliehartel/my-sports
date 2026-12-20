@@ -262,7 +262,7 @@ async function loadNhlExtra(game, g, state){
     runPool([...new Set(ids)], 8, async aid => {
       const d = await getJSON(`${NHL_CORE}/athletes/${aid}/statistics/0`);
       const c = nhlCoreStats(d);
-      x.career[aid] = tonight[aid] ? await nhlCareerBefore(aid, c, tonight[aid], season, stype) : c;
+      x.career[aid] = tonight[aid] ? await nhlCareerBefore(aid, c, tonight[aid], season, stype, id) : c;
     }).then(() => { x.careerDone = true; redraw(); });
   }
   if (x.started) return;
@@ -279,13 +279,14 @@ const nhlCoreStats = d => { const c = {}; for (const cat of d?.splits?.categorie
 /* After a final, a player's career totals as they stood before the game. ESPN adds the game to its season and career
    totals a while after the final. His season games in the same feed, against the games his event log says he played
    (tonight's included), say whether it has: equal, and tonight comes back out; one short, and the totals are from
-   before the game already. Anything else, or a failed request: null (no milestones for him rather than wrong ones). */
-async function nhlCareerBefore(aid, career, tonight, season, stype){
+   before the game already. Only for his latest game: an older final's totals include games he's played since. Anything
+   else, or a failed request: null (no milestones for him rather than wrong ones). */
+async function nhlCareerBefore(aid, career, tonight, season, stype, gameId){
   try {
     const [se, log] = await Promise.all([getJSON(`${NHL_CORE}/seasons/${season}/types/${stype}/athletes/${aid}/statistics/0`),
       getJSON(`${NHL_CORE}/seasons/${season}/athletes/${aid}/eventlog?limit=200`)]);
-    const games = Number(nhlCoreStats(se).games), played = (log?.events?.items || []).filter(e => e.played).length;
-    if (!isFinite(games) || !played) return null;
+    const items = (log?.events?.items || []).filter(e => e.played), games = Number(nhlCoreStats(se).games), played = items.length;
+    if (!isFinite(games) || !played || !new RegExp(`/events/${gameId}(?:[/?]|$)`).test(items[played - 1].event?.$ref || '')) return null;
     if (played === games + 1) return career;
     if (played !== games) return null;
     return Object.fromEntries(Object.entries(career).map(([k, v]) => [k, typeof v === 'number' && tonight[k] ? v - tonight[k] : v]));
