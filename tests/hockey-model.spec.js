@@ -376,6 +376,11 @@ test('goalie decisions: ESPN\'s, or worked out before ESPN names them, a relief 
     // no play-by-play: the status still says it went to overtime
     const bare = JSON.parse(JSON.stringify(s0)); bare.plays = [];
     const bareOt = decide(bare).ot;
+    // the plays miss PIT's goals: no winning goal to go by, so SJ's two goalies leave the loss unknown (PIT's only goalie keeps the win)
+    const gaps = JSON.parse(JSON.stringify(s)); gaps.plays = gaps.plays.filter(p => !(p.scoringPlay && p.team?.id === '16' && p.period.number < 4));
+    gaps.header.competitions[0].status.featuredAthletes = gaps.header.competitions[0].status.featuredAthletes.filter(f => !/Goalie$/.test(f.name));
+    const gapsDec = decide(gaps);
+    const gapped = [gapsDec.win?.name ?? null, gapsDec.loss?.name ?? null];
     // around the winning goal: the same goalie named on both sides, a change in between, none named before it
     const at = (order, gwg) => {
       const m = { goalies:{ A:[{ id:'s', name:'Starter', toi:'30:00' }, { id:'r', name:'Reliever', toi:'30:00' }] },
@@ -389,7 +394,7 @@ test('goalie decisions: ESPN\'s, or worked out before ESPN names them, a relief 
     const el = document.createElement('div'); el.innerHTML = renderBox(g);
     const tags = [...el.querySelectorAll('.dec')].map(t => `${t.closest('td').querySelector('a, span').textContent} ${t.textContent}`);
     view.s = null;
-    return { named, worked, relief:[relief.win.name, relief.loss.name, relief.ot], tags, around, playoffOt, bareOt };
+    return { named, worked, relief:[relief.win.name, relief.loss.name, relief.ot], tags, around, playoffOt, bareOt, gapped };
   }, [final, asGame()]);
   const W = { id:'5188366', name:'Sergei Murashov', team:'16' }, L = { id:'4697394', name:'Yaroslav Askarov', team:'18' };
   expect(r.named).toEqual({ win:W, loss:L, ot:true });
@@ -399,6 +404,7 @@ test('goalie decisions: ESPN\'s, or worked out before ESPN names them, a relief 
   // a goal names no goalie: with a change around it, or nobody named before it, it's left unknown until ESPN says
   expect(r.playoffOt).toBe(false);
   expect(r.bareOt).toBe(true);
+  expect(r.gapped).toEqual(['Sergei Murashov', null]);
   expect(r.around).toEqual({ same:'Starter', change:null, noneBefore:null, finished:'Reliever' });
 });
 

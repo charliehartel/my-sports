@@ -195,17 +195,20 @@ function hockeyGoalieAt(m, tid, i){
 }
 /* The goalies of record for a final: { win:{ id, name, team }, loss:{ id, name, team }, ot:bool } (ot: a regular-season
    game decided in overtime or a shootout, so the loss is an OTL; a playoff overtime loss is an L), or null before the final. ESPN's once it names them; until then the NHL's rule:
-   the goalies in net when the winning team scored the goal that put it ahead for good (its goal number the loser's total
-   plus one), whoever started. A shootout's deciding goal isn't a game goal: the goalies who finished. */
+   the goalies in net when the winning team scored the goal that put it ahead for good (its goal number the loser's final
+   score plus one), whoever started. A shootout's deciding goal isn't a game goal (the winner's score counts it as one
+   more): the goalies who finished. Only when the plays' goals add up to the final score; otherwise a team's only goalie,
+   or unknown (null). */
 function hockeyDecision(m, final){
   const [a, b] = m?.teams || [];
   if (!final || !a || !b || a.score == null || b.score == null || a.score === b.score) return null;
   const W = a.score > b.score ? a : b, L = W === a ? b : a, plays = m.plays;
   const ot = !m.postseason && (m.period > 3 || plays.some(p => p.shootout || p.periodType === 'ot' || p.periodType === 'so'));
-  const against = plays.filter(p => !p.shootout && p.kind === 'goal' && p.team === L.id).length;
-  let n = 0;
-  const gwg = plays.findIndex(p => !p.shootout && p.kind === 'goal' && p.team === W.id && ++n === against + 1);
-  const at = gwg >= 0 ? gwg : plays.length - 1;
+  const goals = id => plays.filter(p => !p.shootout && p.kind === 'goal' && p.team === id).length;
+  const shootout = plays.some(p => p.shootout);
+  const complete = goals(L.id) === L.score && goals(W.id) === W.score - (shootout ? 1 : 0);
+  let n = 0, at = -1; // -1: no play to go by (hockeyGoalieAt then gives a team's only goalie, or null)
+  if (complete) at = shootout ? plays.length - 1 : plays.findIndex(p => !p.shootout && p.kind === 'goal' && p.team === W.id && ++n === L.score + 1);
   const of = (named, tid) => { const x = named || hockeyGoalieAt(m, tid, at); return x ? { id:x.id, name:x.name, team:tid } : null; };
   return { win:of(m.decision?.win, W.id), loss:of(m.decision?.loss, L.id), ot };
 }
