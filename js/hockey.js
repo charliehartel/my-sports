@@ -190,15 +190,15 @@ function hockeyGoalieAt(m, tid, i){
   for (let j = i + 1; j < plays.length && !after; j++) after = named(plays[j]);
   return before && (!after || after === before) ? list.find(x => x.id === before) || null : null;
 }
-/* The goalies of record for a final: { win:{ id, name, team }, loss:{ id, name, team }, ot:bool } (ot: decided in overtime
-   or a shootout, so the loss is an OTL), or null before the final. ESPN's once it names them; until then the NHL's rule:
+/* The goalies of record for a final: { win:{ id, name, team }, loss:{ id, name, team }, ot:bool } (ot: a regular-season
+   game decided in overtime or a shootout, so the loss is an OTL; a playoff overtime loss is an L), or null before the final. ESPN's once it names them; until then the NHL's rule:
    the goalies in net when the winning team scored the goal that put it ahead for good (its goal number the loser's total
    plus one), whoever started. A shootout's deciding goal isn't a game goal: the goalies who finished. */
 function hockeyDecision(m, final){
   const [a, b] = m?.teams || [];
   if (!final || !a || !b || a.score == null || b.score == null || a.score === b.score) return null;
   const W = a.score > b.score ? a : b, L = W === a ? b : a, plays = m.plays;
-  const ot = plays.some(p => p.shootout || p.periodType === 'ot' || p.periodType === 'so');
+  const ot = !m.postseason && plays.some(p => p.shootout || p.periodType === 'ot' || p.periodType === 'so');
   const against = plays.filter(p => !p.shootout && p.kind === 'goal' && p.team === L.id).length;
   let n = 0;
   const gwg = plays.findIndex(p => !p.shootout && p.kind === 'goal' && p.team === W.id && ++n === against + 1);
