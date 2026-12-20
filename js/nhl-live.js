@@ -608,10 +608,11 @@ function nhlTonight(g){
     const goals = a.g || 0, assists = a.a || 0;
     out[a.id] = { games:1, goals, assists, points:goals + assists, saves:a.sv || 0, shotsAgainst:a.sa || 0 };
     if (goalie && d) {
-      // a shutout: the only goalie his team used, and no goals against outside the shootout
+      // a shutout: the only goalie his team used, with no goals against in the box score (which leaves out the
+      // shootout) and none in the plays either; a missing goals-against isn't one
       const alone = (m.goalies[t.id] || []).filter(x => mins(x.toi) > 0).length === 1;
       const against = m.plays.filter(p => !p.shootout && p.kind === 'goal' && p.team && p.team !== t.id).length;
-      Object.assign(out[a.id], { wins:d.win?.id === a.id ? 1 : 0, shutouts:alone && !against ? 1 : 0 });
+      Object.assign(out[a.id], { wins:d.win?.id === a.id ? 1 : 0, shutouts:alone && a.ga === 0 && !against ? 1 : 0 });
     }
   }
   return out;

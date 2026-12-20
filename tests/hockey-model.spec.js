@@ -419,12 +419,17 @@ test('milestones after the final: career totals before tonight, and a relief goa
     g.s.injuries = [];
     const list = nhlMilestoneList(g).map(x => `${x.name}: ${x.text}`);
     view.s = null;
-    return { notYet, added, later, unsure, list, tonight:nhlTonight(g)['5188366'] };
+    // a final whose plays are missing: the box score's goals against still rule out a shutout
+    const bare = JSON.parse(JSON.stringify(s0)); bare.plays = [];
+    const gb = eval(mk)(bare); gb.state = 'post';
+    const noPlays = Object.values(nhlTonight(gb)).filter(x => 'shutouts' in x).map(x => x.shutouts);
+    return { notYet, added, later, unsure, list, tonight:nhlTonight(g)['5188366'], noPlays };
   }, [final, asGame()]);
   expect(r.notYet).toEqual({ games:233, wins:99, shutouts:9 });   // not added yet: as they are
   expect(r.added).toEqual({ games:233, wins:99, shutouts:9 });    // added: tonight comes back out
   expect(r.unsure).toBeNull();
   expect(r.later).toBeNull();
   expect(r.tonight).toMatchObject({ games:1, wins:1, shutouts:0 });
+  expect(r.noPlays).toEqual([0, 0]);
   expect(r.list).toEqual(['Sergei Murashov: Reached 100 career wins tonight']); // 66 games from 300 is too far off to list
 });
