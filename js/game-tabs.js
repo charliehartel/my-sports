@@ -79,8 +79,8 @@ function renderBox(g){
       const rows = [];
       const rowFor = a => {
         const pos = a.athlete?.position?.abbreviation || a.position?.abbreviation || '';
-        const star = box.star?.(g, a) || null;
-        const name = `${playerLink(g.league, a.athlete?.id, esc(a.athlete?.shortName || a.athlete?.displayName))}${pos ? `<span class="pos">${esc(pos)}</span>` : ''}${star ? `<span class="star" title="${esc(star.label)} star">${'★'.repeat(star.n)}</span>` : ''}`;
+        const star = box.star?.(g, a) || null, tag = box.tag?.(g, a) || '';
+        const name = `${playerLink(g.league, a.athlete?.id, esc(a.athlete?.shortName || a.athlete?.displayName))}${pos ? `<span class="pos">${esc(pos)}</span>` : ''}${tag ? `<span class="dec dec-${esc(tag.toLowerCase())}">${esc(tag)}</span>` : ''}${star ? `<span class="star" title="${esc(star.label)} star">${'★'.repeat(star.n)}</span>` : ''}`;
         if (!a.stats?.length) return `<tr><td class="pl">${name}</td><td colspan="${labels.length}" style="text-align:left"><span class="dnp">${esc(a.reason || 'Did not play')}</span></td></tr>`;
         const extra = der ? der.calc(a.stats) : [];
         const vals = nhl ? nhl.pick(a.stats) : [...a.stats, ...extra];

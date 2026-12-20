@@ -56,6 +56,7 @@
                           to show), groups(g, groups) (ESPN's stat groups, merged or reordered), columns(g, group) (its
                           own columns: { labels, descs, pick(stats) }), derived(group) (columns worked out from the
                           line: { labels, calc(stats) }), title(g, group), star(g, athlete) (three-star marks),
+                          tag(g, athlete) (a short tag after the name: a goalie's W, L or OTL),
                           startersBench (split each table), groupTitles (false: no title over each table),
                           top(g), end(g) (sections above and below the tables)
      teamStats:           the Team stats tab: own(g, away, home, vars), top(g, away, home, vars), afterRow(g, stat, away, home)
@@ -262,6 +263,8 @@ const SPORT_ADAPTERS = {
       columns:(g, gp) => g.league === 'nhl' ? nhlBox(gp) : null,
       title:(g, gp) => g.league === 'nhl' ? NHL_GROUP[gp.name] : null,
       star:(g, a) => g.league === 'nhl' && g.state === 'post' ? nhlStarMap(g)[String(a.athlete?.id)] : null,
+      tag:(g, a) => { const d = hockeyDecision(hockeyGame(g), g.state === 'post'), id = String(a.athlete?.id);
+        return !d ? null : d.win?.id === id ? 'W' : d.loss?.id === id ? (d.ot ? 'OTL' : 'L') : null; },
       top:g => g.league === 'nhl' ? nhlThreeStars(g) : '',
       end:g => g.league === 'nhl' ? nhlLinesBox(g) + nhlScratchNote(g) : '',
     },

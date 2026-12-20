@@ -175,6 +175,33 @@ function hockeyGame(g){
 /* ---------- Labels from the model ---------- */
 // Periods 1–3, then OT; in the regular season period 5 is the shootout, in the playoffs it's 2OT and so on
 const hockeyPerName = (m, n) => n <= 3 ? ordinal(n) : n === 4 ? 'OT' : m?.postseason ? `${n - 3}OT` : 'SO';
+// The goalie in net for a team at play i: the one named on the last attempt against it up to then (the first after it
+// when none was), or the only one who played
+function hockeyGoalieAt(m, tid, i){
+  const list = m?.goalies[tid] || [], played = list.filter(x => mins(x.toi) > 0);
+  if (played.length === 1) return played[0];
+  const ids = new Set(list.map(x => x.id)), plays = m?.plays || [];
+  const named = p => p && p.team !== tid ? p.players.find(x => x.role === 'goalie' && ids.has(x.id)) : null;
+  for (let j = Math.min(i, plays.length - 1); j >= 0; j--) { const gk = named(plays[j]); if (gk) return list.find(x => x.id === gk.id); }
+  for (let j = i + 1; j < plays.length; j++) { const gk = named(plays[j]); if (gk) return list.find(x => x.id === gk.id); }
+  return played[0] || null;
+}
+/* The goalies of record for a final: { win:{ id, name, team }, loss:{ id, name, team }, ot:bool } (ot: decided in overtime
+   or a shootout, so the loss is an OTL), or null before the final. ESPN's once it names them; until then the NHL's rule:
+   the goalies in net when the winning team scored the goal that put it ahead for good (its goal number the loser's total
+   plus one), whoever started. A shootout's deciding goal isn't a game goal: the goalies who finished. */
+function hockeyDecision(m, final){
+  const [a, b] = m?.teams || [];
+  if (!final || !a || !b || a.score == null || b.score == null || a.score === b.score) return null;
+  const W = a.score > b.score ? a : b, L = W === a ? b : a, plays = m.plays;
+  const ot = plays.some(p => p.shootout || p.periodType === 'ot' || p.periodType === 'so');
+  const against = plays.filter(p => !p.shootout && p.kind === 'goal' && p.team === L.id).length;
+  let n = 0;
+  const gwg = plays.findIndex(p => !p.shootout && p.kind === 'goal' && p.team === W.id && ++n === against + 1);
+  const at = gwg >= 0 ? gwg : plays.length - 1;
+  const of = (named, tid) => { const x = named || hockeyGoalieAt(m, tid, at); return x ? { id:x.id, name:x.name, team:tid } : null; };
+  return { win:of(m.decision?.win, W.id), loss:of(m.decision?.loss, L.id), ot };
+}
 const hockeyClk = (m, p) => p.shootout ? 'SO' : [p.period == null ? '' : hockeyPerName(m, p.period), p.clock].filter(Boolean).join(' ');
 // "2 min · tripping", "5 min major · fighting"
 const hockeyPenLabel = pen => `${pen.min} min${pen.kind && !/^minor$/i.test(pen.kind) ? ' ' + pen.kind.toLowerCase() : ''} · ${String(pen.name || '').toLowerCase()}`;

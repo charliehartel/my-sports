@@ -26,7 +26,7 @@ test('every league has an adapter with every method', async ({ page }) => {
   // the game header's parts each sport has
   expect(r.header).toEqual({ football:'decidedFinal possession timeoutsLeft | 4 OT,2OT', basketball:'decidedFinal timeoutsLeft | 4 OT,2OT',
     hockey:'breakLabel decidedFinal heroStats liveBadges periodEnded timeoutsLeft | 3 OT,SO', soccer:' | 2 ET1,ET2', baseball:'decidedFinal | 9 10,11 RHE' });
-  expect(r.box).toEqual({ football:' | ', basketball:'derived,end,groupTitles,startersBench | top', hockey:'columns,end,groups,star,teams,title,top | afterRow',
+  expect(r.box).toEqual({ football:' | ', basketball:'derived,end,groupTitles,startersBench | top', hockey:'columns,end,groups,star,tag,teams,title,top | afterRow',
     soccer:'own | own', baseball:' | ' });
 });
 
