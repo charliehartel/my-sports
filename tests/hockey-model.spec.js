@@ -370,19 +370,28 @@ test('goalie decisions: ESPN\'s, or worked out before ESPN names them, a relief 
     sjBox.athletes.push({ athlete:{ id:'999', displayName:'Relief Goalie', shortName:'R. Goalie' }, stats:sjBox.keys.map(k => row[k]) });
     for (const p of s.plays) if (p.period.number >= 3) for (const x of p.participants || []) if (x.athlete?.id === '4697394') x.athlete = { id:'999', displayName:'Relief Goalie' };
     const relief = decide(JSON.parse(JSON.stringify(s))); // a new summary, as a refresh brings (the model is kept per summary)
+    // around the winning goal: the same goalie named on both sides, a change in between, none named before it
+    const at = (order, gwg) => {
+      const m = { goalies:{ A:[{ id:'s', name:'Starter', toi:'30:00' }, { id:'r', name:'Reliever', toi:'30:00' }] },
+        plays:order.map(id => id === 'G' ? { kind:'goal', team:'B', players:[] } : { kind:'shot', team:'B', players:[{ role:'goalie', id }] }) };
+      return hockeyGoalieAt(m, 'A', order.indexOf('G'))?.name ?? null;
+    };
+    const around = { same:at(['s', 'G', 's', 'r']), change:at(['s', 'G', 'r']), noneBefore:at(['G', 'r']), finished:at(['s', 'r', 'G']) };
     // the box score tags them
     const g = eval(mk)(JSON.parse(JSON.stringify(s0))); g.state = 'post';
     g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
     const el = document.createElement('div'); el.innerHTML = renderBox(g);
     const tags = [...el.querySelectorAll('.dec')].map(t => `${t.closest('td').querySelector('a, span').textContent} ${t.textContent}`);
     view.s = null;
-    return { named, worked, relief:[relief.win.name, relief.loss.name, relief.ot], tags };
+    return { named, worked, relief:[relief.win.name, relief.loss.name, relief.ot], tags, around };
   }, [final, asGame()]);
   const W = { id:'5188366', name:'Sergei Murashov', team:'16' }, L = { id:'4697394', name:'Yaroslav Askarov', team:'18' };
   expect(r.named).toEqual({ win:W, loss:L, ot:true });
   expect(r.worked).toEqual({ win:W, loss:L, ot:true });
   expect(r.relief).toEqual(['Sergei Murashov', 'Relief Goalie', true]);
   expect(r.tags).toEqual(['Y. Askarov OTL', 'S. Murashov W']);
+  // a goal names no goalie: with a change around it, or nobody named before it, it's left unknown until ESPN says
+  expect(r.around).toEqual({ same:'Starter', change:null, noneBefore:null, finished:'Reliever' });
 });
 
 // Milestones after the final: career totals from before the game, whether or not ESPN has added tonight's game yet

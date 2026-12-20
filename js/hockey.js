@@ -175,16 +175,20 @@ function hockeyGame(g){
 /* ---------- Labels from the model ---------- */
 // Periods 1–3, then OT; in the regular season period 5 is the shootout, in the playoffs it's 2OT and so on
 const hockeyPerName = (m, n) => n <= 3 ? ordinal(n) : n === 4 ? 'OT' : m?.postseason ? `${n - 3}OT` : 'SO';
-// The goalie in net for a team at play i: the one named on the last attempt against it up to then (the first after it
-// when none was), or the only one who played
+// The goalie in net for a team at play i, or null when the plays can't say. The only one who played; otherwise the one
+// ESPN names on the attempts against the team around play i (a goal doesn't name him). The same goalie on both sides
+// of it was in net; with a change in between, or none named before it, it can't be told (a starter who allows a goal
+// before his first save and is pulled looks just like a reliever who allowed it). None named after it: whoever was
+// named last finished the game.
 function hockeyGoalieAt(m, tid, i){
   const list = m?.goalies[tid] || [], played = list.filter(x => mins(x.toi) > 0);
   if (played.length === 1) return played[0];
   const ids = new Set(list.map(x => x.id)), plays = m?.plays || [];
-  const named = p => p && p.team !== tid ? p.players.find(x => x.role === 'goalie' && ids.has(x.id)) : null;
-  for (let j = Math.min(i, plays.length - 1); j >= 0; j--) { const gk = named(plays[j]); if (gk) return list.find(x => x.id === gk.id); }
-  for (let j = i + 1; j < plays.length; j++) { const gk = named(plays[j]); if (gk) return list.find(x => x.id === gk.id); }
-  return played[0] || null;
+  const named = p => p && p.team !== tid ? p.players.find(x => x.role === 'goalie' && ids.has(x.id))?.id : null;
+  let before = null, after = null;
+  for (let j = Math.min(i, plays.length - 1); j >= 0 && !before; j--) before = named(plays[j]);
+  for (let j = i + 1; j < plays.length && !after; j++) after = named(plays[j]);
+  return before && (!after || after === before) ? list.find(x => x.id === before) || null : null;
 }
 /* The goalies of record for a final: { win:{ id, name, team }, loss:{ id, name, team }, ot:bool } (ot: decided in overtime
    or a shootout, so the loss is an OTL), or null before the final. ESPN's once it names them; until then the NHL's rule:
