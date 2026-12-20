@@ -352,6 +352,8 @@ test('challenges and reviews: an overturned goal in the scoring summary, a chall
     expect.stringMatching(/SJ challenge for goaltender interference$/),
   ]);
   expect(r.stoppages).toBe(0); // other stoppages stay out
+});
+
 // The goalies of record: ESPN's once it names them; until then the one in net when the winner went ahead for good
 test('goalie decisions: ESPN\'s, or worked out before ESPN names them, a relief goalie included; W and OTL in the box', async ({ page }) => {
   const r = await page.evaluate(([s0, mk]) => {
