@@ -31,7 +31,10 @@
      scoring:bool, score:{ away, home },   running score after the play, null for an unknown score on either side
                                            (shootout plays keep the game score)
      shootout:bool, text,
-     label                                 the source's own name for the play type ("Face Off", "Tripping"), for display
+     label,                                the source's own name for the play type ("Face Off", "Tripping"), for display
+     review:{ by, reason, call, video }|null  a challenge or video review (a stoppage): by 'away'|'home'|'league'|null,
+                                           reason ('off-side', 'goal interference'…), call 'goal'|'no goal' after the
+                                           review (null when the source doesn't say: a video review); see hockeyReviews
    } */
 
 // Game minutes elapsed when a play happened: periods are 20 minutes and the clock counts up within each. A
@@ -45,6 +48,16 @@ const HOCKEY_STRENGTH = { 'even-strength':'ev', 'power-play':'pp', 'short-handed
 const hockeyNum = v => v == null || v === '' || v === '--' || isNaN(Number(v)) ? null : Number(v);
 
 /* ---------- ESPN adapter ---------- */
+// ESPN logs a coach's challenge, a league review and a video review as a stoppage: "Challenge Vis - goal interference -
+// no goal", "Challenge Hm - off-side - goal", "Challenge League - missed stoppage - no goal", "Video Review",
+// "On-Ice Official Video Review". An overturned goal is taken out of the plays; one that stands stays in at the same time.
+const ESPN_REVIEW_BY = { vis:'away', visitor:'away', away:'away', hm:'home', home:'home', league:'league' };
+function espnHockeyReview(text){
+  const t = String(text || '').trim(), c = t.match(/^Challenge\s+(\w+)\s+-\s+(.+?)\s+-\s+(no goal|goal)$/i);
+  if (c) return { by:ESPN_REVIEW_BY[c[1].toLowerCase()] || null, reason:c[2].toLowerCase(), call:c[3].toLowerCase(), video:false };
+  if (/^(?:on-ice official )?video review$/i.test(t)) return { by:null, reason:'', call:null, video:true };
+  return null;
+}
 const ESPN_HOCKEY_KIND = { goal:'goal', 'shot-on-goal':'shot', 'shot-missed':'miss', 'shot-blocked':'block', faceoff:'faceoff', hit:'hit',
   giveaway:'giveaway', takeaway:'takeaway', stoppage:'stoppage', 'period-start':'period-start', 'period-end':'period-end', 'shootout-end':'shootout-end' };
 const ESPN_HOCKEY_TEXT = { Goal:'goal', Shot:'shot', Missed:'miss', Blocked:'block', 'Face Off':'faceoff', Hit:'hit', Giveaway:'giveaway',
@@ -87,6 +100,7 @@ function espnHockeyPlay(p, i, ctx){
     penalty:kind === 'penalty' ? { min:Number(p.type.penaltyMinutes) || 0, kind:String(p.type.penaltyType || ''), name:String(p.type.text || '') } : null,
     scoring:!!p.scoringPlay && !shootout, score:{ away:hockeyNum(p.awayScore), home:hockeyNum(p.homeScore) }, shootout, text,
     label:String(p.type?.text || ''),
+    review:kind === 'stoppage' ? espnHockeyReview(text) : null,
   };
 }
 const ESPN_SKATER_KEYS = { goals:'g', assists:'a', shotsTotal:'sog', plusMinus:'pm', timeOnIce:'toi', powerPlayTimeOnIce:'ppToi',
@@ -185,19 +199,70 @@ function hockeyLine(m, id){
 }
 // The Plays tab: every play, by period
 function hockeyPlaysTab(g, live){
-  const m = hockeyGame(g), all = (m?.plays || []).filter(p => !NHL_SKIP.test(p.label));
+  const m = hockeyGame(g), all = (m?.plays || []).filter(hockeyShown);
   if (!all.length) return `<div class="empty">No plays yet.</div>`;
   const periods = all.map(p => p.period);
   let list = view.period === 'all' ? all : all.filter(p => p.period === Number(view.period));
   if (live) list = [...list].reverse();
   return `<div class="box">${periodChips(periods, n => hockeyPerName(m, n))}<ul class="plays">${list.map(p => hockeyPlayRow(g, p)).join('')}</ul></div>`;
 }
-// Hockey, from the model: every goal, the shootout's too (they carry no running score)
+/* Challenges and reviews, with the goal each one was about:
+   [{ play, challenger (team id, '' for a league or video review), league:bool, reason,
+      goal: 'overturned'  a goal on the ice taken off (the challenge worked: it was the other team's goal)
+            'stands'      a goal on the ice that stood (the challenge failed)
+            'awarded'     a goal waved off on the ice that counts after all (the challenger's own)
+            'waved-off'   a goal waved off on the ice that stayed off (the challenger's own; the challenge failed)
+            null          a video review with no goal at that moment (a high stick)
+      goalPlay (the goal that counts, or null), team (whose goal it was, '' when unknown) }]
+   ESPN gives the call after the challenge ("goal" or "no goal"), not whether it worked: a failed coach's challenge
+   costs a delay-of-game minor ("Delay Game - Unsucc chlg") at the same moment, which says which. An overturned goal
+   isn't in the plays any more; one that counts is the goal at the same moment. */
+function hockeyReviews(m){
+  const plays = m?.plays || [], sideId = side => m.teams.find(t => t.side === side)?.id || '';
+  const other = id => m.teams.find(t => t.id !== id)?.id || '';
+  const same = (p, q) => q.period === p.period && q.clock != null && p.clock != null && Math.abs(q.t - p.t) < 0.05;
+  return plays.filter(p => p.review).map(p => {
+    const r = p.review, challenger = r.by === 'away' || r.by === 'home' ? sideId(r.by) : '';
+    const failed = !!challenger && plays.some(q => q.penalty && same(p, q) && /unsucc/i.test(`${q.penalty.name} ${q.text}`));
+    const near = r.call === 'no goal' ? null : plays.find(q => q.kind === 'goal' && !q.shootout && same(p, q)) || null;
+    const goal = r.call === 'goal' ? (challenger && !failed ? 'awarded' : 'stands')
+      : r.call === 'no goal' ? (failed ? 'waved-off' : 'overturned') : near ? 'stands' : null;
+    const team = near?.team || (!challenger ? '' : goal === 'overturned' || goal === 'stands' ? other(challenger) : challenger);
+    return { play:p, challenger, league:r.by === 'league', reason:r.reason, goal, goalPlay:near, team };
+  });
+}
+const HOCKEY_REVIEW_REASON = { 'goal interference':'goaltender interference', 'off-side':'offside' };
+// "SJ challenge for goaltender interference", "League review for offside", "Video review"
+function hockeyReviewWho(m, r){
+  const why = HOCKEY_REVIEW_REASON[r.reason] || r.reason, abbr = m.teams.find(t => t.id === r.challenger)?.abbr;
+  return `${abbr ? `${abbr} challenge` : r.league ? 'League review' : 'Video review'}${why ? ` for ${why}` : ''}`;
+}
+const HOCKEY_REVIEW_RESULT = { overturned:'overturned', stands:'stands', awarded:'awarded', 'waved-off':'stays waved off' };
+// What came of it, for the goal's line: "the goal stands", "goal awarded"
+const hockeyReviewNote = (m, r) => `${hockeyReviewWho(m, r)}: ${r.goal === 'awarded' ? 'goal awarded' : 'the goal stands'}`;
+// A review's play-by-play line: "VAN goal overturned: SJ challenge for goaltender interference"
+function hockeyReviewText(m, r){
+  if (!r.goal) return hockeyReviewWho(m, r);
+  const abbr = m.teams.find(t => t.id === r.team)?.abbr;
+  return `${abbr ? `${abbr} goal` : 'Goal'} ${HOCKEY_REVIEW_RESULT[r.goal]}: ${hockeyReviewWho(m, r)}`;
+}
+// No goal after a review: taken off, or waved off and kept off
+const hockeyNoGoal = r => r.goal === 'overturned' || r.goal === 'waved-off';
+// Hockey, from the model: every goal, the shootout's too (they carry no running score), and every goal taken off on a
+// challenge or review, where it was scored
 function hockeyScoringSummary(g){
   const m = hockeyGame(g), seen = new Set();
-  const list = (m?.plays || []).filter(p => p.kind === 'goal' && !seen.has(p.id) && seen.add(p.id));
+  const reviews = hockeyReviews(m), stood = new Map(reviews.filter(r => r.goalPlay).map(r => [r.goalPlay.id, r]));
+  const goals = (m?.plays || []).filter(p => p.kind === 'goal' && !seen.has(p.id) && seen.add(p.id));
+  const off = reviews.filter(hockeyNoGoal);
+  const list = [...goals.map(p => ({ p })), ...off.map(r => ({ p:r.play, r }))].sort((a, b) => a.p.seq - b.p.seq);
   if (!list.length) return '';
-  return scoringBox(g, list.map(p => `<li class="scoring"><span class="clk">${esc(hockeyClk(m, p))}</span>${img(teamLogoById(g, p.team || undefined), '', '')}<span class="txt">${hockeyGoalTag(p)}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`).join(''));
+  return scoringBox(g, list.map(({ p, r }) => {
+    const clk = `<span class="clk">${esc(hockeyClk(m, p))}</span>`;
+    if (r) return `<li class="scoring overturned">${clk}${img(r.team ? teamLogoById(g, r.team) : '', '', '')}<span class="txt"><span class="gstr nogoal">No goal</span>${esc(hockeyReviewText(m, r))}</span><span class="scr"></span></li>`;
+    const s = stood.get(p.id);
+    return `<li class="scoring">${clk}${img(teamLogoById(g, p.team || undefined), '', '')}<span class="txt">${hockeyGoalTag(p)}${esc(p.text)}${s ? `<span class="rvw">${esc(hockeyReviewNote(m, s))}</span>` : ''}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`;
+  }).join(''));
 }
 // NHL intermissions and timeouts, from the status and ESPN's plays: what trackGameBreak needs, or null
 function hockeyBreak(g, L){

@@ -542,10 +542,13 @@ function nhlPenaltyTeams(plays, index){
 }
 function nhlLive(g){
   const m = hockeyGame(g), plays = m?.plays || [];
-  const index = plays.findLastIndex(p => !NHL_SKIP.test(p.label) && p.text), last = plays[index];
+  const index = plays.findLastIndex(p => hockeyShown(p) && p.text), last = plays[index];
   if (!last) return '';
   const statOf = (c, k) => hockeyTeam(m, c?.team?.id)?.stats[k];
-  const logo = hockeyNeutral(last) ? '' : teamLogoById(g, hockeyStatTeam(last) || undefined);
+  // a challenge or review: in plain words, with the logo of the team whose goal it was
+  const review = last.review ? hockeyReviews(m).find(r => r.play.id === last.id) : null;
+  const text = review ? hockeyReviewText(m, review) : last.text;
+  const logo = review ? (review.team ? teamLogoById(g, review.team) : '') : hockeyNeutral(last) ? '' : teamLogoById(g, hockeyStatTeam(last) || undefined);
   const gk = hockeyGoalKind(g, last);
   // The header keeps the running SOG count. Here, underline the teams whose last-play stat changed.
   const penalty = !!last.penalty;
@@ -559,7 +562,7 @@ function nhlLive(g){
   };
   const stats = hit ? line(hit) : '';
   const clock = hockeyClk(m, last);
-  return `<div class="box"><div class="lastplay"><span class="lbl">Last play${clock ? ' · ' + esc(clock) : ''}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, last.team) : ''}${hockeyGoalTag(last)}${esc(last.text)}</div></div>` : esc(last.text)}</div>
+  return `<div class="box"><div class="lastplay"><span class="lbl">Last play${clock ? ' · ' + esc(clock) : ''}</span>${logo ? `<div class="lpline"${gk === 'opp' ? ' style="opacity:.6"' : ''}>${img(logo, 'logo', '')}<div>${gk === 'mine' ? goalBanner(g, last.team) : ''}${hockeyGoalTag(last)}${review && hockeyNoGoal(review) ? '<span class="gstr nogoal">No goal</span>' : ''}${esc(text)}</div></div>` : esc(text)}</div>
     ${stats ? `<div class="small" style="margin-top:8px">${stats}</div>` : ''}</div>`;
 }
 // ESPN rink coordinates are feet from center ice (x −100…100, goal lines at ±89; y −42.5…42.5).

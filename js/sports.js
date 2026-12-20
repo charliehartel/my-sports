@@ -237,7 +237,7 @@ const SPORT_ADAPTERS = {
     game:g => hockeyGame(g),
     playsTab:(g, live) => hockeyPlaysTab(g, live),
     scoringSummary:g => hockeyScoringSummary(g),
-    lastPlays:(g, n) => (hockeyGame(g)?.plays || []).filter(p => !NHL_SKIP.test(p.label) && p.text).slice(-n).reverse(),
+    lastPlays:(g, n) => (hockeyGame(g)?.plays || []).filter(p => hockeyShown(p) && p.text).slice(-n).reverse(),
     playRow:(g, p) => hockeyPlayRow(g, p),
     playIds:espnPlayIds,
     breakStop:(g, L) => hockeyBreak(g, L),
