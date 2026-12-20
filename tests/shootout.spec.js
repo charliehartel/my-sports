@@ -87,14 +87,14 @@ test('the shootout summary: goalies and shooters, tonight and this season', asyn
     const g = { league:'nhl', state:'post', st:comp.status.type, s, comp, away, home, byId:id => [away, home].find(c => String(c.team.id) === String(id)) };
     const read = () => { const el = document.createElement('div'); el.innerHTML = hockeyShootoutSummary(g);
       return { status:el.querySelector('h3 .sub')?.textContent, rows:[...el.querySelectorAll('li')].map(li => li.textContent.replace(/\s+/g, ' ').trim()) }; };
-    view.s = s; view.nx = null;
+    view.s = s;
     const bare = read();
     // season stats as ESPN's team player stats give them (vals by stat name)
     const row = (id, vals) => ({ id, vals:Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, { value:v, displayValue:String(v) }])) });
-    view.nx = { players:{ 18:{ goalTending:[row('4697394', { shootoutSaves:14, shootoutShotsAgainst:16, shootoutSavePct:'.875' })],
+    g.nx = { players:{ 18:{ goalTending:[row('4697394', { shootoutSaves:14, shootoutShotsAgainst:16, shootoutSavePct:'.875' })],
       skaters:[row('5206628', { shootoutAttempts:5, shootoutGoals:2 }), row('5361709', { shootoutAttempts:0, shootoutGoals:0 })] } } };
     const full = read();
-    view.nx = null; view.s = null;
+    view.s = null;
     return { bare, full, ids:hockeyShootout(hockeyGame(g)).goalies };
   }, fx);
   expect(r.bare.status).toBe('SJ wins 2–1 in 5 rounds');

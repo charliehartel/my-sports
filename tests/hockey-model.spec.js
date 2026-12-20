@@ -171,7 +171,7 @@ test('NHL features on the model: a recorded final, as the game page draws it', a
   const r = await page.evaluate(([s, mk]) => {
     const g = { ...eval(mk)(s), ac:'#111', hc:'#222' };
     g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
-    view.nx = null; view.period = 'all'; view.shotTeam = 'all';
+    view.period = 'all'; view.shotTeam = 'all';
     const text = h => { const el = document.createElement('div'); el.innerHTML = h; return el; };
     const chances = text(nhlChancesBox(g)), stars = text(nhlThreeStars(g)), pens = text(nhlPenaltySummary(g)), chart = text(nhlShots(g));
     const out = {
@@ -244,7 +244,6 @@ test('insights: a team finishing well and the other goalie allowing more than ex
   const r = await page.evaluate(([s0, mk]) => {
     const g = eval(mk)(s0), sj = String(g.away.team.id), pit = String(g.home.team.id);
     g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
-    view.nx = null;
     const by = { [sj]:{ att:30, evAtt:20, evAdj:20, xg:1.7, hd:3, shots:20, goals:4 }, [pit]:{ att:30, evAtt:20, evAdj:20, xg:2.7, hd:3, shots:20, goals:1 } };
     const real = nhlChances, run = goalies => { window.nhlChances = () => ({ by, goalies, shot:new Map(), dir:{} });
       const el = document.createElement('div'); el.innerHTML = nhlInsights(g); window.nhlChances = real;
@@ -270,12 +269,10 @@ test('Goalies card once the game is on: who started, who came on in relief, toni
     Object.assign(row, { shotsAgainst:'4', saves:'4', savePct:'1.000', timeOnIce:'7:30' });
     sjBox.athletes.push({ athlete:{ id:'999', displayName:'Relief Goalie' }, stats:keys.map(k => row[k]) });
     const g = eval(mk)(s);
-    view.nx = null;
     const el = document.createElement('div'); el.innerHTML = nhlGoalies(g);
     const cols = [...el.querySelectorAll('.two > div')].map(c => [...c.querySelectorAll('li')].map(li =>
       [li.querySelector('.nm').textContent, li.querySelector('.tagx')?.textContent || '', li.querySelector('.meta').textContent]));
-    const pre = { ...g, state:'pre', s:{ ...s, goalies:{ awayTeam:{ athletes:[{ id:'1', displayName:'A Goalie', statistics:[] }] }, homeTeam:{ athletes:[] } } } };
-    view.nx = { roster:{ [g.away.team.id]:[{ playerId:'1', starter:true }] }, logs:{}, players:{} };
+    const pre = { ...g, state:'pre', nx:{ roster:{ [g.away.team.id]:[{ playerId:'1', starter:true }] }, logs:{}, players:{} }, s:{ ...s, goalies:{ awayTeam:{ athletes:[{ id:'1', displayName:'A Goalie', statistics:[] }] }, homeTeam:{ athletes:[] } } } };
     const preEl = document.createElement('div'); preEl.innerHTML = nhlGoalies(pre);
     // the starter pulled after goals, before any play names him: the reliever's first save mustn't make him the starter
     const m = hockeyGame(g), pit = String(g.home.team.id), sj = String(g.away.team.id);
@@ -284,7 +281,7 @@ test('Goalies card once the game is on: who started, who came on in relief, toni
     const pulled = { ...m, plays:[{ kind:'goal', team:pit, players:[], shootout:false }, { kind:'goal', team:pit, players:[], shootout:false },
       ...m.plays.slice(firstNamed).map(p => ({ ...p, players:p.players.map(x => x.id === askarov ? { ...x, id:'999' } : x) }))] };
     const unknown = hockeyStarter(pulled, sj);
-    view.nx = null; view.s = null;
+    view.s = null;
     return { cols, unknown, preTags:preEl.querySelectorAll('.tagx').length, preName:preEl.querySelector('.nm')?.textContent };
   }, [final, asGame()]);
   // SJ is the away team (first column without Local bias favoring either here)

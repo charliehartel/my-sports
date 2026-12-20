@@ -104,18 +104,17 @@ test('in-game streaks: football players show before they have a stat', async ({ 
     const team = (id, abbr) => ({ team:{ id, abbreviation:abbr, displayName:abbr } });
     const sides = { away:team('24', 'LAC'), home:team('25', 'SF') };
     const qb = row('1', 'Brock Purdy', { passingYards:3000 }), rb = row('2', 'Christian McCaffrey', { rushingYards:900, gamesPlayed:10 }), hurt = row('3', 'Hurt Receiver', { receivingYards:800, gamesPlayed:10 });
-    view.px = { done:true, playerErrors:new Set(), players:{ 25:{ passing:[qb], rushing:[rb], receiving:[hurt] }, 24:{} },
+    const px = { done:true, playerErrors:new Set(), players:{ 25:{ passing:[qb], rushing:[rb], receiving:[hurt] }, 24:{} },
       logs:{ 1:games({ passingYards:320, passingTouchdowns:2, interceptions:0 }), 2:games({ rushingYards:120, rushingTouchdowns:1 }), 3:games({ receivingYards:110, receivingTouchdowns:1 }) } };
     const box = athletes => ({ players:[{ team:{ id:'25' }, statistics:[{ name:'rushing', keys:['rushingYards'], athletes }] }] });
     const injuries = [{ team:{ id:'25' }, injuries:[{ athlete:{ id:'3' }, status:'Out' }] }];
     const render = (league, state, athletes) => {
-      const g = { league, state, ...sides, s:{ boxscore:box(athletes), injuries } };
+      const g = { league, state, ...sides, px, s:{ boxscore:box(athletes), injuries } };
       const el = document.createElement('div'); el.innerHTML = pxStreaks(g);
       return [...el.querySelectorAll('.pvl li')].map(li => ({ name:li.querySelector('.nm').textContent, text:li.textContent.replace(/\s+/g, ' ').trim() }));
     };
     const mac = [{ athlete:{ id:'2' }, stats:['14'] }];
     const out = { live:render('nfl', 'in', []), liveSome:render('nfl', 'in', mac), final:render('nfl', 'post', mac) };
-    view.px = null;
     return out;
   });
   // nobody on the 49ers' offense has a stat yet: Purdy and McCaffrey still show; the receiver ruled out doesn't

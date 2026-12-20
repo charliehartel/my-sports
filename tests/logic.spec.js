@@ -54,7 +54,7 @@ test('season leaders align ranks with stat labels and values at the right edge',
         name, displayName: name,
         leaders: [{ athlete: { id: String(i + 1), displayName: 'A Long Player Surname' }, displayValue }],
       }));
-      const preview = (league, stats) => pxLeaders({ league, away, home, s: {
+      const preview = (league, stats) => pxLeaders({ league, away, home, px, s: {
         leaders: [away, home].map(c => ({ team: c.team, leaders: categories(stats) })),
       } });
       const skater = (id, goals, assists) => ({
@@ -62,9 +62,9 @@ test('season leaders align ranks with stat labels and values at the right edge',
         vals: Object.fromEntries(Object.entries({ goals, assists, points: goals + assists }).map(([k, value]) => [k, { value }])),
       });
       view.s = {};
-      view.px = { done: true, ranks: { 1: { avgPoints: '8th', passingYards: 'Tied-15th' }, 2: { avgAssists: 'Tied-103rd' } } };
+      const px = { done: true, ranks: { 1: { avgPoints: '8th', passingYards: 'Tied-15th' }, 2: { avgAssists: 'Tied-103rd' } } };
       const players = { team: [skater('1', 12, 4), skater('2', 7, 18)] };
-      view.nx = { players: { 101: players, 102: players }, roster: {}, ranks: { 1: { goals: '8th' }, 2: { assists: 'Tied-103rd' } } };
+      const nx = { players: { 101: players, 102: players }, roster: {}, ranks: { 1: { goals: '8th' }, 2: { assists: 'Tied-103rd' } } };
       const host = document.createElement('div');
       host.className = 'wrap';
       document.body.append(host);
@@ -91,12 +91,10 @@ test('season leaders align ranks with stat labels and values at the right edge',
       const result = {
         nba: measure(preview('nba', [['pointsPerGame', '22'], ['assistsPerGame', '7'], ['reboundsPerGame', '10.2']])),
         nfl: measure(preview('nfl', [['passingYards', '250/368, 3,029 YDS, 21 TD, 5 INT'], ['sacks', '7.5']])),
-        nhl: measure(nhlLeaders({ league: 'nhl', state: 'pre', away, home })),
+        nhl: measure(nhlLeaders({ league: 'nhl', state: 'pre', away, home, nx, s: {} })),
       };
       host.remove();
       view.s = null;
-      view.px = null;
-      view.nx = null;
       return result;
     });
     const aligned = ranks => Array(2).fill({ ranks, rankAboveValue: true, aligned: true, fits: true });
@@ -148,7 +146,7 @@ test('NHL penalties: power play, matching penalties and a power-play goal', asyn
     // VGK minor at 5:00 of the 1st; at 6:00 elapsed (14:00 left) SJ has a 5-on-4 with 1:00 left
     const advantage = g([pen(1, '37', 1, '5:00', 2)], 1, '14:00');
     advantage.s.boxscore = { teams: [{ team: advantage.away.team, statistics: [{ name: 'powerPlayOpportunities', displayValue: '3' }] }] };
-    view.nx = { teamStats: { 18: { powerPlayPct: { v: '23.5', rank: '11th' } } } };
+    advantage.nx = { teamStats: { 18: { powerPlayPct: { v: '23.5', rank: '11th' } } } };
     const a = nhlPowerPlay(advantage);
     const badge = document.createElement('div');
     badge.className = 'hmid';
@@ -167,7 +165,6 @@ test('NHL penalties: power play, matching penalties and a power-play goal', asyn
     // a major doesn't end on a goal
     const d = nhlPowerPlay(g([pen(1, '37', 1, '5:00', 5, 'Major'), goal(9, '18', 1, '5:40')], 1, '14:00'));
     view.s = null;
-    view.nx = null;
     return { a: a && { pp: a.pp.abbr, strength: a.strength, left: Math.round(a.left * 60) }, b: nhlPowerPlay(b), inBox: bState.inBox.length, c, d: d && d.pp.abbr, badgeText, statsText, stacked };
   });
   expect(r.a).toEqual({ pp: 'SJ', strength: '5-on-4', left: 60 });
@@ -192,7 +189,7 @@ test('NHL lines: five-on-five lines, power play and penalty kill units, goals wi
     const pk = { 18: ['a1', 'a2', 'd1', 'd2', 'g1'], 17: ['c1', 'c2', 'c3', 'c4', 'c5', 'g2'] };
     const extraAttacker = { 18: even[18], 17: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'] };
     const pulledFaceoff = { 18: pp[18].filter(i => i !== 'g1'), 17: pp[17] };
-    view.nx = { playersDone: true, players: {}, roster: { 18: sj, 17: col },
+    const g = { nx: { playersDone: true, players: {}, roster: { 18: sj, 17: col },
       lines: { seen: {}, samples: [even, even, even, pp, pp, pk, pk, pulledFaceoff, pulledFaceoff],
         goals: { g1: { team: '18', strength: 'even-strength', on: even }, g2: { team: '17', strength: 'power-play', on: pk },
           // mid-change: two of L1 (a1, a2), a4, and one of the pair (d1) with a spare forward
@@ -201,13 +198,12 @@ test('NHL lines: five-on-five lines, power play and penalty kill units, goals wi
           g5: { team: '18', strength: 'even-strength', on: { 18: even[18].slice(0, 4).concat('g1'), 17: pk[17].slice(1) } },
           g6: { team: '18', on: { 18: pp[18] } },
           g7: { team: '18', strength: 'short-handed', on: pk },
-          g8: { team: '18', strength: 'power-play', on: pp } } } };
-    const l = nhlLines('18');
-    const lz = nhlLines('18', () => '17'); // every faceoff in COL's end: SJ's offensive zone
+          g8: { team: '18', strength: 'power-play', on: pp } } } } };
+    const l = nhlLines(g, '18');
+    const lz = nhlLines(g, '18', () => '17'); // every faceoff in COL's end: SJ's offensive zone
     const out = { fwd: l.fwd.map(x => x.ids.join(',')), def: l.def.map(x => x.ids.join(',')), pp: l.pp.map(x => x.ids.join(',')), pk: l.pk.map(x => x.ids.join(',')), n: l.n, ppSamples: l.pp[0].c,
-      credit: (() => { const c = nhlGoalCredit('18', l); return { line1: c.get(l.fwd[0]), pair1: c.get(l.def[0]), pk1: c.get(l.pk[0]), pp1: c.get(l.pp[0]) || null }; })() };
+      credit: (() => { const c = nhlGoalCredit(g, '18', l); return { line1: c.get(l.fwd[0]), pair1: c.get(l.def[0]), pk1: c.get(l.pk[0]), pp1: c.get(l.pp[0]) || null }; })() };
     out.zones = [lz.fwd[0].zones, lz.def[0].zones, lz.pp[0]?.zones ?? null];
-    view.nx = null;
     return out;
   });
   expect(r.zones).toEqual([{ oz: 3, dz: 0, nz: 0 }, { oz: 3, dz: 0, nz: 0 }, null]); // five-on-five faceoffs only
@@ -243,10 +239,10 @@ test('NHL out tonight: grouped as injured reserve, out and scratched, with posit
   const r = await page.evaluate(() => {
     const away = { team: { id: '18', abbreviation: 'SJ', displayName: 'San Jose Sharks' } }, home = { team: { id: '17', abbreviation: 'COL', displayName: 'Colorado Avalanche' } };
     const inj = (id, name, short, pos, status) => ({ athlete: { id, displayName: name, shortName: short, position: { abbreviation: pos } }, status, details: { type: 'Upper Body' } });
-    view.s = { injuries: [{ team: { id: '18' }, injuries: [inj('1', 'Jacob Trouba', 'J. Trouba', 'D', 'Out'), inj('2', 'Kiefer Sherwood', 'K. Sherwood', 'LW', 'Injured Reserve'), inj('3', 'Will Smith', 'W. Smith', 'C', 'Day-To-Day')] }] };
-    view.nx = { players: {}, roster: { 18: [{ playerId: '1', displayName: 'Trouba', scratched: true, position: { $ref: 'x/positions/4' } },
+    const s = { injuries: [{ team: { id: '18' }, injuries: [inj('1', 'Jacob Trouba', 'J. Trouba', 'D', 'Out'), inj('2', 'Kiefer Sherwood', 'K. Sherwood', 'LW', 'Injured Reserve'), inj('3', 'Will Smith', 'W. Smith', 'C', 'Day-To-Day')] }] };
+    const nx = { players: {}, roster: { 18: [{ playerId: '1', displayName: 'Trouba', scratched: true, position: { $ref: 'x/positions/4' } },
       { playerId: '9', displayName: 'Lund', scratched: true, position: { $ref: 'x/positions/1' } }], 17: [] } };
-    const g = { league: 'nhl', away, home };
+    const g = { league: 'nhl', away, home, s, nx };
     const el = document.createElement('div');
     el.innerHTML = nhlOutTonight(g);
     const col = el.querySelector('.two > div');
@@ -255,7 +251,6 @@ test('NHL out tonight: grouped as injured reserve, out and scratched, with posit
     const tags = [...col.querySelectorAll('.tagx')].map(x => x.textContent);
     const foot = document.createElement('div');
     foot.innerHTML = nhlScratchNote(g);
-    view.s = null; view.nx = null;
     return { groups, names, tags, foot: foot.textContent };
   });
   expect(r.groups).toEqual(['Injured reserve', 'Out', 'Scratched']);
@@ -394,16 +389,15 @@ test('football scoring tags and hockey goal tags', async ({ page }) => {
 test('preview streaks: games he sat out are skipped and a miss ends the streak', async ({ page }) => {
   const r = await page.evaluate(() => {
     const log = st => ({ st, date: new Date() });
-    view.px = { logs: {
+    const px = { logs: {
       b1: [log({ minutes: '34', points: '25' }), log({ minutes: '0', points: '0' }), log({ minutes: '30', points: '22' }), log({ minutes: '31', points: '21' }), log({ minutes: '29', points: '10' }), log({ minutes: '33', points: '30' })],
       q1: [log({ passingYards: '320', passingTouchdowns: '1', interceptions: '1' }), log({ passingYards: '305', passingTouchdowns: '0', interceptions: '1' }), log({ passingYards: '250', passingTouchdowns: '3', interceptions: '1' }), log({ passingYards: '400', interceptions: '0' })],
     } };
     const p = (id, vals) => ({ id, vals: Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, { value: v }])) });
     const out = {
-      ball: pxStreaksFor({ league: 'nba' }, { p: p('b1', { avgPoints: 22 }), role: 'ball', rank: 1 }),
-      qb: pxStreaksFor({ league: 'nfl' }, { p: p('q1', {}), role: 'qb', rank: 1 }),
+      ball: pxStreaksFor({ league: 'nba', px }, { p: p('b1', { avgPoints: 22 }), role: 'ball', rank: 1 }),
+      qb: pxStreaksFor({ league: 'nfl', px }, { p: p('q1', {}), role: 'qb', rank: 1 }),
     };
-    view.px = null;
     return out;
   });
   expect(r.ball.map(x => x.text)).toEqual(['20+ points in 3 straight games']);
@@ -416,18 +410,17 @@ test('preview streaks: games he sat out are skipped and a miss ends the streak',
 test('streaks for every sport track tonight: basketball, football and baseball', async ({ page }) => {
   const r = await page.evaluate(() => {
     const log = st => ({ st, date: new Date() });
-    view.px = { logs: {
+    const px = { logs: {
       h1: Array.from({ length: 8 }, (_, i) => log({ atBats: '4', hits: i < 7 ? '1' : '0', walks: '0', homeRuns: i < 2 ? '1' : '0' })),
       h2: Array.from({ length: 7 }, () => log({ atBats: '4', hits: '0', walks: '1' })),
       sp: [log({ innings: '7.0', earnedRuns: '0' }), log({ innings: '6.1', earnedRuns: '1' }), log({ innings: '8.0', earnedRuns: '1' })],
       short: [log({ innings: '2.0', earnedRuns: '8' }), log({ innings: '7.0', earnedRuns: '0' }), log({ innings: '7.0', earnedRuns: '0' }), log({ innings: '7.0', earnedRuns: '0' })],
     } };
     const p = id => ({ id, vals: {} });
-    const bat = pxStreaksFor({ league: 'mlb' }, { p: p('h1'), role: 'bat', rank: 1 });
-    const cold = pxStreaksFor({ league: 'mlb' }, { p: p('h2'), role: 'bat', rank: 2 });
-    const sp = pxStreaksFor({ league: 'mlb' }, { p: p('sp'), role: 'sp', rank: 1 });
-    const short = pxStreaksFor({ league: 'mlb' }, { p: p('short'), role: 'sp', rank: 1 }); // a 2-inning, 8-run start counts
-    view.px = null;
+    const bat = pxStreaksFor({ league: 'mlb', px }, { p: p('h1'), role: 'bat', rank: 1 });
+    const cold = pxStreaksFor({ league: 'mlb', px }, { p: p('h2'), role: 'bat', rank: 2 });
+    const sp = pxStreaksFor({ league: 'mlb', px }, { p: p('sp'), role: 'sp', rank: 1 });
+    const short = pxStreaksFor({ league: 'mlb', px }, { p: p('short'), role: 'sp', rank: 1 }); // a 2-inning, 8-run start counts
     // tonight, from box scores
     const box = (cats) => ({ s: { boxscore: { players: [{ team: { id: '1' }, statistics: cats }] } } });
     const nba = pxTonight(box([{ keys: ['minutes', 'points', 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'rebounds', 'assists'], athletes: [{ athlete: { id: 'b1' }, stats: ['30', '24', '4-9', '11', '3'] }] }]));
@@ -468,7 +461,7 @@ test('streaks for every sport track tonight: basketball, football and baseball',
 test('preview milestones: skips out players and negative paces, counts this game, singular units', async ({ page }) => {
   const texts = await page.evaluate(() => {
     const p = (id, name, vals) => ({ id, name, pos: 'QB', vals: Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, { value: v }])) });
-    view.px = { playersDone: true, careerDone: true, logs: {},
+    const px = { playersDone: true, careerDone: true, logs: {},
       players: {
         '25': { passing: [p('q1', 'Starter', { passingYards: 3000, passingTouchdowns: 20, sacks: 20, gamesPlayed: 10 }), p('q2', 'Hurt QB', { passingYards: 3500, passingTouchdowns: 25, gamesPlayed: 10 })],
                 rushing: [p('q1', 'Starter', { rushingYards: -20, gamesPlayed: 10 })],
@@ -476,10 +469,9 @@ test('preview milestones: skips out players and negative paces, counts this game
         '13': {} },
       // q1's 98 "sacks" are sacks he took (2 from 100: no milestone); w1 is 15 receptions from 400 at 5 a game (3 games: past the limit)
       career: { q1: { passingYards: 19800, passingTouchdowns: 99, rushingYards: 990, gamesPlayed: 49, sacks: 98 }, q2: { passingYards: 29900, gamesPlayed: 99 }, w1: { receptions: 385, gamesPlayed: 60 } } };
-    const g = { league: 'nfl', s: { injuries: [{ team: { id: '25' }, injuries: [{ status: 'Out', athlete: { id: 'q2' } }] }] },
+    const g = { league: 'nfl', px, s: { injuries: [{ team: { id: '25' }, injuries: [{ status: 'Out', athlete: { id: 'q2' } }] }] },
       away: { team: { id: '25', abbreviation: 'SF' } }, home: { team: { id: '13', abbreviation: 'LV' } } };
     const el = document.createElement('div'); el.innerHTML = pxMilestones(g);
-    view.px = null;
     return [...el.querySelectorAll('.meta')].map(e => e.textContent);
   });
   expect(texts).toEqual([
@@ -1429,10 +1421,10 @@ test('NHL goalies: a relief goalie charged with a goal before his first save; on
     ];
     const g = { league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 1 } }, s: { plays, boxscore: { players: [] } } };
     view.s = { header: { season: { type: 2 } } };
-    view.nx = { players: {}, roster: { 18: [{ playerId: 'relief', displayName: 'Reliever', position: { $ref: 'x/positions/5' } }, { playerId: 'start', displayName: 'Starter', position: { $ref: 'x/positions/5' } }], 17: [] },
+    g.nx = { players: {}, roster: { 18: [{ playerId: 'relief', displayName: 'Reliever', position: { $ref: 'x/positions/5' } }, { playerId: 'start', displayName: 'Starter', position: { $ref: 'x/positions/5' } }], 17: [] },
       lines: { samples: [], seen: {}, goals: { 2: { team: '17', on: { 18: ['relief', 'a1'], 17: ['c1'] } } } } };
     const ch = nhlChances(g), zones = [...nhlFaceoffZones(g).values()];
-    view.s = null; view.nx = null;
+    view.s = null;
     return { gk: Object.fromEntries(ch.goalies.map(x => [x.id, x.ga])), zones };
   });
   expect(r.gk).toEqual({ start: 0, relief: 1 });
@@ -1528,16 +1520,14 @@ test('football timeouts show the team that called them, not the team with the ba
 test('NHL games milestones: scratched players say so, and one game short says the milestone is next game', async ({ page }) => {
   const r = await page.evaluate(() => {
     const p = (id, name, games) => ({ id, name, pos:'C', vals:{ games:{ value:20 } } });
-    const saved = view;
-    view = { s:{ injuries:[{ team:{ id:'18' }, injuries:[{ athlete:{ id:'4' } }] }] },
-      nx:{ playersDone:true, players:{ '18':{ team:[p('1', 'Marchment'), p('2', 'Toffoli'), p('3', 'Dickinson'), p('4', 'Hurt Guy')] } },
+    const nx = { playersDone:true, players:{ '18':{ team:[p('1', 'Marchment'), p('2', 'Toffoli'), p('3', 'Dickinson'), p('4', 'Hurt Guy')] } },
         career:{ '1':{ games:399 }, '2':{ games:998 }, '3':{ games:99 }, '4':{ games:199 } },
-        roster:{ '18':[{ playerId:'3', scratched:true }] } } };
+        roster:{ '18':[{ playerId:'3', scratched:true }] } };
     const box = ids => ({ players:[{ team:{ id:'18' }, statistics:[{ name:'forwards', keys:['goals', 'assists', 'timeOnIce'],
       athletes:ids.map(id => ({ athlete:{ id }, stats:['0', '0', '5:00'] })) }] }] });
-    const g = { league:'nhl', state:'in', home:{ team:{ id:'18', abbreviation:'SJ' } }, away:{ team:{ id:'1', abbreviation:'NJ' } }, s:{ boxscore:box(['1', '2']) } };
+    const g = { league:'nhl', state:'in', home:{ team:{ id:'18', abbreviation:'SJ' } }, away:{ team:{ id:'1', abbreviation:'NJ' } }, nx,
+      s:{ boxscore:box(['1', '2']), injuries:[{ team:{ id:'18' }, injuries:[{ athlete:{ id:'4' } }] }] } };
     const lines = Object.fromEntries(nhlMilestoneList(g).map(m => [m.name, `${m.now ? '[Tonight] ' : ''}${m.text}`]));
-    view = saved;
     return lines;
   });
   expect(r).toEqual({
@@ -1889,7 +1879,7 @@ test('live runs and droughts: basketball runs, football points in a row, hockey 
     ['6:00', '7:00', '8:00', '9:00', '10:00', '11:00'].forEach(c => hock(1, c, '2', 'Shot'));
     hock(1, '12:00', '2', 'Goal'); hock(1, '13:00', '2', 'Goal'); hock(1, '15:00', '2', 'Goal');
     const hg = { ...base, league:'nhl', s:{ plays:hp, header:{ competitions:[{ competitors:[away, home], status:{} }], season:{ type:2 } } } };
-    view.s = hg.s; view.nx = null;
+    view.s = hg.s;
     const nhl = nhlRuns(hg).map(f => f.text);
     // exactly 8 shots in a row and every attempt in the last 10 minutes: the streak still takes the momentum slot
     const hp8 = [{ id:'a', type:{ text:'Shot' }, period:{ number:1 }, clock:{ displayValue:'1:00' }, team:{ id:'1' } },

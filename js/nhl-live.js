@@ -45,7 +45,7 @@ const nhlShotKind = type => ({ tip:type === 'tip' || type === 'deflection', wrap
 // Expected goals, high-danger chances, shot attempts and goaltending, from the model's plays. shot: each unblocked
 // attempt's numbers by play id.
 function nhlChances(g){
-  const goalsKnown = Object.keys(view.nx?.lines?.goals || {}).length; // goal personnel can arrive later
+  const goalsKnown = Object.keys(g.nx?.lines?.goals || {}).length; // goal personnel can arrive later
   return nhlMemo(g, 'chances', goalsKnown, () => nhlChancesFrom(g));
 }
 function nhlChancesFrom(g){
@@ -85,7 +85,7 @@ function nhlChancesFrom(g){
     shot.set(p.id, { xg, hd, dist, angle });
     // a goal: the goalie on the ice for it (from the goal's personnel, loaded for Lines tonight) if we have it, so a
     // relief goalie who concedes before making a save isn't missed; otherwise whoever was last in net
-    const onIce = p.kind === 'goal' ? nhlGoalieOnIce(p.id, def) : null;
+    const onIce = p.kind === 'goal' ? nhlGoalieOnIce(g, p.id, def) : null;
     if (onIce) inNet[def] = onIce;
     const gk = inNet[def] || boxGoalie(def);
     if (gk) { const r = goalies[gk.id] ||= { ...gk, team:def, xga:0, ga:0, faced:0 }; r.xga += xg; r.faced++; if (p.kind === 'goal') r.ga++; }
@@ -97,11 +97,11 @@ function nhlChancesFrom(g){
   return { by, shot, goalies:Object.values(goalies), dir };
 }
 // The goalie on the ice for a goal, from its personnel (Lines tonight loads every goal's), or null
-function nhlGoalieOnIce(playId, tid){
-  const on = view.nx?.lines?.goals?.[playId]?.on?.[tid] || [];
-  const id = on.find(i => nhlLinePos(tid, i) === 'G');
+function nhlGoalieOnIce(g, playId, tid){
+  const on = g.nx?.lines?.goals?.[playId]?.on?.[tid] || [];
+  const id = on.find(i => nhlLinePos(g, tid, i) === 'G');
   if (!id) return null;
-  return { id:String(id), name:nhlName(tid, id, (view.nx?.roster?.[tid] || []).find(e => String(e.playerId) === String(id))?.displayName || 'Goalie') };
+  return { id:String(id), name:nhlName(g, tid, id, (g.nx?.roster?.[tid] || []).find(e => String(e.playerId) === String(id))?.displayName || 'Goalie') };
 }
 const fmtGsax = v => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`;
 function nhlGsaxLine(g, ch){
@@ -216,7 +216,7 @@ function nhlEmptyNetBadge(g){
 function nhlPPBadge(g){
   const pp = nhlPowerPlay(g);
   if (!pp) return '';
-  const a = view.nx?.teamStats?.[pp.pp.id]?.powerPlayPct, tn = nhlPPTonight(g, pp.pp.id);
+  const a = g.nx?.teamStats?.[pp.pp.id]?.powerPlayPct, tn = nhlPPTonight(g, pp.pp.id);
   return `<div><span class="ppbar"><span class="pprow">${esc(pp.pp.abbr)} power play</span> <span class="pprow">${esc(pp.strength)} (${esc(mmss(pp.left))})</span></span></div>
     <div class="small" style="margin-top:4px">${a ? `<div>PP% ${esc(a.v)}${a.rank ? ` (${esc(String(a.rank).replace(/^Tied-/, 'T-'))})` : ''}</div>` : ''}<div>${tn.goals}/${tn.opps} tonight</div></div>`;
 }
@@ -238,7 +238,7 @@ function nhlPPTonight(g, tid){
   return { goals:Number(st.powerPlayGoals) || 0, opps:Number(st.powerPlayOpportunities) || 0 };
 }
 function nhlSpecialTeams(g, pp){
-  const T = view.nx?.teamStats || {}, a = T[pp.pp.id] || {}, b = T[pp.sh.id] || {};
+  const T = g.nx?.teamStats || {}, a = T[pp.pp.id] || {}, b = T[pp.sh.id] || {};
   const rk = x => x?.rank ? ` (${x.rank.replace(/^Tied-/, 'T-')})` : '';
   const tn = nhlPPTonight(g, pp.pp.id);
   const parts = [
@@ -383,7 +383,7 @@ function nhlInsights(g){
         if (goalie) {
           const sa = a.sa || 0, sv2 = a.sv || 0;
           if (sa < 10) continue;
-          const season = (view.nx?.players[tid]?.goalkeeping || []).find(x => String(x.id) === aid);
+          const season = (g.nx?.players[tid]?.goalkeeping || []).find(x => String(x.id) === aid);
           const seasonPct = season?.vals.savePct?.displayValue, pctValue = parseFloat(seasonPct);
           const diff = sv2 / sa - (pctValue > 1 ? pctValue / 100 : pctValue);
           const pct3 = (sv2 / sa).toFixed(3).replace(/^0/, '');
@@ -422,13 +422,13 @@ async function nhlPersonnel(p){
   }
   return on;
 }
-async function nhlLoadLines(id){
-  const x = view.nx;
+async function nhlLoadLines(game, g){
+  const x = game.nx, id = game.id;
   x.linesAt = Date.now();
   const goals = x.lines.goals ||= {};
   const room = 90 - Object.keys(x.lines.seen).length;
   // past the faceoff cap, look again only for a goal whose on-ice players aren't loaded yet
-  const goalsSoFar = hockeyGoals(hockeyGame({ league:'nhl', s:view.s }));
+  const goalsSoFar = hockeyGoals(hockeyGame(g));
   if (room <= 0 && Object.keys(goals).length >= goalsSoFar) return;
   const d = await getJSON(`${NHL_CORE}/events/${id}/competitions/${id}/plays?limit=1000`);
   // every goal's skaters, for each line's goals for and against (goals aren't capped: there are only a few)
@@ -447,15 +447,15 @@ async function nhlLoadLines(id){
   });
 }
 // A player's position for lines: season stats, else tonight's roster (ESPN position id)
-function nhlLinePos(team, id){
-  const x = view.nx;
-  if (nhlPlayer(team, id)?.p?.pos) return nhlPlayer(team, id).p.pos;
+function nhlLinePos(g, team, id){
+  const x = g.nx;
+  if (nhlPlayer(g, team, id)?.p?.pos) return nhlPlayer(g, team, id).p.pos;
   const e = (x?.roster[team] || []).find(r => String(r.playerId) === String(id));
-  return e ? nhlRosterPos(team, e) : '';
+  return e ? nhlRosterPos(g, team, e) : '';
 }
 // Only use complete personnel with a goalie. An extra attacker can otherwise look like a power play.
-function nhlUnitSkaters(team, ids){
-  const players = [...new Set(ids || [])].map(id => ({ id, pos:nhlLinePos(team, id) }));
+function nhlUnitSkaters(g, team, ids){
+  const players = [...new Set(ids || [])].map(id => ({ id, pos:nhlLinePos(g, team, id) }));
   if (players.some(p => !p.pos) || players.filter(p => p.pos === 'G').length !== 1) return [];
   const skaters = players.filter(p => p.pos !== 'G');
   return skaters.length >= 3 && skaters.length <= 5 ? skaters : [];
@@ -496,15 +496,15 @@ function nhlFaceoffZonesFrom(g){
   }
   return map;
 }
-function nhlLines(tid, zoneOf){
-  const x = view.nx;
+function nhlLines(g, tid, zoneOf){
+  const x = g.nx;
   if (!x?.lines.samples.length || !x.playersDone) return null;
   const F = {}, D = {}, PP = {}, PK = {}, ZF = {}, ZD = {};
   let n = 0;
   const zoneAdd = (m, k, z) => { const r = m[k] ||= { oz:0, dz:0, nz:0 }; r[z === 'nz' ? 'nz' : z === tid ? 'dz' : 'oz']++; };
   for (const smp of x.lines.samples) {
     const opp = Object.keys(smp).find(k => k !== tid);
-    const mine = nhlUnitSkaters(tid, smp[tid]), theirN = nhlUnitSkaters(opp, smp[opp]).length;
+    const mine = nhlUnitSkaters(g, tid, smp[tid]), theirN = nhlUnitSkaters(g, opp, smp[opp]).length;
     if (!mine.length || !theirN) continue;
     const f = mine.filter(p => /^(C|LW|RW|F|W)$/.test(p.pos)).map(p => p.id).sort();
     const d = mine.filter(p => p.pos === 'D').map(p => p.id).sort();
@@ -535,12 +535,12 @@ function nhlLines(tid, zoneOf){
    power-play unit, penalty-kill unit) with most of its players on the ice: a strict majority, and no tie, so a goal
    scored mid-change still lands on the line that was mostly out there. Credit depends on valid personnel and
    agreement with the goal's reported strength when available. Lines and pairs only take five-on-five goals. */
-function nhlGoalCredit(tid, l){
+function nhlGoalCredit(g, tid, l){
   const credit = new Map(), units = [[l.fwd, 'ev'], [l.def, 'ev'], [l.pp, 'pp'], [l.pk, 'pk']];
-  for (const gl of Object.values(view.nx?.lines.goals || {})) {
+  for (const gl of Object.values(g.nx?.lines.goals || {})) {
     const opp = Object.keys(gl.on).find(k => k !== tid);
     if (!gl.team || !opp || gl.team !== tid && gl.team !== opp) continue;
-    const mine = nhlUnitSkaters(tid, gl.on[tid]), theirs = nhlUnitSkaters(opp, gl.on[opp]);
+    const mine = nhlUnitSkaters(g, tid, gl.on[tid]), theirs = nhlUnitSkaters(g, opp, gl.on[opp]);
     if (!mine.length || !theirs.length) continue;
     const diff = mine.length - theirs.length;
     const kind = diff > 0 ? 'pp' : diff < 0 ? 'pk' : mine.length === 5 ? 'ev' : '';
@@ -560,13 +560,13 @@ function nhlGoalCredit(tid, l){
   }
   return credit;
 }
-const nhlShort = (tid, id) => nhlPlayer(tid, id)?.p?.short || (view.nx?.roster[tid] || []).find(e => String(e.playerId) === String(id))?.displayName || '?';
+const nhlShort = (g, tid, id) => nhlPlayer(g, tid, id)?.p?.short || (g.nx?.roster[tid] || []).find(e => String(e.playerId) === String(id))?.displayName || '?';
 function nhlLinesBox(g){
   const sides = nhlSides(g).sort((a, b) => isMine(g.league, b.id) - isMine(g.league, a.id));
   const zones = nhlFaceoffZones(g);
-  const ls = sides.map(t => nhlLines(t.id, id => zones.get(String(id))));
-  if (!ls.some(l => l && (l.fwd.length || l.def.length))) return view.nx?.linesBusy ? `<div class="note">Working out lines…</div>` : '';
-  const credits = new Map(sides.map((t, i) => [t.id, ls[i] ? nhlGoalCredit(t.id, ls[i]) : new Map()]));
+  const ls = sides.map(t => nhlLines(g, t.id, id => zones.get(String(id))));
+  if (!ls.some(l => l && (l.fwd.length || l.def.length))) return g.nx?.linesBusy ? `<div class="note">Working out lines…</div>` : '';
+  const credits = new Map(sides.map((t, i) => [t.id, ls[i] ? nhlGoalCredit(g, t.id, ls[i]) : new Map()]));
   const goals = (t, x) => { const r = credits.get(t.id).get(x) || { gf:0, ga:0 };
     return [r.gf ? `<span class="lgf">${r.gf} GF</span>` : '', r.ga ? `<span class="lga">${r.ga} GA</span>` : ''].filter(Boolean).join(' '); };
   // offensive-zone start share, of the faceoffs in either end (needs three or more)
@@ -574,7 +574,7 @@ function nhlLinesBox(g){
   const body = (t, l) => !l || !(l.fwd.length || l.def.length) ? `<div class="empty">Not enough faceoffs yet.</div>` : `<ul class="pvl">${[
     ...l.fwd.map((x, i) => [`L${i + 1}`, x]), ...l.def.map((x, i) => [`D${i + 1}`, x]),
     ...l.pp.map((x, i) => [`PP${i + 1}`, x]), ...l.pk.map((x, i) => [`PK${i + 1}`, x])].map(([lab, x]) =>
-    `<li class="lnrow"><span class="tagx">${lab}</span><span class="lnames">${x.ids.map(i => `<span>${esc(nhlShort(t.id, i))}</span>`).join(' – ')}</span><span class="lrk">${[goals(t, x), ozText(x), `${x.c} FO`].filter(Boolean).join(' · ')}</span></li>`).join('')}</ul>`;
+    `<li class="lnrow"><span class="tagx">${lab}</span><span class="lnames">${x.ids.map(i => `<span>${esc(nhlShort(g, t.id, i))}</span>`).join(' – ')}</span><span class="lrk">${[goals(t, x), ozText(x), `${x.c} FO`].filter(Boolean).join(' · ')}</span></li>`).join('')}</ul>`;
   const total = Math.max(...ls.map(l => l?.n || 0));
   return `<div class="box"><h3>Lines tonight <span class="sub">${total} five-on-five faceoffs sampled</span></h3>
     <div class="two">${sides.map((t, i) => `<div><div class="teamhead" style="font-size:14px">${img(logoOf(t.team), 'logo')}${esc(t.name)}</div>${body(t, ls[i])}</div>`).join('')}</div>
@@ -587,8 +587,8 @@ function nhlOnIce(g){
   const body = t => {
     const ids = [...(onIce[t.id] || [])];
     if (!ids.length) return `<div class="empty">–</div>`;
-    const order = id => { const p = nhlPos(t.id, id); return p === 'G' ? 3 : p === 'D' ? 2 : 1; };
-    return `<div class="small">${ids.sort((a, b) => order(a) - order(b)).map(id => `${esc(nhlShort(t.id, id))}${nhlPos(t.id, id) ? ` <span class="pos">${esc(nhlPos(t.id, id))}</span>` : ''}`).join(' · ')}</div>`;
+    const order = id => { const p = nhlPos(g, t.id, id); return p === 'G' ? 3 : p === 'D' ? 2 : 1; };
+    return `<div class="small">${ids.sort((a, b) => order(a) - order(b)).map(id => `${esc(nhlShort(g, t.id, id))}${nhlPos(g, t.id, id) ? ` <span class="pos">${esc(nhlPos(g, t.id, id))}</span>` : ''}`).join(' · ')}</div>`;
   };
   const en = nhlEmptyNets(g);
   return `<div class="box"><h3>On the ice now${en.length ? ` <span class="sub">${esc(en.map(t => `${t.abbr} net empty`).join(' · '))}</span>` : ''}</h3>${twoCols(g, body)}</div>`;
@@ -610,12 +610,12 @@ function nhlTonight(g){
   return out;
 }
 function nhlMilestoneList(g){
-  const x = view.nx, out = [];
+  const x = g.nx, out = [];
   if (!x?.playersDone) return out;
   const tonight = nhlTonight(g), pre = g.state === 'pre', post = g.state === 'post';
   for (const t of nhlSides(g)) {
-    const P = x.players[t.id] || {}, outIds = nhlOutIds(t.id);
-    const scratchIds = new Set(nhlScratches(t.id).map(e => String(e.playerId))), hurtIds = new Set(nhlInjuries(t.id).map(i => String(i.athlete?.id)));
+    const P = x.players[t.id] || {}, outIds = nhlOutIds(g, t.id);
+    const scratchIds = new Set(nhlScratches(g, t.id).map(e => String(e.playerId))), hurtIds = new Set(nhlInjuries(g, t.id).map(i => String(i.athlete?.id)));
     for (const [rows, goalie] of [[P.team || [], false], [P.goalkeeping || [], true]]) for (const p of rows) {
       const car = x.career[p.id];
       if (!car) continue;
@@ -656,7 +656,7 @@ function nhlMilestoneList(g){
   return out.map(m => ({ ...m, name:m.p.name, pos:m.p.pos })).sort((a, b) => b.mine - a.mine || (b.now ? 1 : 0) - (a.now ? 1 : 0) || a.games - b.games);
 }
 function nhlMilestones(g){
-  const x = view.nx;
+  const x = g.nx;
   if (g.state === 'post' && !Object.keys(x?.career || {}).length) return ''; // after the game, only if career totals came in before it ended
   const list = nhlMilestoneList(g);
   if (!list.length) return x?.careerDone ? `<div class="box"><h3>Milestones</h3><div class="empty">No career milestones within ${MILESTONE_GAMES} games.</div></div>`
