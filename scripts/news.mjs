@@ -45,10 +45,10 @@ export const TEAMS = {
 // Each RSS source lists candidate feed addresses per team; the first one that returns items is used.
 // `filter: true` marks a general sports feed whose items must mention the team.
 // `wp: true` marks a WordPress posts API address (JSON) used in place of a feed the site refuses.
-const mercury = (category, filter = false) => ({
-  url: `https://www.mercurynews.com/wp-json/wp/v2/posts?categories=${category}&per_page=30&_embed=wp:featuredmedia&_fields=date_gmt,link,title,excerpt,original_byline,_links,_embedded`,
-  wp: true, filter,
-});
+// `about` keeps only items whose headline, summary or link matches it (one sport from a feed covering them all).
+const MERCURY_POSTS = 'https://www.mercurynews.com/wp-json/wp/v2/posts?per_page=30&_embed=wp:featuredmedia&_fields=date_gmt,link,title,excerpt,original_byline,_links,_embedded';
+const mercury = category => ({ url: `${MERCURY_POSTS}&categories=${category}`, wp: true });
+const FOOTBALL = /\b(football|quarterback|qb|touchdowns?|bowl|big game|kickoff|offensive coordinator|defensive coordinator)\b|\/football\//i;
 // `domains`: an item's link must be on one of these sites (drops syndicated or third-party posts).
 export const RSS_SOURCES = [
   {
@@ -140,7 +140,8 @@ export const RSS_SOURCES = [
   // No SF Chronicle feed could be found, so it isn't included.
   {
     // The Mercury News refuses its RSS feeds (HTTP 403, in a browser too), but its WordPress posts API answers. One
-    // category per team (its section of the site); Stanford has none, so College Sports, stories naming Stanford.
+    // category per team (its section of the site). Stanford has no category, only a "Stanford Cardinal" tag covering
+    // every sport, so its football stories.
     id: 'mercury', name: 'The Mercury News', domains: ['mercurynews.com'], scope: 'team-feed',
     feeds: {
       warriors:    [mercury(180)],
@@ -150,7 +151,7 @@ export const RSS_SOURCES = [
       sealions:    [mercury(36705)],
       valkyries:   [mercury(32876)],
       earthquakes: [mercury(166)],
-      stanford:    [mercury(185, true)],
+      stanford:    [{ url: `${MERCURY_POSTS}&tags=795`, wp: true, about: FOOTBALL }],
     },
   },
   {
@@ -331,11 +332,12 @@ async function rss(source, teamKey, loadFeed) {
   const errors = [];
   let reached = null; // a feed that loaded but had nothing about this team: quiet, not down
   for (const f of source.feeds[teamKey] || []) {
-    const { url, filter, sport, wp } = typeof f === 'string' ? { url: f, filter: false } : f;
+    const { url, filter, sport, wp, about } = typeof f === 'string' ? { url: f, filter: false } : f;
     try {
       const items = (await loadFeed(url, wp))
         .filter(i => onDomain(i.url, source.domains))
         .filter(i => !sport || i.sport.toLowerCase() === sport.toLowerCase())
+        .filter(i => !about || about.test(`${i.title} ${i.summary} ${i.url}`))
         .filter(i => relevant(i, teamKey, filter ? 'general' : source.scope) && (!filter || names(`${i.title} ${i.summary}`, t)));
       if (items.length) return { url, items };
       reached ||= url;

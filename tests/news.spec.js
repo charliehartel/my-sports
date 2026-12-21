@@ -373,5 +373,25 @@ base('WordPress posts become feed items', async () => {
   plainExpect(() => parseWpPosts({ code:'rest_forbidden' })).toThrow();
   const mercury = RSS_SOURCES.find(s => s.id === 'mercury');
   plainExpect(Object.keys(mercury.feeds).sort()).toEqual(['earthquakes', 'giants', 'niners', 'sealions', 'sharks', 'stanford', 'valkyries', 'warriors']);
-  plainExpect(mercury.feeds.stanford[0].filter).toBe(true); // College Sports: only stories naming Stanford
+});
+
+// The Mercury News's Stanford tag covers every sport: only football stories are Stanford football news
+base('Stanford gets only football stories from the Mercury News', async () => {
+  const { collect, RSS_SOURCES } = await import('../scripts/news.mjs');
+  const feed = RSS_SOURCES.find(s => s.id === 'mercury').feeds.stanford[0].url;
+  const post = (slug, title, excerpt) => ({ date_gmt:new Date(Date.now() - 3600e3).toISOString().slice(0, 19), link:`https://www.mercurynews.com/2026/12/20/${slug}/`, title:{ rendered:title }, excerpt:{ rendered:`<p>${excerpt}</p>` } });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const json = String(url) === feed ? [
+      post('stanford-qb', 'Stanford names its starting quarterback for 2027', 'The Cardinal settle on a starter.'),
+      post('stanford-wbb', 'Stanford women rout Cal', 'The Cardinal women\'s basketball team rolls.'),
+      post('stanford-bowl', 'Cardinal miss a bowl again', 'Stanford finishes 5-7.'),
+    ] : [];
+    return new Response(JSON.stringify(json), { status:200, headers:{ 'content-type':'application/json' } });
+  };
+  try {
+    const { items } = await collect([]);
+    plainExpect(items.filter(i => i.source === 'mercury' && i.team === 'stanford').map(i => i.title).sort())
+      .toEqual(['Cardinal miss a bowl again', 'Stanford names its starting quarterback for 2027']);
+  } finally { globalThis.fetch = originalFetch; }
 });
