@@ -944,9 +944,14 @@ function teamBriefItems(o, league, id, newsItems = [], now = Date.now()){
     const move = o.moves[moved.key];
     out.push({ kind:'standings', w:48, lead:`Up to ${ordinal(move.to)} in ${moved.name}`, text:`from ${ordinal(move.from)}${move.slot ? ` · ${move.slot}` : ''}` });
   } else if (race) out.push({ kind:'standings', w:race.target ? 34 : 24, lead:`${ordinal(race.rank)} in ${race.name}`, text:race.target || race.slot });
-  // The hottest player streak (cold ones count for less)
-  const streak = (o.playerStreaks?.rows || []).flatMap(r => r.streaks.map(s => ({ r, s }))).sort((a, b) => b.s.hot - a.s.hot || b.s.n - a.s.n)[0];
-  if (streak && streak.s.n >= 3) out.push({ kind:'player', w:(streak.s.hot ? 36 : 28) + Math.min(streak.s.n, 15), lead:streak.r.name, text:streak.s.text, player:streak.r.id });
+  // The hottest player streak of 3+ games (cold ones count for less), only while it's current: not after a failed
+  // refresh, from an earlier season, or through an older game than the team's latest final
+  const ps = o.playerStreaks, latest = finals.at(-1)?.date;
+  const current = ps && !o.playerStreaksError && !(ps.season && o.schedCurrent && Number(ps.season) < Number(o.schedCurrent))
+    && !(latest && ps.through && latest - new Date(ps.through) > 12 * 3600e3);
+  const streak = (current ? ps.rows || [] : []).flatMap(r => r.streaks.filter(s => s.n >= 3).map(s => ({ r, s })))
+    .sort((a, b) => b.s.hot - a.s.hot || b.s.n - a.s.n)[0];
+  if (streak) out.push({ kind:'player', w:(streak.s.hot ? 36 : 28) + Math.min(streak.s.n, 15), lead:streak.r.name, text:streak.s.text, player:streak.r.id });
   // A new injury: reported in the last few days; a season leader or a player who's out matters most
   const leaders = new Set((o.leaders || []).map(l => String(l.id)));
   const fresh = (o.injuries || []).filter(r => r.date && now - Date.parse(r.date) <= BRIEF_INJURY_DAYS * 864e5 && now >= Date.parse(r.date) - 864e5)

@@ -29,7 +29,13 @@ test('team "Right now" picks the three heaviest things to know, one of each kind
     const liveLong = show(teamBriefItems({ sched:[...long, { ...next(0), state:'in', date:new Date(now - 3600e3), detail:'1st 5:00', home:team('22', 'Kraken', 0, false), away:team('18', 'Sharks', 0, false) }] }, 'nhl', '18', [], now));
     // a canceled game listed as over, with placeholder scores, doesn't end the run
     const canceled = show(teamBriefItems({ sched:[...finals, { ...finals[0], id:'c', detail:'Canceled', completed:false, date:new Date(now - day / 2), home:team('18', 'Sharks', 0, false), away:team('66', 'Opp', 0, false) }] }, 'nhl', '18', [], now));
-    return { base, brk, after, live, liveLong, canceled };
+    // player streaks: a 2-game streak doesn't count, so a 3-game cold one shows; stale streaks don't show
+    const pl = (ps, extra = {}) => show(teamBriefItems({ sched:finals, playerStreaks:ps, ...extra }, 'nhl', '18', [], now)).find(x => /^(Will|Tom)/.test(x)) || null;
+    const rows = [{ id:'w', name:'Will Smith', streaks:[{ hot:true, n:2, text:'goals in 2 straight' }] }, { id:'t', name:'Tom Cold', streaks:[{ hot:false, n:4, text:'no points in 4 straight' }] }];
+    const through = finals.at(-1).date;
+    const players = { eligible:pl({ rows, through }), failed:pl({ rows, through }, { playerStreaksError:true }),
+      lastSeason:pl({ rows, through, season:2026 }, { schedCurrent:2027 }), older:pl({ rows, through:new Date(through - 4 * day) }) };
+    return { base, brk, after, live, liveLong, canceled, players };
   });
   expect(r.base).toEqual(['Won 5 straight — their longest run this season', 'Macklin Celebrini — 12-game point streak',
     'Yaroslav Askarov (G) — Injured reserve · Hand · expected back Dec 28 · 1 more new on the injury report']);
@@ -40,4 +46,5 @@ test('team "Right now" picks the three heaviest things to know, one of each kind
   expect(r.liveLong[0]).toMatch(/^Live @ Kraken/);
   expect(r.liveLong[1]).toMatch(/^Won 20 straight/);
   expect(r.canceled[0]).toMatch(/^Won 5 straight/);
+  expect(r.players).toEqual({ eligible:'Tom Cold — no points in 4 straight', failed:null, lastSeason:null, older:null });
 });
