@@ -917,7 +917,9 @@ function teamBriefItems(o, league, id, newsItems = [], now = Date.now()){
   // postponed game ESPN lists as over isn't a result (like isConfirmedFinal on the home cards).
   const played = g => g.state === 'post' && g.completed !== false && !/cancel|postpon|abandon|suspend/i.test(g.detail || '');
   const finals = games.filter(g => played(g) && mine(g).score != null && opp(g).score != null).sort((a, b) => a.date - b.date);
-  const result = g => mine(g).winner ? 'W' : opp(g).winner ? 'L' : 'T';
+  // ESPN's winner flags (they settle a shootout), else the score
+  const result = g => { const a = num(mine(g).score), b = num(opp(g).score);
+    return mine(g).winner ? 'W' : opp(g).winner ? 'L' : a > b ? 'W' : a < b ? 'L' : 'T'; };
   const next = games.filter(g => g.state === 'pre' && g.date > now).sort((a, b) => a.date - b.date)[0];
   if (!live && next) {
     const last = finals.at(-1), gap = last ? (next.date - last.date) / 864e5 : 0, away = (next.date - now) / 864e5;
