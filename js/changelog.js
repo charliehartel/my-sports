@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-21', title:'"Right now" at the top of team pages', by:['Kelly'], area:'Team page', prs:[0],
+  { date:'2026-12-21', title:'"Right now" at the top of team pages', by:['Kelly'], area:'Team page', prs:[168],
     why:'A fan opening a team page wants the few things worth knowing today before the full schedule, standings and stats.',
     changes:['A "Right now" box at the top of the team overview has up to three things to know: a game on now, a long break or the next game, a winning or losing streak (and whether it\'s the longest this season) or one just snapped, a climb in the standings or where the playoff race stands, the hottest player streak, a new injury, and the newest story.',
       'They\'re picked by weight, one of each kind: a new injury to a regular or a player who\'s out ranks high, and a game on now always comes first.'] },
