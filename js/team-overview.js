@@ -901,6 +901,94 @@ function resultsChart(games, league, teamId){
     <div class="rc-wrap"><svg viewBox="-2 0 ${width + 4} ${labelY + 4}" width="${width + 4}" role="img" aria-label="Season results: ${wins} wins, ${losses} losses${draws ? `, ${draws} draws` : ''}">${axis}${bars.join('')}</svg></div>
     <div class="rc-tip small" aria-live="polite">&nbsp;</div></section>`;
 }
+/* ---------- Right now: what a fan should know ---------- */
+// Up to three lines at the top of a team's overview, from what the page already loads: the game on now, a long break or
+// the next game, a run of wins or losses (the season's longest?) or one just ended, a climb in the standings, the
+// hottest player, a new injury (weighted up for a regular or a player who's out) and the newest story. Each candidate
+// has a weight; the three heaviest show, one of each kind.
+const BRIEF_BREAK_DAYS = 5, BRIEF_INJURY_DAYS = 4, BRIEF_NEWS_HOURS = 24;
+function teamBriefItems(o, league, id, newsItems = [], now = Date.now()){
+  const out = [], games = o.sched || [], mine = g => String(g.home.id) === String(id) ? g.home : g.away;
+  const opp = g => mine(g) === g.home ? g.away : g.home, at = g => mine(g) === g.away ? '@' : 'vs';
+  const oppName = g => opp(g).short || opp(g).name, link = g => `#/g/${league}/${encodeURIComponent(g.id)}`;
+  const live = games.find(g => g.state === 'in');
+  // a score kept from before ESPN stopped answering says when it's from, like the schedule rows (srow)
+  if (live) out.push({ kind:'game', w:100, lead:`Live ${at(live)} ${oppName(live)}`, href:link(live),
+    text:`${mine(live).score ?? 0}–${opp(live).score ?? 0} · ${live.detail}${live.staleAt == null ? '' : ` · as of ${fmtTime(new Date(live.staleAt))}`}` });
+  // Results, oldest first: W, L or T (an overtime loss is a loss). Only games played to a final: a canceled or
+  // postponed game ESPN lists as over isn't a result (like isConfirmedFinal on the home cards).
+  const played = g => g.state === 'post' && g.completed !== false && !/cancel|postpon|abandon|suspend/i.test(g.detail || '');
+  const finals = games.filter(g => played(g) && mine(g).score != null && opp(g).score != null).sort((a, b) => a.date - b.date);
+  // ESPN's winner flags (they settle a shootout), else the score
+  const result = g => { const a = num(mine(g).score), b = num(opp(g).score);
+    return mine(g).winner ? 'W' : opp(g).winner ? 'L' : a > b ? 'W' : a < b ? 'L' : 'T'; };
+  const next = games.filter(g => g.state === 'pre' && g.date > now).sort((a, b) => a.date - b.date)[0];
+  if (!live && next) {
+    const last = finals.at(-1), gap = last ? (next.date - last.date) / 864e5 : 0, away = (next.date - now) / 864e5;
+    const when = sameDay(next.date, new Date(now)) ? `tonight, ${fmtTime(next.date)}` : `${fmtDay(next.date)}, ${fmtTime(next.date)}`;
+    if (gap >= BRIEF_BREAK_DAYS && away >= 2) out.push({ kind:'game', w:58, lead:`${Math.round(gap)} days between games`, text:`next ${at(next)} ${oppName(next)}, ${fmtDay(next.date)}`, href:link(next) });
+    else if (away <= 1.5) out.push({ kind:'game', w:44, lead:`Next ${at(next)} ${oppName(next)}`, text:when, href:link(next) });
+  }
+  // (not from a schedule kept after a failed refresh: the latest result may be missing)
+  if (finals.length && !o.schedDelayed) {
+    const runs = [];
+    for (const g of finals) { const r = result(g); if (runs.at(-1)?.r === r) runs.at(-1).n++; else runs.push({ r, n:1, end:g }); }
+    const cur = runs.at(-1), prev = runs.at(-2), longest = Math.max(...runs.filter(x => x.r === cur.r).map(x => x.n));
+    const word = { W:'Won', L:'Lost', T:'Tied' }[cur.r];
+    if (cur.r !== 'T' && cur.n >= 3) {
+      const best = cur.n === longest && runs.filter(x => x.r === cur.r && x.n === longest).length === 1 && finals.length >= 10 ? 'their longest run this season' : '';
+      out.push({ kind:'streak', w:Math.min((cur.r === 'W' ? 50 : 46) + 3 * cur.n, 90), lead:`${word} ${cur.n} straight`, text:best }); // below a live game
+    } else if (cur.n === 1 && prev && prev.r !== 'T' && prev.n >= 4) {
+      out.push({ kind:'streak', w:47, lead:`${prev.r === 'W' ? 'Winning' : 'Losing'} streak over`, text:`${word.toLowerCase()} ${fmtDay(cur.end.date)} after ${prev.n} straight ${prev.r === 'W' ? 'wins' : 'losses'}`, href:link(cur.end) });
+    }
+  }
+  // A climb in the standings since the last look (kept a day or two: teamRaceMemory); else where the playoff race stands.
+  // Not from standings kept after a failed refresh.
+  const positions = o.standStale || o.standUnavailable ? [] : o.race?.positions || [], moved = positions.find(p => o.moves?.[p.key]?.to < o.moves?.[p.key]?.from);
+  const race = positions.find(p => p.target) || positions.find(p => p.slot && p.key !== 'division');
+  if (moved) {
+    const move = o.moves[moved.key];
+    out.push({ kind:'standings', w:48, lead:`Up to ${ordinal(move.to)} in ${moved.name}`, text:`from ${ordinal(move.from)}${move.slot ? ` · ${move.slot}` : ''}` });
+  } else if (race) out.push({ kind:'standings', w:race.target ? 34 : 24, lead:`${ordinal(race.rank)} in ${race.name}`, text:race.target || race.slot });
+  // The hottest player streak of 3+ games (cold ones count for less), only while it's current: not after a failed
+  // refresh, from an earlier season, or through an older game than the team's latest final
+  const ps = o.playerStreaks, latest = finals.at(-1)?.date;
+  const current = ps && !o.playerStreaksError && !(ps.season && o.schedCurrent && Number(ps.season) < Number(o.schedCurrent))
+    && !(latest && ps.through && latest - new Date(ps.through) > 12 * 3600e3);
+  const streak = (current ? ps.rows || [] : []).flatMap(r => r.streaks.filter(s => s.n >= 3).map(s => ({ r, s })))
+    .sort((a, b) => b.s.hot - a.s.hot || b.s.n - a.s.n)[0];
+  if (streak) out.push({ kind:'player', w:(streak.s.hot ? 36 : 28) + Math.min(streak.s.n, 15), lead:streak.r.name, text:streak.s.text, player:streak.r.id });
+  // A new injury: reported in the last few days; a season leader or a player who's out matters most. Not from a report
+  // kept after a failed refresh (he may have been cleared since).
+  const leaders = new Set((o.leaders || []).map(l => String(l.id)));
+  const fresh = (o.injuriesError ? [] : o.injuries || []).filter(r => r.date && now - Date.parse(r.date) <= BRIEF_INJURY_DAYS * 864e5 && now >= Date.parse(r.date) - 864e5)
+    .map(r => ({ r, w:(leaders.has(String(r.id)) ? 52 : r.grp === 'ir' || r.grp === 'out' ? 46 : 26) }))
+    .sort((a, b) => b.w - a.w || Date.parse(b.r.date) - Date.parse(a.r.date));
+  if (fresh.length) {
+    const { r, w } = fresh[0], back = r.back ? new Date(r.back + 'T12:00:00') : null;
+    const what = [injuryTag(r.grp, r.status) || { ir:'Injured reserve', out:'Out', dtd:'Day-to-day' }[r.grp] || r.status, r.injury,
+      back && !isNaN(back) ? `expected back ${shortDate(back)}` : ''].filter(Boolean).join(' · ');
+    out.push({ kind:'injury', w, lead:`${r.name}${r.pos ? ` (${r.pos})` : ''}`, text:what + (fresh.length > 1 ? ` · ${fresh.length - 1} more new on the injury report` : ''), player:r.id });
+  }
+  // The newest story
+  const story = newsItems.filter(i => !i.stale && now - Date.parse(i.published) <= BRIEF_NEWS_HOURS * 3600e3)
+    .sort((a, b) => Date.parse(b.published) - Date.parse(a.published))[0];
+  if (story) out.push({ kind:'news', w:now - Date.parse(story.published) <= 6 * 3600e3 ? 40 : 32, lead:story.sourceName, text:story.title, url:story.url });
+  const seen = new Set();
+  return out.sort((a, b) => b.w - a.w).filter(x => !seen.has(x.kind) && seen.add(x.kind)).slice(0, 3);
+}
+function renderTeamBrief(o){
+  const key = myTeamKey(), news = key && newsState.data ? newsState.data.items.filter(i => i.team === key) : [];
+  const items = teamBriefItems(o, tview.league, tview.id, news);
+  if (!items.length) return '';
+  const body = x => {
+    const lead = x.player ? playerLink(tview.league, x.player, esc(x.lead)) : esc(x.lead);
+    const text = x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.text)}</a>` : x.href ? `<a href="${esc(x.href)}">${esc(x.text)}</a>` : esc(x.text);
+    return `<li class="brief-${x.kind}"><b>${lead}</b>${x.text ? ` ${text}` : ''}</li>`;
+  };
+  return `<section class="ov-sec" aria-labelledby="ov-now"><h2 class="sec" id="ov-now">Right now</h2>
+    <div class="box ov-card team-brief"><ul>${items.map(body).join('')}</ul></div></section>`;
+}
 function renderTeamOverview(){
   const o = tview.overview || {}, race = o.race, league = tview.league;
   const games = o.sched || [], finals = games.filter(g => g.state === 'post').slice(-3).reverse();
@@ -939,7 +1027,7 @@ function renderTeamOverview(){
         `<div class="small">${o.loading ? 'Checking the standings race…' : o.standUnavailable || o.watchUnavailable
           ? 'The standings race is temporarily unavailable.' : 'No nearby rivals on the current scoreboard.'}</div>`}</section>` : '';
   const rookies = renderRookieWatch(o);
-  return `<section class="ov-sec" aria-labelledby="ov-games"><h2 class="sec" id="ov-games">Games</h2>
+  return `${renderTeamBrief(o)}<section class="ov-sec" aria-labelledby="ov-games"><h2 class="sec" id="ov-games">Games</h2>
     <div class="box ov-card ov-split">
       <section class="ov-part"><h3>${next[0]?.state === 'in' ? 'Live & upcoming' : 'Next games'}</h3>
         ${scheduleList(next, 'No upcoming games on the schedule.')}</section>
