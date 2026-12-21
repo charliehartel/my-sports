@@ -24,7 +24,10 @@ test('team "Right now" picks the three heaviest things to know, one of each kind
     const snapped = [...finals, { ...finals[0], id:'x', date:new Date(now - day / 2), home:team('18', 'Sharks', 1, false), away:team('77', 'Ducks', 2, true) }];
     const after = show(teamBriefItems({ sched:snapped, moves:{ 'wild-card':{ from:10, to:8 } }, race:o.race }, 'nhl', '18', [], now));
     const live = show(teamBriefItems({ sched:[...finals, { ...next(0), state:'in', date:new Date(now - 3600e3), detail:'2nd 10:12', home:team('22', 'Kraken', 1, false), away:team('18', 'Sharks', 2, false) }] }, 'nhl', '18', [], now));
-    return { base, brk, after, live };
+    // a live game still comes first after a very long streak
+    const long = [...'W'.repeat(20)].map((r, i) => ({ ...finals[0], id:'w' + i, date:new Date(now - (20 - i) * day), home:team('18', 'Sharks', 3, true), away:team('5', 'Opp', 1, false) }));
+    const liveLong = show(teamBriefItems({ sched:[...long, { ...next(0), state:'in', date:new Date(now - 3600e3), detail:'1st 5:00', home:team('22', 'Kraken', 0, false), away:team('18', 'Sharks', 0, false) }] }, 'nhl', '18', [], now));
+    return { base, brk, after, live, liveLong };
   });
   expect(r.base).toEqual(['Won 5 straight — their longest run this season', 'Macklin Celebrini — 12-game point streak',
     'Yaroslav Askarov (G) — Injured reserve · Hand · expected back Dec 28 · 1 more new on the injury report']);
@@ -32,4 +35,6 @@ test('team "Right now" picks the three heaviest things to know, one of each kind
   expect(r.brk[1]).toMatch(/^\d+ days between games — next @ Kraken, /);
   expect(r.after).toEqual(['Up to 8th in Western Wild Card — from 10th', expect.stringMatching(/^Winning streak over — lost .+ after 5 straight wins$/)]);
   expect(r.live[0]).toMatch(/^Live @ Kraken — 2–1 · 2nd 10:12$/);
+  expect(r.liveLong[0]).toMatch(/^Live @ Kraken/);
+  expect(r.liveLong[1]).toMatch(/^Won 20 straight/);
 });

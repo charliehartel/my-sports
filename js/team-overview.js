@@ -930,7 +930,7 @@ function teamBriefItems(o, league, id, newsItems = [], now = Date.now()){
     const word = { W:'Won', L:'Lost', T:'Tied' }[cur.r];
     if (cur.r !== 'T' && cur.n >= 3) {
       const best = cur.n === longest && runs.filter(x => x.r === cur.r && x.n === longest).length === 1 && finals.length >= 10 ? 'their longest run this season' : '';
-      out.push({ kind:'streak', w:(cur.r === 'W' ? 50 : 46) + 3 * cur.n, lead:`${word} ${cur.n} straight`, text:best });
+      out.push({ kind:'streak', w:Math.min((cur.r === 'W' ? 50 : 46) + 3 * cur.n, 90), lead:`${word} ${cur.n} straight`, text:best }); // below a live game
     } else if (cur.n === 1 && prev && prev.r !== 'T' && prev.n >= 4) {
       out.push({ kind:'streak', w:47, lead:`${prev.r === 'W' ? 'Winning' : 'Losing'} streak over`, text:`${word.toLowerCase()} ${fmtDay(cur.end.date)} after ${prev.n} straight ${prev.r === 'W' ? 'wins' : 'losses'}`, href:link(cur.end) });
     }

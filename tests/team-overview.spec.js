@@ -72,7 +72,8 @@ test('local overview shows the schedule, standings, leaders, news, and games tha
   const points = page.locator('.overview-leader').filter({ hasText:'Points' });
   await expect(points.locator('.num')).toHaveText('34');
   await expect(points.locator('.who')).toHaveText('Macklin Celebrini');
-  await expect(page.getByText('Sharks practice report')).toBeVisible();
+  await expect(page.locator('.newslist').getByText('Sharks practice report')).toBeVisible();
+  await expect(page.locator('.team-brief').getByText('Sharks practice report')).toBeVisible(); // the newest story is in "Right now" too
   await expect(page.getByText('Bulls practice report')).toHaveCount(0);
   await expect(page.getByRole('heading', { name:'Root for the Bruins' })).toBeVisible();
   await expect(page.getByRole('heading', { name:'No clear rooting pick' })).toBeVisible();
