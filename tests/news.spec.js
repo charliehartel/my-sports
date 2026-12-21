@@ -352,10 +352,26 @@ base('collector keeps only the configured sport from a college athletics feed', 
 });
 
 base('every Bay Area team has news beyond ESPN', async () => {
-  // The Earthquakes are covered by ESPN and The Athletic's MLS feed only: no Bay Area outlet or club feed exists.
   const { RSS_SOURCES } = await import('../scripts/news.mjs');
-  for (const team of ['warriors', 'niners', 'giants', 'sharks', 'valkyries', 'stanford']) {
+  for (const team of ['warriors', 'niners', 'giants', 'sharks', 'valkyries', 'stanford', 'earthquakes']) {
     const sources = RSS_SOURCES.filter(s => s.feeds[team]?.length).map(s => s.id);
     plainExpect(sources.length, `${team}: ${sources.join(', ')}`).toBeGreaterThanOrEqual(2);
   }
+});
+
+// The Mercury News: its WordPress posts API in place of the RSS feeds it refuses
+base('WordPress posts become feed items', async () => {
+  const { parseWpPosts, RSS_SOURCES } = await import('../scripts/news.mjs');
+  const items = parseWpPosts([
+    { date_gmt:'2026-12-20T18:02:56', link:'https://www.mercurynews.com/2026/12/20/sharks-askarov/', title:{ rendered:'Sharks place Yaroslav Askarov on injured reserve' },
+      excerpt:{ rendered:'<p>The Sharks&#8217; goalie went on injured reserve on Sunday</p>\n' }, original_byline:'',
+      _embedded:{ 'wp:featuredmedia':[{ source_url:'https://www.mercurynews.com/wp-content/uploads/2026/01/sharks.jpg' }] } },
+    { date_gmt:'2026-12-19T10:00:00', link:'', title:{ rendered:'No link' } },
+  ]);
+  plainExpect(items).toEqual([{ title:'Sharks place Yaroslav Askarov on injured reserve', url:'https://www.mercurynews.com/2026/12/20/sharks-askarov/',
+    published:'2026-12-20T18:02:56Z', summary:'The Sharks’ goalie went on injured reserve on Sunday', author:'', image:'https://www.mercurynews.com/wp-content/uploads/2026/01/sharks.jpg', sport:'' }]);
+  plainExpect(() => parseWpPosts({ code:'rest_forbidden' })).toThrow();
+  const mercury = RSS_SOURCES.find(s => s.id === 'mercury');
+  plainExpect(Object.keys(mercury.feeds).sort()).toEqual(['earthquakes', 'giants', 'niners', 'sealions', 'sharks', 'stanford', 'valkyries', 'warriors']);
+  plainExpect(mercury.feeds.stanford[0].filter).toBe(true); // College Sports: only stories naming Stanford
 });

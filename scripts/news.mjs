@@ -44,6 +44,11 @@ export const TEAMS = {
 
 // Each RSS source lists candidate feed addresses per team; the first one that returns items is used.
 // `filter: true` marks a general sports feed whose items must mention the team.
+// `wp: true` marks a WordPress posts API address (JSON) used in place of a feed the site refuses.
+const mercury = (category, filter = false) => ({
+  url: `https://www.mercurynews.com/wp-json/wp/v2/posts?categories=${category}&per_page=30&_embed=wp:featuredmedia&_fields=date_gmt,link,title,excerpt,original_byline,_links,_embedded`,
+  wp: true, filter,
+});
 // `domains`: an item's link must be on one of these sites (drops syndicated or third-party posts).
 export const RSS_SOURCES = [
   {
@@ -132,7 +137,22 @@ export const RSS_SOURCES = [
     },
   },
   // ---- Bay Area outlets ----
-  // The Mercury News refuses these requests (HTTP 403) and no SF Chronicle feed could be found, so neither is included.
+  // No SF Chronicle feed could be found, so it isn't included.
+  {
+    // The Mercury News refuses its RSS feeds (HTTP 403, in a browser too), but its WordPress posts API answers. One
+    // category per team (its section of the site); Stanford has none, so College Sports, stories naming Stanford.
+    id: 'mercury', name: 'The Mercury News', domains: ['mercurynews.com'], scope: 'team-feed',
+    feeds: {
+      warriors:    [mercury(180)],
+      niners:      [mercury(163)],
+      giants:      [mercury(194)],
+      sharks:      [mercury(189)],
+      sealions:    [mercury(36705)],
+      valkyries:   [mercury(32876)],
+      earthquakes: [mercury(166)],
+      stanford:    [mercury(185, true)],
+    },
+  },
   {
     id: 'nbcsba', name: 'NBC Sports Bay Area', domains: ['nbcsportsbayarea.com', 'nbcsports.com'],
     feeds: {
@@ -227,6 +247,20 @@ export function parseFeed(xml) {
   }).filter(i => i.title && i.url);
 }
 
+// A WordPress posts API answer (/wp-json/wp/v2/posts), as feed items
+export function parseWpPosts(posts) {
+  if (!Array.isArray(posts)) throw new Error('Invalid WordPress posts payload');
+  return posts.map(p => ({
+    title: stripTags(p.title?.rendered),
+    url: String(p.link || ''),
+    published: p.date_gmt ? `${p.date_gmt}Z` : String(p.date || ''),
+    summary: stripTags(p.excerpt?.rendered).slice(0, 280),
+    author: stripTags(p.original_byline),
+    image: String(p._embedded?.['wp:featuredmedia']?.[0]?.source_url || ''),
+    sport: '',
+  })).filter(i => i.title && i.url);
+}
+
 /* ---------- helpers ---------- */
 async function get(url, type = 'text') {
   const r = await fetch(url, { headers: { 'user-agent': UA, accept: type === 'json' ? 'application/json' : 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5' }, redirect: 'follow', signal: AbortSignal.timeout(20000) });
@@ -297,9 +331,9 @@ async function rss(source, teamKey, loadFeed) {
   const errors = [];
   let reached = null; // a feed that loaded but had nothing about this team: quiet, not down
   for (const f of source.feeds[teamKey] || []) {
-    const { url, filter, sport } = typeof f === 'string' ? { url: f, filter: false } : f;
+    const { url, filter, sport, wp } = typeof f === 'string' ? { url: f, filter: false } : f;
     try {
-      const items = (await loadFeed(url))
+      const items = (await loadFeed(url, wp))
         .filter(i => onDomain(i.url, source.domains))
         .filter(i => !sport || i.sport.toLowerCase() === sport.toLowerCase())
         .filter(i => relevant(i, teamKey, filter ? 'general' : source.scope) && (!filter || names(`${i.title} ${i.summary}`, t)));
@@ -320,8 +354,8 @@ export async function collect(previous = []) {
   const recent = ts => Number.isFinite(ts) && now - ts <= DAYS * 864e5 && ts - now <= 864e5;
   const jobs = [];
   const feeds = new Map();
-  const loadFeed = url => {
-    if (!feeds.has(url)) feeds.set(url, get(url).then(parseFeedDocument));
+  const loadFeed = (url, wp) => {
+    if (!feeds.has(url)) feeds.set(url, wp ? get(url, 'json').then(parseWpPosts) : get(url).then(parseFeedDocument));
     return feeds.get(url);
   };
   for (const teamKey of Object.keys(TEAMS)) {
