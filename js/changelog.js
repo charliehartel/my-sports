@@ -2,6 +2,9 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
+  { date:'2026-12-21', title:'The Mercury News in Bay Area news', by:['Kelly'], area:'News', prs:[167],
+    why:'The Mercury News covers every Bay Area team, but it refuses requests for its RSS feeds.',
+    changes:['Bay Area news now includes The Mercury News for the Warriors, 49ers, Giants, Sharks, Sea Lions, Valkyries and Earthquakes, from each team\'s section of the site, and its Stanford football stories.'] },
   { date:'2026-12-21', title:'Win and loss streaks back on hockey game cards', by:['Kelly'], area:'Home', prs:[166],
     why:'ESPN\'s NHL and PWHL scoreboard records now include points ("18-18-3, 39 PTS"), so final hockey cards couldn\'t line the result up with the standings and dropped the streak.',
     changes:['Final NHL and PWHL cards show the streak through the game again ("Won 4 straight").'] },

@@ -352,10 +352,46 @@ base('collector keeps only the configured sport from a college athletics feed', 
 });
 
 base('every Bay Area team has news beyond ESPN', async () => {
-  // The Earthquakes are covered by ESPN and The Athletic's MLS feed only: no Bay Area outlet or club feed exists.
   const { RSS_SOURCES } = await import('../scripts/news.mjs');
-  for (const team of ['warriors', 'niners', 'giants', 'sharks', 'valkyries', 'stanford']) {
+  for (const team of ['warriors', 'niners', 'giants', 'sharks', 'valkyries', 'stanford', 'earthquakes']) {
     const sources = RSS_SOURCES.filter(s => s.feeds[team]?.length).map(s => s.id);
     plainExpect(sources.length, `${team}: ${sources.join(', ')}`).toBeGreaterThanOrEqual(2);
   }
+});
+
+// The Mercury News: its WordPress posts API in place of the RSS feeds it refuses
+base('WordPress posts become feed items', async () => {
+  const { parseWpPosts, RSS_SOURCES } = await import('../scripts/news.mjs');
+  const items = parseWpPosts([
+    { date_gmt:'2026-12-20T18:02:56', link:'https://www.mercurynews.com/2026/12/20/sharks-askarov/', title:{ rendered:'Sharks place Yaroslav Askarov on injured reserve' },
+      excerpt:{ rendered:'<p>The Sharks&#8217; goalie went on injured reserve on Sunday</p>\n' }, original_byline:'',
+      _embedded:{ 'wp:featuredmedia':[{ source_url:'https://www.mercurynews.com/wp-content/uploads/2026/01/sharks.jpg' }] } },
+    { date_gmt:'2026-12-19T10:00:00', link:'', title:{ rendered:'No link' } },
+  ]);
+  plainExpect(items).toEqual([{ title:'Sharks place Yaroslav Askarov on injured reserve', url:'https://www.mercurynews.com/2026/12/20/sharks-askarov/',
+    published:'2026-12-20T18:02:56Z', summary:'The Sharks’ goalie went on injured reserve on Sunday', author:'', image:'https://www.mercurynews.com/wp-content/uploads/2026/01/sharks.jpg', sport:'' }]);
+  plainExpect(() => parseWpPosts({ code:'rest_forbidden' })).toThrow();
+  const mercury = RSS_SOURCES.find(s => s.id === 'mercury');
+  plainExpect(Object.keys(mercury.feeds).sort()).toEqual(['earthquakes', 'giants', 'niners', 'sealions', 'sharks', 'stanford', 'valkyries', 'warriors']);
+});
+
+// The Mercury News's Stanford tag covers every sport: only football stories are Stanford football news
+base('Stanford gets only football stories from the Mercury News', async () => {
+  const { collect, RSS_SOURCES } = await import('../scripts/news.mjs');
+  const feed = RSS_SOURCES.find(s => s.id === 'mercury').feeds.stanford[0].url;
+  const post = (slug, title, excerpt) => ({ date_gmt:new Date(Date.now() - 3600e3).toISOString().slice(0, 19), link:`https://www.mercurynews.com/2026/12/20/${slug}/`, title:{ rendered:title }, excerpt:{ rendered:`<p>${excerpt}</p>` } });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const json = String(url) === feed ? [
+      post('stanford-qb', 'Stanford names its starting quarterback for 2027', 'The Cardinal settle on a starter.'),
+      post('stanford-wbb', 'Stanford women rout Cal', 'The Cardinal women\'s basketball team rolls.'),
+      post('stanford-bowl', 'Cardinal miss a bowl again', 'Stanford finishes 5-7.'),
+    ] : [];
+    return new Response(JSON.stringify(json), { status:200, headers:{ 'content-type':'application/json' } });
+  };
+  try {
+    const { items } = await collect([]);
+    plainExpect(items.filter(i => i.source === 'mercury' && i.team === 'stanford').map(i => i.title).sort())
+      .toEqual(['Cardinal miss a bowl again', 'Stanford names its starting quarterback for 2027']);
+  } finally { globalThis.fetch = originalFetch; }
 });
