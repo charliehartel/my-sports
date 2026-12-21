@@ -107,8 +107,25 @@ test('scoreboard records count games', async ({ page }) => {
   await page.route(/site\.api\.espn\.com/, route => route.fulfill({ json:{ events:[] } }));
   await page.goto('/#/');
   await page.waitForFunction(() => typeof recordGames === 'function');
-  const r = await page.evaluate(() => ['1-1-0', '14-18-3', '10-5', '', 'abc', undefined].map(recordGames));
-  expect(r).toEqual([2, 35, 15, null, null, null]);
+  const r = await page.evaluate(() => ['1-1-0', '14-18-3', '10-5', '', 'abc', undefined, '18-18-3, 39 PTS', '1-0-2-3, 5 PTS', '18-18-3 · 39 PTS', '18-18-3, PTS'].map(recordGames));
+  expect(r).toEqual([2, 35, 15, null, null, null, 39, 6, 39, null]);
+});
+
+// ESPN's NHL and PWHL scoreboard records carry points: the streak still rolls through the final
+test('final hockey cards keep the streak when the record carries points', async ({ page }) => {
+  await page.route(/site\.api\.espn\.com/, route => route.fulfill({ json:{ events:[] } }));
+  await page.goto('/#/');
+  await page.waitForFunction(() => typeof cardStreak === 'function');
+  const r = await page.evaluate(() => {
+    const g = (league, rec) => {
+      const s = { id:'18', score:2, winner:true, record:rec }, o = { id:'22', score:1, winner:false, record:'' };
+      return [{ league, state:'post', completed:true, seasonType:2, away:s, home:o }, s];
+    };
+    const row = (code, gp) => ({ streak:streakText(code), streakCode:code, gp });
+    const [counted, s1] = g('nhl', '18-18-3, 39 PTS'), [behind, s2] = g('nhl', '18-18-3, 39 PTS'), [pwhl, s3] = g('pwhl', '1-0-2-3, 5 PTS');
+    return [cardStreak(counted, s1, row('W4', 39)), cardStreak(behind, s2, row('W3', 38)), cardStreak(pwhl, s3, row('W1', 6))];
+  });
+  expect(r).toEqual(['Won 4 straight', 'Won 4 straight', 'Won last game']);
 });
 
 test('final NHL and soccer cards show points, from the scoreboard until the standings count the game', async ({ page }) => {
