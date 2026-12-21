@@ -353,3 +353,93 @@ test('challenges and reviews: an overturned goal in the scoring summary, a chall
   ]);
   expect(r.stoppages).toBe(0); // other stoppages stay out
 });
+
+// The goalies of record: ESPN's once it names them; until then the one in net when the winner went ahead for good
+test('goalie decisions: ESPN\'s, or worked out before ESPN names them, a relief goalie included; W and OTL in the box', async ({ page }) => {
+  const r = await page.evaluate(([s0, mk]) => {
+    const decide = s => { const g = eval(mk)(s); g.state = 'post'; return hockeyDecision(hockeyGame(g), true); };
+    const named = decide(JSON.parse(JSON.stringify(s0)));
+    // ESPN hasn't named them yet
+    const s = JSON.parse(JSON.stringify(s0)), comp = s.header.competitions[0];
+    comp.status.featuredAthletes = comp.status.featuredAthletes.filter(f => !/Goalie$/.test(f.name));
+    const worked = decide(s);
+    // SJ's starter pulled in the 3rd: the relief goalie faced Crosby's overtime winner
+    const sjBox = s.boxscore.players.find(p => p.team.abbreviation === 'SJ').statistics.find(x => x.name === 'goalies');
+    const row = Object.fromEntries(sjBox.keys.map(k => [k, '0']));
+    Object.assign(row, { shotsAgainst:'6', saves:'5', timeOnIce:'25:00' });
+    sjBox.athletes.push({ athlete:{ id:'999', displayName:'Relief Goalie', shortName:'R. Goalie' }, stats:sjBox.keys.map(k => row[k]) });
+    for (const p of s.plays) if (p.period.number >= 3) for (const x of p.participants || []) if (x.athlete?.id === '4697394') x.athlete = { id:'999', displayName:'Relief Goalie' };
+    const relief = decide(JSON.parse(JSON.stringify(s))); // a new summary, as a refresh brings (the model is kept per summary)
+    // the same overtime final in the playoffs: the loss is an L
+    const playoff = JSON.parse(JSON.stringify(s0)); playoff.header.season.type = 3;
+    const playoffOt = decide(playoff).ot;
+    // no play-by-play: the status still says it went to overtime
+    const bare = JSON.parse(JSON.stringify(s0)); bare.plays = [];
+    const bareOt = decide(bare).ot;
+    // the plays miss PIT's goals: no winning goal to go by, so SJ's two goalies leave the loss unknown (PIT's only goalie keeps the win)
+    const gaps = JSON.parse(JSON.stringify(s)); gaps.plays = gaps.plays.filter(p => !(p.scoringPlay && p.team?.id === '16' && p.period.number < 4));
+    gaps.header.competitions[0].status.featuredAthletes = gaps.header.competitions[0].status.featuredAthletes.filter(f => !/Goalie$/.test(f.name));
+    const gapsDec = decide(gaps);
+    const gapped = [gapsDec.win?.name ?? null, gapsDec.loss?.name ?? null];
+    // around the winning goal: the same goalie named on both sides, a change in between, none named before it
+    const at = (order, gwg) => {
+      const m = { goalies:{ A:[{ id:'s', name:'Starter', toi:'30:00' }, { id:'r', name:'Reliever', toi:'30:00' }] },
+        plays:order.map(id => id === 'G' ? { kind:'goal', team:'B', players:[] } : { kind:'shot', team:'B', players:[{ role:'goalie', id }] }) };
+      return hockeyGoalieAt(m, 'A', order.indexOf('G'))?.name ?? null;
+    };
+    const around = { same:at(['s', 'G', 's', 'r']), change:at(['s', 'G', 'r']), noneBefore:at(['G', 'r']), finished:at(['s', 'r', 'G']) };
+    // the box score tags them
+    const g = eval(mk)(JSON.parse(JSON.stringify(s0))); g.state = 'post';
+    g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
+    const el = document.createElement('div'); el.innerHTML = renderBox(g);
+    const tags = [...el.querySelectorAll('.dec')].map(t => `${t.closest('td').querySelector('a, span').textContent} ${t.textContent}`);
+    view.s = null;
+    return { named, worked, relief:[relief.win.name, relief.loss.name, relief.ot], tags, around, playoffOt, bareOt, gapped };
+  }, [final, asGame()]);
+  const W = { id:'5188366', name:'Sergei Murashov', team:'16' }, L = { id:'4697394', name:'Yaroslav Askarov', team:'18' };
+  expect(r.named).toEqual({ win:W, loss:L, ot:true });
+  expect(r.worked).toEqual({ win:W, loss:L, ot:true });
+  expect(r.relief).toEqual(['Sergei Murashov', 'Relief Goalie', true]);
+  expect(r.tags).toEqual(['Y. Askarov OTL', 'S. Murashov W']);
+  // a goal names no goalie: with a change around it, or nobody named before it, it's left unknown until ESPN says
+  expect(r.playoffOt).toBe(false);
+  expect(r.bareOt).toBe(true);
+  expect(r.gapped).toEqual(['Sergei Murashov', null]);
+  expect(r.around).toEqual({ same:'Starter', change:null, noneBefore:null, finished:'Reliever' });
+});
+
+// Milestones after the final: career totals from before the game, whether or not ESPN has added tonight's game yet
+test('milestones after the final: career totals before tonight, and a relief goalie\'s 100th win', async ({ page }) => {
+  const r = await page.evaluate(async ([s0, mk]) => {
+    const g = eval(mk)(JSON.parse(JSON.stringify(s0))); g.state = 'post';
+    // ESPN's core feed, stubbed: a season of `games`, an event log of `played` games (tonight's included)
+    const real = window.getJSON, feed = { games:10, played:11, last:'401' };
+    const ev = (i, n) => ({ played:true, event:{ $ref:`https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/${i === n - 1 ? feed.last : '300' + i}?lang=en` } });
+    window.getJSON = async url => /\/eventlog/.test(url) ? { events:{ items:Array.from({ length:feed.played }, (_, i) => ev(i, feed.played)) } }
+      : { splits:{ categories:[{ stats:[{ name:'games', value:feed.games }] }] } };
+    const career = { games:233, wins:99, shutouts:9 }, tonight = { games:1, wins:1, shutouts:0 };
+    const notYet = await nhlCareerBefore('1', career, tonight, 2027, 2, '401');
+    feed.games = 11; const added = await nhlCareerBefore('1', { games:234, wins:100, shutouts:9 }, tonight, 2027, 2, '401');
+    const later = await nhlCareerBefore('1', career, tonight, 2027, 2, '40'); // an older final: he has played since
+    feed.games = 8; const unsure = await nhlCareerBefore('1', career, tonight, 2027, 2, '401');
+    window.getJSON = real;
+    // Murashov won tonight: 99 career wins before it
+    const m = hockeyGame(g), pit = '16', row = id => ({ id, name:'Sergei Murashov', pos:'G', vals:{ games:{ value:20 }, wins:{ value:12 } } });
+    g.nx = { playersDone:true, roster:{}, players:{ [pit]:{ goalkeeping:[row('5188366')] }, 18:{} }, career:{ 5188366:{ games:233, wins:99, shutouts:9 } } };
+    g.s.injuries = [];
+    const list = nhlMilestoneList(g).map(x => `${x.name}: ${x.text}`);
+    view.s = null;
+    // a final whose plays are missing: the box score's goals against still rule out a shutout
+    const bare = JSON.parse(JSON.stringify(s0)); bare.plays = [];
+    const gb = eval(mk)(bare); gb.state = 'post';
+    const noPlays = Object.values(nhlTonight(gb)).filter(x => 'shutouts' in x).map(x => x.shutouts);
+    return { notYet, added, later, unsure, list, tonight:nhlTonight(g)['5188366'], noPlays };
+  }, [final, asGame()]);
+  expect(r.notYet).toEqual({ games:233, wins:99, shutouts:9 });   // not added yet: as they are
+  expect(r.added).toEqual({ games:233, wins:99, shutouts:9 });    // added: tonight comes back out
+  expect(r.unsure).toBeNull();
+  expect(r.later).toBeNull();
+  expect(r.tonight).toMatchObject({ games:1, wins:1, shutouts:0 });
+  expect(r.noPlays).toEqual([0, 0]);
+  expect(r.list).toEqual(['Sergei Murashov: Reached 100 career wins tonight']); // 66 games from 300 is too far off to list
+});

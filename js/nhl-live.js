@@ -596,16 +596,24 @@ function nhlOnIce(g){
 // Career milestones within reach: games (every 100), goals (50), assists and points (100); goalies: games, wins (50), shutouts (10).
 const NHL_MS = { skater:[['games', 'games', 100], ['goals', 'goals', 50], ['assists', 'assists', 100], ['points', 'points', 100]],
                  goalie:[['games', 'games', 100], ['wins', 'wins', 50], ['shutouts', 'shutouts', 10]] };
-// Career milestones, counting this game: tonight's games played, goals, assists and points are added to the
-// career totals (fetched before the game ends, so they don't include it yet).
+// Career milestones, counting this game: tonight's games played, goals, assists and points, and after the final a
+// goalie's win (see hockeyDecision) and shutout, are added to the career totals (which are from before the game: see
+// loadNhlExtra).
 function nhlTonight(g){
   const out = {};
   if (g.state === 'pre') return out;
-  const m = hockeyGame(g);
+  const m = hockeyGame(g), d = hockeyDecision(m, g.state === 'post');
   for (const t of m?.teams || []) for (const [list, goalie] of [[m.skaters[t.id] || [], false], [m.goalies[t.id] || [], true]]) for (const a of list) {
     if (!a.toi || (goalie && !mins(a.toi))) continue; // no line yet, or a backup goalie who hasn't played
     const goals = a.g || 0, assists = a.a || 0;
     out[a.id] = { games:1, goals, assists, points:goals + assists, saves:a.sv || 0, shotsAgainst:a.sa || 0 };
+    if (goalie && d) {
+      // a shutout: the only goalie his team used, with no goals against in the box score (which leaves out the
+      // shootout) and none in the plays either; a missing goals-against isn't one
+      const alone = (m.goalies[t.id] || []).filter(x => mins(x.toi) > 0).length === 1;
+      const against = m.plays.filter(p => !p.shootout && p.kind === 'goal' && p.team && p.team !== t.id).length;
+      Object.assign(out[a.id], { wins:d.win?.id === a.id ? 1 : 0, shutouts:alone && a.ga === 0 && !against ? 1 : 0 });
+    }
   }
   return out;
 }
@@ -657,7 +665,6 @@ function nhlMilestoneList(g){
 }
 function nhlMilestones(g){
   const x = g.nx;
-  if (g.state === 'post' && !Object.keys(x?.career || {}).length) return ''; // after the game, only if career totals came in before it ended
   const list = nhlMilestoneList(g);
   if (!list.length) return x?.careerDone ? `<div class="box"><h3>Milestones</h3><div class="empty">No career milestones within ${MILESTONE_GAMES} games.</div></div>`
     : g.state === 'pre' ? `<div class="box"><h3>Milestones</h3><div class="empty">Checking career totals…</div></div>` : '';

@@ -251,15 +251,18 @@ async function loadNhlExtra(game, g, state){
   }
   if (!x.playersDone) return;
   if (game.tab === 'preview') loadNhlLeaderRanks(game, g).catch(e => console.warn(e.message));
-  // Career totals for upcoming milestones: everyone who has played this season
-  if (state !== 'post' && !x.careerStarted) {
+  // Career totals for upcoming milestones: everyone who has played this season, as they stood before tonight's game
+  // (milestones add tonight's numbers: nhlTonight). Before the final they can't include it; after it ESPN adds the
+  // game a while later (see nhlCareerBefore).
+  const postseason = Number(stype) === 3;
+  if (!x.careerStarted && !(state === 'post' && postseason)) {
     x.careerStarted = true;
+    const tonight = state === 'post' ? nhlTonight(g) : {};
     const ids = sides.flatMap(t => Object.values(x.players[t.id] || {}).flat().filter(p => (Number(p.vals.games?.value) || 0) > 0).map(p => p.id));
     runPool([...new Set(ids)], 8, async aid => {
       const d = await getJSON(`${NHL_CORE}/athletes/${aid}/statistics/0`);
-      const c = {};
-      for (const cat of d.splits?.categories || []) for (const st of cat.stats || []) if (!(st.name in c)) c[st.name] = st.value;
-      x.career[aid] = c;
+      const c = nhlCoreStats(d);
+      x.career[aid] = tonight[aid] ? await nhlCareerBefore(aid, c, tonight[aid], season, stype, id) : c;
     }).then(() => { x.careerDone = true; redraw(); });
   }
   if (x.started) return;
@@ -271,6 +274,23 @@ async function loadNhlExtra(game, g, state){
   }));
   x.done = true;
   redraw();
+}
+const nhlCoreStats = d => { const c = {}; for (const cat of d?.splits?.categories || []) for (const st of cat.stats || []) if (!(st.name in c)) c[st.name] = st.value; return c; };
+/* After a final, a player's career totals as they stood before the game. ESPN adds the game to its season and career
+   totals a while after the final. His season games in the same feed, against the games his event log says he played
+   (tonight's included), say whether it has: equal, and tonight comes back out; one short, and the totals are from
+   before the game already. Only for his latest game: an older final's totals include games he's played since. Anything
+   else, or a failed request: null (no milestones for him rather than wrong ones). */
+async function nhlCareerBefore(aid, career, tonight, season, stype, gameId){
+  try {
+    const [se, log] = await Promise.all([getJSON(`${NHL_CORE}/seasons/${season}/types/${stype}/athletes/${aid}/statistics/0`),
+      getJSON(`${NHL_CORE}/seasons/${season}/athletes/${aid}/eventlog?limit=200`)]);
+    const items = (log?.events?.items || []).filter(e => e.played), games = Number(nhlCoreStats(se).games), played = items.length;
+    if (!isFinite(games) || !played || !new RegExp(`/events/${gameId}(?:[/?]|$)`).test(items[played - 1].event?.$ref || '')) return null;
+    if (played === games + 1) return career;
+    if (played !== games) return null;
+    return Object.fromEntries(Object.entries(career).map(([k, v]) => [k, typeof v === 'number' && tonight[k] ? v - tonight[k] : v]));
+  } catch { return null; }
 }
 // Keep a season log shared across games. Only the caller's game determines the cutoff.
 const seasonGameLogs = new Map(), GAME_LOG_MS = 15*60e3;
