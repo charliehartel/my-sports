@@ -929,7 +929,8 @@ function teamBriefItems(o, league, id, newsItems = [], now = Date.now()){
     if (gap >= BRIEF_BREAK_DAYS && away >= 2) out.push({ kind:'game', w:58, lead:`${Math.round(gap)} days between games`, text:`next ${at(next)} ${oppName(next)}, ${fmtDay(next.date)}`, href:link(next) });
     else if (away <= 1.5) out.push({ kind:'game', w:44, lead:`Next ${at(next)} ${oppName(next)}`, text:when, href:link(next) });
   }
-  if (finals.length) {
+  // (not from a schedule kept after a failed refresh: the latest result may be missing)
+  if (finals.length && !o.schedDelayed) {
     const runs = [];
     for (const g of finals) { const r = result(g); if (runs.at(-1)?.r === r) runs.at(-1).n++; else runs.push({ r, n:1, end:g }); }
     const cur = runs.at(-1), prev = runs.at(-2), longest = Math.max(...runs.filter(x => x.r === cur.r).map(x => x.n));
@@ -941,8 +942,9 @@ function teamBriefItems(o, league, id, newsItems = [], now = Date.now()){
       out.push({ kind:'streak', w:47, lead:`${prev.r === 'W' ? 'Winning' : 'Losing'} streak over`, text:`${word.toLowerCase()} ${fmtDay(cur.end.date)} after ${prev.n} straight ${prev.r === 'W' ? 'wins' : 'losses'}`, href:link(cur.end) });
     }
   }
-  // A climb in the standings since the last look (kept a day or two: teamRaceMemory); else where the playoff race stands
-  const positions = o.race?.positions || [], moved = positions.find(p => o.moves?.[p.key]?.to < o.moves?.[p.key]?.from);
+  // A climb in the standings since the last look (kept a day or two: teamRaceMemory); else where the playoff race stands.
+  // Not from standings kept after a failed refresh.
+  const positions = o.standStale || o.standUnavailable ? [] : o.race?.positions || [], moved = positions.find(p => o.moves?.[p.key]?.to < o.moves?.[p.key]?.from);
   const race = positions.find(p => p.target) || positions.find(p => p.slot && p.key !== 'division');
   if (moved) {
     const move = o.moves[moved.key];
