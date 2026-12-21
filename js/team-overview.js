@@ -912,7 +912,9 @@ function teamBriefItems(o, league, id, newsItems = [], now = Date.now()){
   const opp = g => mine(g) === g.home ? g.away : g.home, at = g => mine(g) === g.away ? '@' : 'vs';
   const oppName = g => opp(g).short || opp(g).name, link = g => `#/g/${league}/${encodeURIComponent(g.id)}`;
   const live = games.find(g => g.state === 'in');
-  if (live) out.push({ kind:'game', w:100, lead:`Live ${at(live)} ${oppName(live)}`, text:`${mine(live).score ?? 0}–${opp(live).score ?? 0} · ${live.detail}`, href:link(live) });
+  // a score kept from before ESPN stopped answering says when it's from, like the schedule rows (srow)
+  if (live) out.push({ kind:'game', w:100, lead:`Live ${at(live)} ${oppName(live)}`, href:link(live),
+    text:`${mine(live).score ?? 0}–${opp(live).score ?? 0} · ${live.detail}${live.staleAt == null ? '' : ` · as of ${fmtTime(new Date(live.staleAt))}`}` });
   // Results, oldest first: W, L or T (an overtime loss is a loss). Only games played to a final: a canceled or
   // postponed game ESPN lists as over isn't a result (like isConfirmedFinal on the home cards).
   const played = g => g.state === 'post' && g.completed !== false && !/cancel|postpon|abandon|suspend/i.test(g.detail || '');

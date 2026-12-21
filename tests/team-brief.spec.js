@@ -38,7 +38,8 @@ test('team "Right now" picks the three heaviest things to know, one of each kind
     const staleInjury = show(teamBriefItems({ ...o, injuriesError:true }, 'nhl', '18', [], now)).some(x => /Askarov/.test(x));
     // a final without winner flags goes by the score
     const unflagged = show(teamBriefItems({ sched:[...finals, { ...finals[0], id:'u', date:new Date(now - day / 2), home:team('18', 'Sharks', 3, false), away:team('44', 'Opp', 1, false) }] }, 'nhl', '18', [], now));
-    return { base, brk, after, live, liveLong, canceled, players, staleInjury, unflagged };
+    const staleLive = show(teamBriefItems({ sched:[...finals, { ...next(0), state:'in', staleAt:now - 600e3, date:new Date(now - 3600e3), detail:'2nd 10:12', home:team('22', 'Kraken', 1, false), away:team('18', 'Sharks', 2, false) }] }, 'nhl', '18', [], now))[0];
+    return { base, brk, after, live, liveLong, canceled, players, staleInjury, unflagged, staleLive, asOf:fmtTime(new Date(now - 600e3)) };
   });
   expect(r.base).toEqual(['Won 5 straight — their longest run this season', 'Macklin Celebrini — 12-game point streak',
     'Yaroslav Askarov (G) — Injured reserve · Hand · expected back Dec 28 · 1 more new on the injury report']);
@@ -51,5 +52,6 @@ test('team "Right now" picks the three heaviest things to know, one of each kind
   expect(r.canceled[0]).toMatch(/^Won 5 straight/);
   expect(r.staleInjury).toBe(false);
   expect(r.unflagged[0]).toMatch(/^Won 6 straight/);
+  expect(r.staleLive).toBe(`Live @ Kraken — 2–1 · 2nd 10:12 · as of ${r.asOf}`);
   expect(r.players).toEqual({ eligible:'Tom Cold — no points in 4 straight', failed:null, lastSeason:null, older:null });
 });
