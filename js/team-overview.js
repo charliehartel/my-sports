@@ -913,8 +913,10 @@ function teamBriefItems(o, league, id, newsItems = [], now = Date.now()){
   const oppName = g => opp(g).short || opp(g).name, link = g => `#/g/${league}/${encodeURIComponent(g.id)}`;
   const live = games.find(g => g.state === 'in');
   if (live) out.push({ kind:'game', w:100, lead:`Live ${at(live)} ${oppName(live)}`, text:`${mine(live).score ?? 0}–${opp(live).score ?? 0} · ${live.detail}`, href:link(live) });
-  // Results, oldest first: W, L or T (an overtime loss is a loss)
-  const finals = games.filter(g => g.state === 'post' && mine(g).score != null && opp(g).score != null).sort((a, b) => a.date - b.date);
+  // Results, oldest first: W, L or T (an overtime loss is a loss). Only games played to a final: a canceled or
+  // postponed game ESPN lists as over isn't a result (like isConfirmedFinal on the home cards).
+  const played = g => g.state === 'post' && g.completed !== false && !/cancel|postpon|abandon|suspend/i.test(g.detail || '');
+  const finals = games.filter(g => played(g) && mine(g).score != null && opp(g).score != null).sort((a, b) => a.date - b.date);
   const result = g => mine(g).winner ? 'W' : opp(g).winner ? 'L' : 'T';
   const next = games.filter(g => g.state === 'pre' && g.date > now).sort((a, b) => a.date - b.date)[0];
   if (!live && next) {

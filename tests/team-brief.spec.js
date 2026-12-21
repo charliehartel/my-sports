@@ -27,7 +27,9 @@ test('team "Right now" picks the three heaviest things to know, one of each kind
     // a live game still comes first after a very long streak
     const long = [...'W'.repeat(20)].map((r, i) => ({ ...finals[0], id:'w' + i, date:new Date(now - (20 - i) * day), home:team('18', 'Sharks', 3, true), away:team('5', 'Opp', 1, false) }));
     const liveLong = show(teamBriefItems({ sched:[...long, { ...next(0), state:'in', date:new Date(now - 3600e3), detail:'1st 5:00', home:team('22', 'Kraken', 0, false), away:team('18', 'Sharks', 0, false) }] }, 'nhl', '18', [], now));
-    return { base, brk, after, live, liveLong };
+    // a canceled game listed as over, with placeholder scores, doesn't end the run
+    const canceled = show(teamBriefItems({ sched:[...finals, { ...finals[0], id:'c', detail:'Canceled', completed:false, date:new Date(now - day / 2), home:team('18', 'Sharks', 0, false), away:team('66', 'Opp', 0, false) }] }, 'nhl', '18', [], now));
+    return { base, brk, after, live, liveLong, canceled };
   });
   expect(r.base).toEqual(['Won 5 straight — their longest run this season', 'Macklin Celebrini — 12-game point streak',
     'Yaroslav Askarov (G) — Injured reserve · Hand · expected back Dec 28 · 1 more new on the injury report']);
@@ -37,4 +39,5 @@ test('team "Right now" picks the three heaviest things to know, one of each kind
   expect(r.live[0]).toMatch(/^Live @ Kraken — 2–1 · 2nd 10:12$/);
   expect(r.liveLong[0]).toMatch(/^Live @ Kraken/);
   expect(r.liveLong[1]).toMatch(/^Won 20 straight/);
+  expect(r.canceled[0]).toMatch(/^Won 5 straight/);
 });
