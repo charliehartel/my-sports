@@ -436,7 +436,11 @@ function loadSoccerCardForm(g, id){
   });
 }
 // Games in a scoreboard record ("1-1-0", "14-18-3", "10-5"), or null
-const recordGames = rec => /^\d+(?:-\d+)+$/.test(String(rec || '').trim()) ? String(rec).trim().split('-').reduce((n, x) => n + Number(x), 0) : null;
+// Games in a scoreboard record: "14-18-3" → 35. ESPN's hockey records also carry points ("18-18-3, 39 PTS"), which don't count.
+const recordGames = rec => {
+  const m = String(rec || '').trim().match(/^(\d+(?:-\d+)+)(?:\s*[,·]\s*\d+\s*PTS)?$/i);
+  return m ? m[1].split('-').reduce((n, x) => n + Number(x), 0) : null;
+};
 const CARD_STANDINGS_LAG_MS = 60e3, CARD_GAME_LENGTH_MS = 3 * 3600e3;
 // Standings behind a finished game: the scoreboard's record already counts it and the standings don't yet (ESPN
 // updates standings after the final, sometimes much later). Without a record, standings fetched before the game
