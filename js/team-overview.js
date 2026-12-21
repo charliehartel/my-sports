@@ -952,9 +952,10 @@ function teamBriefItems(o, league, id, newsItems = [], now = Date.now()){
   const streak = (current ? ps.rows || [] : []).flatMap(r => r.streaks.filter(s => s.n >= 3).map(s => ({ r, s })))
     .sort((a, b) => b.s.hot - a.s.hot || b.s.n - a.s.n)[0];
   if (streak) out.push({ kind:'player', w:(streak.s.hot ? 36 : 28) + Math.min(streak.s.n, 15), lead:streak.r.name, text:streak.s.text, player:streak.r.id });
-  // A new injury: reported in the last few days; a season leader or a player who's out matters most
+  // A new injury: reported in the last few days; a season leader or a player who's out matters most. Not from a report
+  // kept after a failed refresh (he may have been cleared since).
   const leaders = new Set((o.leaders || []).map(l => String(l.id)));
-  const fresh = (o.injuries || []).filter(r => r.date && now - Date.parse(r.date) <= BRIEF_INJURY_DAYS * 864e5 && now >= Date.parse(r.date) - 864e5)
+  const fresh = (o.injuriesError ? [] : o.injuries || []).filter(r => r.date && now - Date.parse(r.date) <= BRIEF_INJURY_DAYS * 864e5 && now >= Date.parse(r.date) - 864e5)
     .map(r => ({ r, w:(leaders.has(String(r.id)) ? 52 : r.grp === 'ir' || r.grp === 'out' ? 46 : 26) }))
     .sort((a, b) => b.w - a.w || Date.parse(b.r.date) - Date.parse(a.r.date));
   if (fresh.length) {
