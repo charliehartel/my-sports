@@ -84,22 +84,60 @@ test('play features, Gamecast and Summary dispatch through the sport adapter, no
   expect(found).toEqual([]);
 });
 
-// Step 4 (#90): a game's data travels with it. Loaders are given the game they load for; renderers get its context
-// (gameCtx(game)) and nothing else. Only the page's own drivers use the global view: the router, the timers, showGame
-// and isCurrentGame. (pwhlFeed's own parameter is called view: HockeyTech's word for a feed.)
-test('only the page drivers use the global view', () => {
+// Step 4 (#90): a page's data travels with it. Loaders are given the page they load for; renderers get the page (or a
+// game's context, gameCtx(game)) and nothing else. Only the pages' own drivers use the globals for the page on screen:
+// view (a game), tview (a team), lview (a league), pview (a player). (pwhlFeed's own parameter is called view:
+// HockeyTech's word for a feed.)
+test('only the page drivers use the globals for the page on screen', () => {
   const fs = require('fs'), path = require('path'), dir = path.join(__dirname, '..', 'js');
-  const DRIVERS = ['tickLive', 'tickBreak', 'isCurrentGame', 'showGame'], uses = [];
+  const DRIVERS = {
+    'game.js':['view', 'tickLive', 'tickBreak', 'isCurrentGame', 'showGame'],
+    'team.js':['tview', 'showTeam', 'loadTeamHeader'],
+    'team-overview.js':['setInterval', 'loadTeamAltColor', 'renderTeam'], // the evening rookie refresh; a late team color; the check it's on screen
+    'team-stats.js':['wireTeam', 'loadLast10'],
+    'league.js':['lview', 'showLeague'],
+    'player.js':['pview', 'showPlayer'],
+    'pwhl.js':['pwhlFeed'],
+  };
+  const uses = [];
   for (const f of fs.readdirSync(dir).filter(f => !['router.js', 'changelog.js'].includes(f))) {
-    let fn = '';
+    let fn = '', comment = false;
     fs.readFileSync(path.join(dir, f), 'utf8').split('\n').forEach((line, i) => {
-      fn = line.match(/^(?:async )?function (\w+)/)?.[1] || line.match(/^const (\w+) =/)?.[1] || fn;
-      const code = line.replace(/^\s*(\/\/|\*).*/, '').replace(/\s\/\/ .*/, '');
-      if (/\bview\.\w|= view\b(?! ===)|\(view[,)]/.test(code) && !(f === 'game.js' && DRIVERS.includes(fn))
-        && !(f === 'pwhl.js' && fn === 'pwhlFeed')) uses.push(`${f}:${i + 1} ${fn}`);
+      fn = line.match(/^(?:async )?function (\w+)/)?.[1] || line.match(/^(?:const|let) (\w+) =/)?.[1] || line.match(/^(setInterval)\(/)?.[1] || fn;
+      if (/^\s*\/\*/.test(line)) comment = true;
+      const code = comment ? '' : line.replace(/^\s*\/\/.*/, '').replace(/\s\/\/ .*/, '');
+      if (/\*\//.test(line)) comment = false;
+      if (/\bview\.\w|= view\b(?! ===)|\(view[,)]|\b[tlp]view\b/.test(code) && !DRIVERS[f]?.includes(fn)) uses.push(`${f}:${i + 1} ${fn}`);
     });
   }
   expect(uses).toEqual([]);
+});
+
+test('a team page draws from its own data, whatever page is on screen', async ({ page }) => {
+  await page.route(/espn\.com/, r => r.fulfill({ json:{ events:[] } }));
+  await page.goto('/?view=bayarea#/changelog');
+  await page.waitForFunction(() => typeof renderTeamOverview === 'function');
+  const r = await page.evaluate(() => {
+    const mk = (league, id, tag) => {
+      const side = (id, name, score, winner) => ({ id, name, short:name, abbr:name.slice(0, 3), score, winner });
+      const sched = [{ id:'1' + id, league, state:'post', completed:true, date:new Date(Date.now() - 864e5), detail:'Final', home:side(id, tag, 3, true), away:side('99', tag + ' Rival', 1, false) }];
+      const stat = (name, value) => ({ name, value, displayValue:String(value) });
+      const row = (id, name) => ({ team:{ id, displayName:name, abbreviation:name.slice(0, 3) }, stats:[stat('wins', 10), stat('losses', 5), stat('points', 20), stat('gamesPlayed', 15)] });
+      const info = { id, displayName:tag, abbreviation:tag.slice(0, 3) };
+      const leader = { athlete:{ id:'7', displayName:tag + ' Star', shortName:tag + ' Star' }, statistics:[{ stats:[stat('goals', 9), stat('points', 20), stat('games', 15)] }] };
+      return { league, id, info, tab:'stats', sched, schedCurrent:2027, season:2027, statSeason:2027, statCurrent:2027, stype:2, showAll:null, sort:null, cat:null, allCols:false, note:tag,
+        stats:{ results:{ stats:{ categories:[] } } }, players:{ results:[{ name:'team', displayName:'Skaters', leaders:[leader] }] },
+        stand:{ children:[{ name:'West', children:[{ name:'Pacific', standings:{ entries:[row(id, tag)] } }] }] }, standSeason:2027, standCurrent:2027,
+        overview:{ id, league, info, sched, injuries:[{ id:'8', name:tag + ' Hurt', pos:'C', status:'Out', grp:'out', injury:'Knee', back:'', date:new Date().toISOString() }], leaders:[], playerStreaks:{ rows:[{ id:'7', name:tag + ' Star', pos:'C', streaks:[{ hot:true, n:5, text:'goals in 5', stats:[] }] }] } } };
+    };
+    const draw = team => { settlePlayerTable(team); return [renderTeamOverview, renderTeamSchedule, renderTeamStatsPage, renderStandings].map(f => f(team)).join('\n'); };
+    const sharks = mk('nhl', '18', 'Mine'), alone = draw(sharks);
+    tview = mk('nba', '9', 'Other'); tview.sort = { key:'_name', dir:'asc' }; tview.allCols = true;
+    const beside = draw(sharks), before = document.querySelector('#app').innerHTML;
+    renderTeam(sharks); // not the page on screen: not drawn
+    return { same:alone === beside, leaked:/Other/.test(beside), own:/Mine Star/.test(beside) && /Mine Hurt/.test(beside) && /Mine Rival/.test(beside), undrawn:document.querySelector('#app').innerHTML === before };
+  });
+  expect(r).toEqual({ same:true, leaked:false, own:true, undrawn:true });
 });
 
 test('a game draws from its own data and selections, whatever game is on screen', async ({ page }) => {

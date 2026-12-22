@@ -766,12 +766,10 @@ test('NWSL: one league table with the playoff line after 8th, its own labels, ro
     const entries = Array.from({ length: 16 }, (_, k) => team(k + 1, 60 - 3 * k, 18 - k, 20 - k));
     entries[2] = team(3, 50, 16, 5); entries[3] = team(4, 50, 15, 9);
     const d = { name: 'NWSL', children: [{ name: 'NWSL Regular Season', standings: { entries } }] };
-    const saved = tview;
     // loadStandings wraps a league with no conferences as one group holding one table
-    tview = { ...tview, league: 'usa.nwsl', id: '16', sview: 'league', stand: { ...d, children: d.children.map(c => ({ ...c, children: [{ name: c.name, standings: c.standings }] })) } };
+    const nwsl = { league: 'usa.nwsl', id: '16', sview: 'league', stand: { ...d, children: d.children.map(c => ({ ...c, children: [{ name: c.name, standings: c.standings }] })) } };
     const el = document.createElement('div');
-    el.innerHTML = renderStandings();
-    tview = saved;
+    el.innerHTML = renderStandings(nwsl);
     const out = { tables: el.querySelectorAll('table.stand').length, cuts: [...el.querySelectorAll('table.stand tr.cut')].map(x => x.dataset.cut),
       chips: el.querySelectorAll('[data-sview]').length, note: el.querySelector('.panel .note')?.textContent || '',
       order: [...el.querySelectorAll('table.stand tbody tr .tlink')].slice(0, 5).map(a => a.getAttribute('href')),
@@ -806,11 +804,9 @@ test('MLS standings: each conference table shows the playoff and wild-card cutof
     const team = i => ({ team: { id: String(i), abbreviation: `T${i}`, displayName: `Team ${i}` },
       stats: [{ name: 'points', value: 60 - i }, { name: 'wins', value: 20 - i }, { name: 'losses', value: i }, { name: 'gamesPlayed', value: 34 }] });
     const conf = (name, from) => ({ name, children: [{ name, standings: { entries: Array.from({ length: 12 }, (_, k) => team(from + k)) } }] });
-    const saved = tview;
-    tview = { ...tview, league: 'usa.1', id: '1', sview: 'division', stand: { name: 'MLS', children: [conf('Western Conference', 1), conf('Eastern Conference', 21)] } };
+    const mls = { league: 'usa.1', id: '1', sview: 'division', stand: { name: 'MLS', children: [conf('Western Conference', 1), conf('Eastern Conference', 21)] } };
     const el = document.createElement('div');
-    el.innerHTML = renderStandings();
-    tview = saved;
+    el.innerHTML = renderStandings(mls);
     return { cuts: el.querySelectorAll('table.stand tr.cut').length, note: el.querySelector('.panel .note')?.textContent || '' };
   });
   expect(r.cuts).toBe(4); // after 7th (playoffs) and 9th (wild card), in both conferences

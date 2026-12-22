@@ -613,6 +613,6 @@ function renderHome(){
     ${waiting ? '<div class="loading">Loading scores and schedules…</div>' : ''}
     ${VIEW.news ? `<div id="home-news">${newsBlock({ team:filter === 'all' ? null : filter, limit:homeNewsLimit, home:true })}</div>` : ''}`;
   if (VIEW.news) loadNews();
-  wireNews();
+  wireNews(renderHome);
   $('#app').querySelectorAll('[data-filter]').forEach(el => el.onclick = () => { store.set(FILTER_KEY, el.dataset.filter); renderHome(); });
 }

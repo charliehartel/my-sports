@@ -45,11 +45,11 @@
      playerStreaks(league, { games, has, add, addRole }), his streaks from his game log (has: the log's stat names;
                           add(appearances, runs); addRole(role, appearances): the px rules for a role)
      Team and home pages:
-     teamTiles({ S, O, pp, v, d, fix, add }), the Team Stats tab's headline tiles (S, O: the team's and opponents' stats
+     teamTiles({ team, S, O, pp, v, d, fix, add }), the Team Stats tab's headline tiles (S, O: the team's and opponents' stats
                           by category; v/d: value/display; add(label, value, tip))
      pointsFromSchedule,  true: points for and against per game come from the team's schedule (ESPN's basketball stats
                           don't have points allowed)
-     loadTeamStats(team, active), teamStatsPage(), optional: the sport's own Team Stats tab (soccer, from standings and lineups)
+     loadTeamStats(team, active), teamStatsPage(team), optional: the sport's own Team Stats tab (soccer, from standings and lineups)
      cardForm,            true: game cards show recent form (W-D-L) from match results, and no winning-streak flame
      The game page's tables:
      box:                 the box score: own(g) (the sport's own tab: soccer's lineups), teams(g, teams) (which teams
@@ -300,13 +300,13 @@ const SPORT_ADAPTERS = {
     streakCandidates:(league, players) => [...nhlScorers(players).slice(0, 8).map((p, i) => ({ p, rank:i + 1 })), ...nhlGoaliesWithGames(players).map(p => ({ p, goalie:true }))],
     streakRows:(log, c) => nhlStreaksFor(log, c.goalie, c.rank),
     // NHL: values and league ranks from every team's season stats (1st = best; for allowed, against and PIM, 1st = fewest)
-    teamTiles:({ S, O, pp, v, d, fix, add, tiles }) => {
-      const lg = tview.nhlL, me = lg?.[String(tview.id)];
+    teamTiles:({ team, S, O, pp, v, d, fix, add, tiles }) => {
+      const lg = team.nhlL, me = lg?.[String(team.id)];
       const gp = v(S, 'general', 'games'), own = me || {
         gpg:v(S, 'offensive', 'goals') / gp, gaa:v(S, 'defensive', 'avgGoalsAgainst'), diff:v(S, 'offensive', 'goals') - v(S, 'defensive', 'goalsAgainst'),
         spg:v(S, 'offensive', 'shotsTotal') / gp, sapg:v(S, 'defensive', 'shotsAgainst') / gp, sh:v(S, 'offensive', 'shootingPct'), sv:v(S, 'defensive', 'savePct'),
         pp:v(S, 'offensive', 'powerPlayPct'), pk:v(S, 'defensive', 'penaltyKillPct'), fo:v(S, 'offensive', 'faceoffPercent'), pim:v(S, 'penalties', 'penaltyMinutes') / gp };
-      const t = (label, k, value, tip = '') => { if (value != null && value !== '' && !/NaN|undefined/.test(String(value))) tiles.push({ label, value, tip, rk:nhlRank(lg, tview.id, k) }); };
+      const t = (label, k, value, tip = '') => { if (value != null && value !== '' && !/NaN|undefined/.test(String(value))) tiles.push({ label, value, tip, rk:nhlRank(lg, team.id, k) }); };
       t('Goals / game', 'gpg', fix(own.gpg, 2));
       t('Allowed / game', 'gaa', fix(own.gaa, 2));
       t('Goal diff', 'diff', own.diff == null || !isFinite(own.diff) ? null : (own.diff > 0 ? '+' : '') + Math.round(own.diff));
@@ -359,7 +359,7 @@ const SPORT_ADAPTERS = {
     teamStats:{ own:(g, a, h, vars) => soccerTeamStats(g, a, h, vars) },
     cardForm:true,
     loadTeamStats:(team, active) => loadSoccerStats(team, active),
-    teamStatsPage:() => renderSoccerStats(),
+    teamStatsPage:team => renderSoccerStats(team),
     playerStreaks:(league, { games, add }) => add(games, soccerAppearanceStreaks(games.map(g => ({ goals:PX_N(g, 'totalGoals'), assists:PX_N(g, 'goalAssists') })))),
     gamecastLive:g => [soccerInsights(g)],
     summaryTop:g => [soccerInsights(g)],

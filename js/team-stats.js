@@ -4,41 +4,41 @@ function statIndex(cats){
   for (const c of cats || []) for (const s of c.stats || []) (ix[c.name] ||= {})[s.name] = s;
   return ix;
 }
-function teamTiles(){
-  const r = tview.stats?.results || {};
+function teamTiles(team){
+  const r = team.stats?.results || {};
   const S = statIndex(r.stats?.categories), O = statIndex(r.opponent);
-  const pp = tview.stats?.pointsPerGame;
+  const pp = team.stats?.pointsPerGame;
   const v = (ix, c, n) => ix[c]?.[n]?.value;
   const d = (ix, c, n) => ix[c]?.[n]?.displayValue;
   const fix = (x, n=1) => x == null || !isFinite(x) ? null : x.toFixed(n);
-  const L = tview.league, tiles = [];
+  const L = team.league, tiles = [];
   const add = (label, value, tip='') => { if (value != null && value !== '') tiles.push({ label, value, tip }); };
-  sportOrDefaults(L).teamTiles({ S, O, pp, v, d, fix, add, tiles });
+  sportOrDefaults(L).teamTiles({ team, S, O, pp, v, d, fix, add, tiles });
   return tiles;
 }
-function renderTeamStatsPage(){
-  const own = sportOrDefaults(tview.league).teamStatsPage;
-  if (own) return own();
-  const r = tview.stats?.results || {};
+function renderTeamStatsPage(team){
+  const own = sportOrDefaults(team.league).teamStatsPage;
+  if (own) return own(team);
+  const r = team.stats?.results || {};
   const cats = r.stats?.categories || [];
   const opp = statIndex(r.opponent);
-  const tiles = teamTiles();
-  const toolbar = `<div class="toolbar">${seasonSelect(tview.statCurrent, tview.statSeason)}
-    <span class="pchips" style="margin:0">${[[2, 'Regular season'], [3, 'Playoffs']].map(([v, l]) => `<button class="chip" data-stype="${v}" aria-pressed="${tview.stype === v}">${l}</button>`).join('')}</span></div>${tview.note ? `<div class="note" style="margin:0 0 12px">${esc(tview.note)}</div>` : ''}`;
-  const overall = leagueOf(tview.league).leagueRanks === 'nbaStats' ? nbaOverall() : `<div class="box"><h3>Overall <span class="sub">${esc(seasonLabel(tview.league, tview.statSeason))} ${tview.stype === 3 ? 'playoffs' : 'regular season'}</span></h3>
+  const tiles = teamTiles(team);
+  const toolbar = `<div class="toolbar">${seasonSelect(team.statCurrent, team.statSeason, team.league)}
+    <span class="pchips" style="margin:0">${[[2, 'Regular season'], [3, 'Playoffs']].map(([v, l]) => `<button class="chip" data-stype="${v}" aria-pressed="${team.stype === v}">${l}</button>`).join('')}</span></div>${team.note ? `<div class="note" style="margin:0 0 12px">${esc(team.note)}</div>` : ''}`;
+  const overall = leagueOf(team.league).leagueRanks === 'nbaStats' ? nbaOverall(team) : `<div class="box"><h3>Overall <span class="sub">${esc(seasonLabel(team.league, team.statSeason))} ${team.stype === 3 ? 'playoffs' : 'regular season'}</span></h3>
     ${tiles.length ? `<div class="tiles">${tiles.map(t => t.rk ? rankTile(t.label, t.value, t.rk, t.tip) : `<div class="tile" title="${esc(t.tip)}"><div class="tv num">${esc(t.value)}</div><div class="tl">${esc(t.label)}</div></div>`).join('')}</div>` : '<div class="empty">No team stats yet.</div>'}
-    ${tiles.some(t => t.rk) ? `<div class="note">Ranks are among all ${Object.keys(tview.nhlL || {}).length} NHL teams; for goals allowed, shots against and penalty minutes, 1st is the fewest.</div>` : ''}
+    ${tiles.some(t => t.rk) ? `<div class="note">Ranks are among all ${Object.keys(team.nhlL || {}).length} NHL teams; for goals allowed, shots against and penalty minutes, 1st is the fewest.</div>` : ''}
     </div>`;
   const all = cats.length ? `<div class="box"><h3>All team stats <span class="sub">tap a category</span></h3>${cats.map(c => {
       const rows = (c.stats || []).filter(s => s.displayValue !== undefined && !/^(teamGamesPlayed|gamesPlayed|gamesStarted|isQualified)$/.test(s.name));
       if (!rows.length) return '';
       const hasOpp = !!opp[c.name];
       return `<details class="drive acc"><summary><div class="res">${esc(c.displayName || c.name)}</div><span class="small">${rows.length} stats</span></summary>
-        <div class="tablewrap" style="margin:0 12px 12px"><table><thead><tr><th>Stat</th><th>${esc(tview.info.abbreviation)}</th>${hasOpp ? '<th>Opponents</th>' : ''}</tr></thead><tbody>
+        <div class="tablewrap" style="margin:0 12px 12px"><table><thead><tr><th>Stat</th><th>${esc(team.info.abbreviation)}</th>${hasOpp ? '<th>Opponents</th>' : ''}</tr></thead><tbody>
         ${rows.map(s => `<tr><td title="${esc(s.description || '')}">${esc(s.displayName || s.name)}</td><td>${esc(s.displayValue)}</td>${hasOpp ? `<td>${esc(opp[c.name]?.[s.name]?.displayValue ?? '')}</td>` : ''}</tr>`).join('')}
         </tbody></table></div></details>`;
     }).join('')}</div>` : '';
-  return toolbar + overall + renderPlayerStats() + all;
+  return toolbar + overall + renderPlayerStats(team) + all;
 }
 function playerRows(cat){
   return (cat.leaders || []).map(l => {
@@ -47,15 +47,25 @@ function playerRows(cat){
     return { id:l.athlete?.id, name:l.athlete?.displayName || '', short:l.athlete?.shortName || l.athlete?.displayName || '', pos:l.athlete?.position?.abbreviation || '', vals };
   });
 }
-function playerColumns(cat, rows){
-  const L = tview.league;
-  if (tview.allCols) {
+const playerCats = team => (team.players?.results || []).filter(c => (c.leaders || []).length);
+const playerCat = (team, cats) => cats.find(c => c.name === team.cat) || cats[0];
+// Before the player table is drawn: a category without a curated set of columns shows every stat, and until a column is
+// tapped the table is sorted by ESPN's choice for the category, else the second column
+function settlePlayerTable(team){
+  const cat = playerCat(team, playerCats(team));
+  if (!cat || sportOrDefaults(team.league).teamStatsPage) return;
+  if (!PLAYER_COLS[SPORT[team.league]]?.[cat.name]) team.allCols = true;
+  if (team.sort) return;
+  const cols = playerColumns(team, cat, playerRows(cat)), [k, dir] = String(cat.sort || '').split(':');
+  team.sort = cols.some(c => c.key === k) ? { key:k, dir:dir || 'desc' } : { key:cols[1]?.key || cols[0]?.key, dir:'desc' };
+}
+function playerColumns(team, cat, rows){
+  const spec = PLAYER_COLS[SPORT[team.league]]?.[cat.name];
+  if (team.allCols || !spec) {
     const seen = new Map();
     rows.forEach(r => Object.values(r.vals).forEach(s => { if (!seen.has(s.name) && !/^(isQualified|teamGamesPlayed)$/.test(s.name)) seen.set(s.name, { key:s.name, label:s.abbreviation || s.shortDisplayName || s.name, tip:s.displayName || s.description || '' }); }));
     return [...seen.values()];
   }
-  const spec = PLAYER_COLS[SPORT[L]]?.[cat.name];
-  if (!spec) { tview.allCols = true; return playerColumns(cat, rows); }
   return spec.map(x => {
     const [k, label] = x.split(':');
     if (k.startsWith('=')) { const d = DERIVED[k.slice(1)]; return { key:k, label, tip:d.tip, derived:d }; }
@@ -73,17 +83,13 @@ function cellValue(r, c){
   const s = r.vals[c.key];
   return s ? { v:typeof s.value === 'number' ? s.value : num(s.displayValue), d:s.displayValue } : { v:null, d:'–' };
 }
-function renderPlayerStats(){
-  const cats = (tview.players?.results || []).filter(c => (c.leaders || []).length);
-  if (!cats.length) return `<div class="box"><h3>Individual</h3><div class="empty">No player stats for this ${tview.stype === 3 ? 'postseason' : 'season'}${tview.stype === 3 ? ' (they may not have made the playoffs)' : ' yet'}.</div></div>`;
-  const cat = cats.find(c => c.name === tview.cat) || cats[0];
+function renderPlayerStats(team){
+  const cats = playerCats(team);
+  if (!cats.length) return `<div class="box"><h3>Individual</h3><div class="empty">No player stats for this ${team.stype === 3 ? 'postseason' : 'season'}${team.stype === 3 ? ' (they may not have made the playoffs)' : ' yet'}.</div></div>`;
+  const cat = playerCat(team, cats);
   const rows = playerRows(cat);
-  const cols = playerColumns(cat, rows);
-  if (!tview.sort) {
-    const [k, dir] = String(cat.sort || '').split(':');
-    tview.sort = cols.some(c => c.key === k) ? { key:k, dir:dir || 'desc' } : { key:cols[1]?.key || cols[0]?.key, dir:'desc' };
-  }
-  const { key, dir } = tview.sort;
+  const cols = playerColumns(team, cat, rows);
+  const { key, dir } = team.sort;
   const sorted = [...rows].sort((a, b) => {
     if (key === '_name') return dir === 'asc' ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name);
     const c = cols.find(x => x.key === key);
@@ -97,14 +103,15 @@ function renderPlayerStats(){
   const aria = k => k === key ? (dir === 'asc' ? 'ascending' : 'descending') : 'none';
   const head = `<tr><th aria-sort="${aria('_name')}"><button class="sortbtn" data-sort="_name">Player${arrow('_name')}</button></th>${cols.map(c =>
     `<th aria-sort="${aria(c.key)}" title="${esc(c.tip)}"><button class="sortbtn${c.key === key ? ' on' : ''}" data-sort="${esc(c.key)}">${esc(c.label)}${arrow(c.key)}</button></th>`).join('')}</tr>`;
-  const body = sorted.map(r => `<tr><td class="pl">${playerLink(tview.league, r.id, esc(r.short))}<span class="pos">${esc(r.pos)}</span></td>${cols.map(c => `<td class="${c.key === key ? 'sorted' : ''}">${esc(cellValue(r, c).d)}</td>`).join('')}</tr>`).join('');
+  const body = sorted.map(r => `<tr><td class="pl">${playerLink(team.league, r.id, esc(r.short))}<span class="pos">${esc(r.pos)}</span></td>${cols.map(c => `<td class="${c.key === key ? 'sorted' : ''}">${esc(cellValue(r, c).d)}</td>`).join('')}</tr>`).join('');
   const chips = cats.length > 1 ? `<div class="pchips">${cats.map(c => `<button class="chip" data-cat="${esc(c.name)}" aria-pressed="${c.name === cat.name}">${esc(CAT_LABEL[c.name] || c.displayName)}</button>`).join('')}</div>` : '';
   const derivedUsed = cols.filter(c => c.derived);
   return `<div class="box"><h3>Individual <span class="sub">tap a column to sort</span></h3>${chips}
-    <div class="toolbar" style="margin:0 0 8px"><label class="small"><input type="checkbox" data-allcols ${tview.allCols ? 'checked' : ''}> Show every stat</label></div>
+    <div class="toolbar" style="margin:0 0 8px"><label class="small"><input type="checkbox" data-allcols ${team.allCols ? 'checked' : ''}> Show every stat</label></div>
     <div class="tablewrap"><table class="ptable"><thead>${head}</thead><tbody>${body}</tbody></table></div>
     ${derivedUsed.length ? `<div class="note">${derivedUsed.map(c => `${esc(c.label)}: ${esc(c.derived.tip)}`).join(' · ')}. Calculated from season totals.</div>` : ''}</div>`;
 }
+// The handlers act on the page as it is when tapped (tview): a refresh may have replaced the one that drew them
 function wireTeam(){
   const rookies = $('.rookie-leaders');
   if (rookies) rookies.ontoggle = () => { if (rookies.isConnected) tview.rookieLeadersOpen = rookies.open; };
@@ -115,8 +122,8 @@ function wireTeam(){
     chart.querySelectorAll('.rc-bar').forEach(bar => { bar.onmouseenter = bar.onfocus = () => { tip.textContent = bar.dataset.tip; }; });
     chart.querySelector('svg').onmouseleave = () => { tip.innerHTML = '&nbsp;'; };
   });
-  app.querySelectorAll('[data-showall]').forEach(b => b.onclick = () => { tview.showAll = { ...(tview.showAll || {}), [b.dataset.showall]:!tview.showAll?.[b.dataset.showall] }; renderTeam(); });
-  app.querySelectorAll('[data-sview]').forEach(b => b.onclick = () => { tview.sview = b.dataset.sview; store.set('standView', tview.sview); renderTeam(); });
+  app.querySelectorAll('[data-showall]').forEach(b => b.onclick = () => { tview.showAll = { ...(tview.showAll || {}), [b.dataset.showall]:!tview.showAll?.[b.dataset.showall] }; renderTeam(tview); });
+  app.querySelectorAll('[data-sview]').forEach(b => b.onclick = () => { tview.sview = b.dataset.sview; store.set('standView', tview.sview); renderTeam(tview); });
   app.querySelectorAll('[data-season]').forEach(s => s.onchange = () => {
     const y = Number(s.value);
     if (tview.tab === 'standings') { tview.standSeason = y; tview.stand = null; }
@@ -126,18 +133,18 @@ function wireTeam(){
   });
   app.querySelectorAll('[data-rmode]').forEach(b => b.onclick = () => {
     tview.rmode = b.dataset.rmode;
-    if (tview.rmode === 'last10') loadLast10();
-    renderTeam();
+    if (tview.rmode === 'last10') loadLast10(tview);
+    renderTeam(tview);
   });
   app.querySelectorAll('[data-stype]').forEach(b => b.onclick = () => { tview.stype = Number(b.dataset.stype); tview.sort = null; showTeam(tview.league, tview.id, 'stats'); });
-  app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { tview.cat = b.dataset.cat; tview.sort = null; renderTeam(); });
+  app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { tview.cat = b.dataset.cat; tview.sort = null; renderTeam(tview); });
   app.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => {
     const k = b.dataset.sort;
     if (tview.sort?.key === k) tview.sort.dir = tview.sort.dir === 'desc' ? 'asc' : 'desc';
     else tview.sort = { key:k, dir:k === '_name' || LOWER_BETTER.test(k) ? 'asc' : 'desc' };
-    renderTeam();
+    renderTeam(tview);
   });
-  app.querySelectorAll('[data-allcols]').forEach(c => c.onchange = () => { tview.allCols = c.checked; renderTeam(); });
+  app.querySelectorAll('[data-allcols]').forEach(c => c.onchange = () => { tview.allCols = c.checked; renderTeam(tview); });
 }
 // Team links inside game cards are spans (a link can't contain a link): handle them before the card's own link.
 function openTeamFrom(e){
@@ -233,8 +240,7 @@ async function nbaLast10(season, anchor, base, active){
   }
   return out;
 }
-async function loadLast10(){
-  const team = tview;
+async function loadLast10(team){
   if (!team.nba) return;
   const season = team.statSeason;
   const anchor = season === team.statCurrent ? new Date() : (team.stats?.lastGame ? new Date(team.stats.lastGame.getTime() + 12*H) : new Date());
@@ -246,7 +252,7 @@ async function loadLast10(){
     const data = await nbaLast10(season, anchor, team.nba, active);
     team.l10 = { key:want, data };
   } catch { team.l10 = { key:want, error:true }; }
-  if (active()) renderTeam();
+  if (active()) renderTeam(team);
 }
 const NBA_LOWER = new Set(['drtg', 'tovp']);
 /* ---------- NHL: league table for team-stat ranks ---------- */
@@ -293,24 +299,24 @@ function rankTile(label, value, rk, tip=''){
   }
   return `<div class="tile ranked" title="${esc(tip)}"><div class="tv num">${esc(value ?? '–')}</div><div class="tl">${esc(label)}</div>${badge}</div>`;
 }
-function nbaOverall(){
-  const id = String(tview.id);
-  const season = esc(seasonLabel('nba', tview.statSeason));
+function nbaOverall(team){
+  const id = String(team.id);
+  const season = esc(seasonLabel('nba', team.statSeason));
   const f = (v, n=1) => v == null || !isFinite(v) ? '–' : v.toFixed(n);
   const sign = v => v == null || !isFinite(v) ? '–' : (v > 0 ? '+' : '') + v.toFixed(1);
-  const league = tview.nba;
+  const league = team.nba;
   let me = league?.[id]?.m;
   if (!me) { // playoffs, or league data unavailable: this team only, no ranks
-    const t = nbaTeamFromStats(tview.stats || {});
-    const pp = tview.stats?.pointsPerGame;
+    const t = nbaTeamFromStats(team.stats || {});
+    const pp = team.stats?.pointsPerGame;
     t.pa = pp && t.gp ? pp.pa * t.gp : null;
     me = t.gp && t.fga ? nbaMetrics(t) : null;
   }
-  if (tview.stype === 3 && !tview.stats?.pointsPerGame) me = null; // no playoff games played
-  if (!me) return `<div class="box"><h3>Overall <span class="sub">${season} ${tview.stype === 3 ? 'playoffs' : 'regular season'}</span></h3><div class="empty">${tview.stype === 3 ? 'No playoff games this season.' : 'No team stats yet.'}</div></div>`;
+  if (team.stype === 3 && !team.stats?.pointsPerGame) me = null; // no playoff games played
+  if (!me) return `<div class="box"><h3>Overall <span class="sub">${season} ${team.stype === 3 ? 'playoffs' : 'regular season'}</span></h3><div class="empty">${team.stype === 3 ? 'No playoff games this season.' : 'No team stats yet.'}</div></div>`;
   const rk = k => league ? nbaRank(league, id, k) : null;
-  const canL10 = tview.stype === 2 && !!league;
-  const l10 = tview.rmode === 'last10' && canL10 && tview.l10?.key === `${id}-${tview.statSeason}` ? tview.l10 : null;
+  const canL10 = team.stype === 2 && !!league;
+  const l10 = team.rmode === 'last10' && canL10 && team.l10?.key === `${id}-${team.statSeason}` ? team.l10 : null;
   let ratings;
   if (l10 && !l10.data) ratings = `<div class="empty">${l10.error ? "Couldn't load the last 10 games. Switch back to Season and try again." : 'Loading every team’s last 10 games…'}</div>`;
   else {
@@ -336,14 +342,14 @@ function nbaOverall(){
       ${rankTile('AST/TO', f(me.astTo, 2), rk('astTo'))}
     </div>`;
   const toggle = canL10 ? `<span class="pchips" style="margin:0">${[['season', 'Season'], ['last10', 'Last 10 games']].map(([v, l]) =>
-    `<button class="chip" data-rmode="${v}" aria-pressed="${(tview.rmode || 'season') === v}">${l}</button>`).join('')}</span>` : '';
-  return `<div class="box"><h3>Overall <span class="sub">${season} ${tview.stype === 3 ? 'playoffs' : 'regular season'}</span></h3>
+    `<button class="chip" data-rmode="${v}" aria-pressed="${(team.rmode || 'season') === v}">${l}</button>`).join('')}</span>` : '';
+  return `<div class="box"><h3>Overall <span class="sub">${season} ${team.stype === 3 ? 'playoffs' : 'regular season'}</span></h3>
     <div class="ratehead"><div class="grp-title" style="margin:0">Ratings</div>${toggle}</div>
     ${ratings}
     <div class="grp-title" style="margin-top:16px">Shooting and more</div>
     ${other}
     <div class="note">Ratings are points per 100 possessions, with possessions estimated from box-score totals (FGA + 0.44×FTA − offensive rebounds + turnovers).
-    ${league ? `Corner number = rank among ${Object.keys(league).length} teams; 1st is best (lowest for defensive rating and turnover %, fastest for pace).` : tview.stype === 3 ? 'League ranks are shown for the regular season.' : tview.ranksLoading ? 'Loading league ranks…' : "League ranks couldn't be loaded."}
+    ${league ? `Corner number = rank among ${Object.keys(league).length} teams; 1st is best (lowest for defensive rating and turnover %, fastest for pace).` : team.stype === 3 ? 'League ranks are shown for the regular season.' : team.ranksLoading ? 'Loading league ranks…' : "League ranks couldn't be loaded."}
     ${l10?.data ? ' Last-10 possessions use each team’s season offensive-rebound and turnover averages, since daily scores don’t include them.' : ''}</div>
   </div>`;
 }

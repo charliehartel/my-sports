@@ -33,6 +33,8 @@ const leagueName = league => LEAGUE_MENU.find(x => x[0] === league)?.[1] || leag
 const isWeekly = league => SPORT[league] === 'football';
 const LEAGUE_BOARD_MS = 60e3, LEAGUE_STATS_MS = 30 * 60e3, LEAGUE_TABLE_ROWS = 50;
 const leagueCaches = { board:new Map(), players:new Map(), teams:new Map(), soccer:new Map() };
+// The league page's state. `lview` is the page on screen (showLeague and the router use it); loaders and renderers are
+// given the page (`lv`).
 let lview = {};
 
 /* ----- Side menu ----- */
@@ -73,13 +75,13 @@ async function showLeague(league, tab, refresh = false){
     else if (isStatsTab(tab)) { if (leagueOf(league).seasonStats) await loadLeagueStats(lv, refresh); }
     else await loadLeagueBoard(lv, refresh);
     if (!active()) return;
-    renderLeague();
+    renderLeague(lv);
     const delayed = tab === 'standings' ? lv.standDelayed : isStatsTab(tab) ? lv.statsDelayed : lv.board?.stale;
     if (delayed) $('#updated').textContent = 'ESPN updates delayed'; else setUpdated();
     if (tab === 'schedule') {
       const board = lv.board;
       const boardActive = () => active() && lv.board === board;
-      const redraw = () => { if (boardActive()) renderLeague(); };
+      const redraw = () => { if (boardActive()) renderLeague(lv); };
       fillCardStandings(board.games, { active:boardActive, redraw, includeSoccerForm:false }).then(changed => { if (changed) redraw(); });
       if (board.games.some(g => g.state === 'in')) schedule(() => showLeague(league, tab, true), 30e3);
     }
@@ -96,8 +98,7 @@ function leagueHead(lv){
     <div class="tabs fit" role="tablist">${LEAGUE_TABS.filter(([k]) => leagueOf(lv.league).seasonStats || !isStatsTab(k)).map(([k, label, short]) =>
       `<a class="tab" role="tab" href="#/l/${esc(lv.league)}/${k}" aria-selected="${lv.tab === k}">${short ? `<span data-short="${short}">${label}</span>` : label}</a>`).join('')}</div>`;
 }
-function renderLeague(){
-  const lv = lview;
+function renderLeague(lv){
   const body = lv.tab === 'standings' ? renderStandings(lv) : isStatsTab(lv.tab)
     ? !leagueOf(lv.league).seasonStats ? '<div class="empty">Season stats are unavailable.</div>' : renderLeagueStats(lv) : renderLeagueBoard(lv);
   $('#app').innerHTML = leagueHead(lv) + body;
@@ -111,15 +112,15 @@ function wireLeague(lv){
     if (kind === 'day') { lv.day = a || null; lv.week = null; } else { lv.week = a ? { type:a, week:w } : null; lv.day = null; }
     again();
   });
-  app.querySelectorAll('[data-sview]').forEach(b => b.onclick = () => { lv.sview = b.dataset.sview; store.set('standView', lv.sview); renderLeague(); });
+  app.querySelectorAll('[data-sview]').forEach(b => b.onclick = () => { lv.sview = b.dataset.sview; store.set('standView', lv.sview); renderLeague(lv); });
   app.querySelectorAll('[data-season]').forEach(s => s.onchange = () => { lv.standSeason = Number(s.value); lv.stand = null; again(); });
   app.querySelectorAll('[data-lcat]').forEach(b => b.onclick = () => { lv.cat = b.dataset.lcat; lv.sort = null; lv.all = false; again(); });
   app.querySelectorAll('[data-lsort]').forEach(b => b.onclick = () => {
     const k = b.dataset.lsort, col = leagueColumns(lv).find(c => c.key === k);
     lv.sort = lv.sort?.key === k ? { key:k, dir:lv.sort.dir === 'desc' ? 'asc' : 'desc' } : { key:k, dir:k === '_name' || col?.low ? 'asc' : 'desc' };
-    renderLeague();
+    renderLeague(lv);
   });
-  app.querySelectorAll('[data-lall]').forEach(b => b.onclick = () => { lv.all = true; renderLeague(); });
+  app.querySelectorAll('[data-lall]').forEach(b => b.onclick = () => { lv.all = true; renderLeague(lv); });
 }
 
 /* ----- Schedule ----- */

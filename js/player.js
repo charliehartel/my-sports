@@ -22,7 +22,7 @@ const MLB_RATE_STATS = new Set(['avg', 'onBasePct', 'slugAvg', 'OPS', 'ERA', 'WH
 const PLAYER_LEADER_LIMIT = 250, playerLeaderCache = new Map();
 
 const playerCaches = { overview:new Map(), stats:new Map(), log:new Map(), contract:new Map() };
-let pview = {};
+let pview = {}; // the player page on screen (showPlayer keeps it); loaders and renderers are given the page (`p`)
 // The player page's back link: to the page the player was tapped on, else the player's team roster.
 function playerBack(league, t){
   return backLink(t ? [`#/t/${league}/${t.id}/roster`, `${t.displayName || 'Team'} roster`] : undefined, t ? { [t.id]:t.displayName } : {});
@@ -449,7 +449,7 @@ async function showPlayer(league, id){
     Object.assign(p, { bio, career:playerCareer(stats?.value), log:playerGames(log?.value, Infinity),
       contract:deal?.value?.active !== false ? fmtContract(deal?.value) : '' });
     if (p.currentGame && p.log.games.some(game => game.id === p.currentGame.id && game.final)) p.currentGame = null;
-    renderPlayer();
+    renderPlayer(p);
     loadPlayerRanks(p, active);
     if (p.currentGame && !p.currentGame.live && Date.now() < p.finalLogUntil) {
       const { id:gameId } = p.currentGame, until = p.finalLogUntil;
@@ -513,8 +513,8 @@ function playerLogMarkup(p){
     || (!p.bio.summary.length && !p.career.length ? '<div class="empty">No stats for this player yet.</div>' : '');
 }
 
-function renderPlayer(){
-  const { league, bio:b, career, contract } = pview;
+function renderPlayer(p){
+  const { league, bio:b, career, contract } = p;
   const t = b.team, color = hexColor(t?.color) || 'var(--accent)';
   document.title = `${b.name} · ${APP_NAME}`;
   const back = playerBack(league, t);
@@ -544,7 +544,7 @@ function renderPlayer(){
       ${b.injury || b.status ? `<span class="tagx out">${esc(b.injury || b.status)}</span>` : ''}</div>
     </div>
     ${facts.length ? `<dl class="kv pfacts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
-    ${summary}<div id="player-games">${playerLogMarkup(pview)}</div>${careerHtml}`;
+    ${summary}<div id="player-games">${playerLogMarkup(p)}</div>${careerHtml}`;
 }
 
 function playerRankLabels(league, bio, stat){

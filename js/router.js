@@ -61,7 +61,7 @@ function refreshFanBias(){
   }
   else if (r.name === 'team') {
     if (r.tab === 'overview' && isMine(r.league, r.id) && !tview.overview?.loading) showTeam(r.league, r.id, r.tab);
-    else if (tview.info) renderTeam();
+    else if (tview.info) renderTeam(tview);
   }
   else if (r.name === 'home') renderHome();
 }
@@ -90,9 +90,9 @@ bayTVToggle.onchange = () => {
     renderGame(view);
   } else if (r.name === 'team' && tview.info) {
     const team = tview, hash = location.hash;
-    renderTeam();
+    renderTeam(tview);
     if (showBayTV) refineTeamBay(r.tab === 'overview' ? team.overview : team).then(changed => {
-      if (changed && tview === team && location.hash === hash) renderTeam();
+      if (changed && tview === team && location.hash === hash) renderTeam(team);
     });
   } else if (r.name === 'home') {
     renderHome();

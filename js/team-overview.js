@@ -491,7 +491,7 @@ async function loadInjuries(o, refresh){
   }
 }
 function renderInjuryReport(o){
-  if (!injuryLeague(tview.league)) return '';
+  if (!injuryLeague(o.league)) return '';
   const rows = o.injuries;
   const body = !rows ? `<div class="small">${o.injuriesError ? 'The injury report is temporarily unavailable.' : 'Loading the injury report…'}</div>`
     : !rows.length ? '<div class="small">No injuries reported.</div>'
@@ -499,7 +499,7 @@ function renderInjuryReport(o){
         const back = r.back ? new Date(r.back + 'T12:00:00') : null;
         const meta = [r.injury, back && !isNaN(back) ? `expected back ${shortDate(back)}` : ''].filter(Boolean).join(' · ');
         const tag = injuryTag(r.grp, r.status);
-        return `<li><div class="top"><span class="nm">${playerLink(tview.league, r.id, esc(r.name))}</span><span class="small">${esc(r.pos)}</span>${tag ? `<span class="tagx">${esc(tag)}</span>` : ''}</div>
+        return `<li><div class="top"><span class="nm">${playerLink(o.league, r.id, esc(r.name))}</span><span class="small">${esc(r.pos)}</span>${tag ? `<span class="tagx">${esc(tag)}</span>` : ''}</div>
           ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${r.note ? `<div class="meta inj-note">${esc(r.note)}</div>` : ''}</li>`;
       });
   return `<section class="ov-sec" aria-labelledby="ov-injuries"><h2 class="sec" id="ov-injuries">Injury report${rows?.length ? ` <span class="count">${rows.length}</span>` : ''}</h2>
@@ -642,7 +642,7 @@ function renderOverviewStreaks(overview){
       : 'Checking recent games…';
   return `<section class="ov-part team-streaks" aria-labelledby="team-streaks-heading"><h3 id="team-streaks-heading">Player streaks</h3>
     ${context ? `<div class="ov-sub">${esc(context)}</div>` : ''}
-    ${list.length ? `<ul class="pvl">${list.map(p => `<li><div class="top"><span class="nm">${playerLink(tview.league, p.id, esc(p.name))}</span>
+    ${list.length ? `<ul class="pvl">${list.map(p => `<li><div class="top"><span class="nm">${playerLink(overview.league, p.id, esc(p.name))}</span>
       <span class="small">${esc(p.pos || '')}</span></div>${p.streaks.map(s => `<div class="meta">${esc(s.text)}</div>`).join('')}</li>`).join('')}</ul>`
       : `<div class="small">${esc(empty)}</div>`}
     ${data?.incomplete ? '<div class="note">Some recent game data is unavailable.</div>' : ''}</section>`;
@@ -695,7 +695,7 @@ setInterval(async () => {
   const hash = location.hash, before = overview.rookies, delayed = overview.rookiesDelayed;
   await loadRookieWatch(overview);
   if (tview.overview === overview && !document.hidden && location.hash === hash
-    && (before !== overview.rookies || delayed !== overview.rookiesDelayed)) renderTeam();
+    && (before !== overview.rookies || delayed !== overview.rookiesDelayed)) renderTeam(tview);
 }, ROOKIE_EVENING_REFRESH_MS);
 const rookieRank = metric => (metric.tied ? 'T-' : '') + ordinal(metric.rank);
 const isTopRookie = metric => metric.total > 0 && metric.rank <= 10;
@@ -704,13 +704,14 @@ function rookieMovement(change){
   if (!change) return '<span title="No rank change">—</span>';
   return `<span class="rookie-${change > 0 ? 'up' : 'down'}" title="${change > 0 ? 'Up' : 'Down'} ${Math.abs(change)} in rank">${change > 0 ? '↑' : '↓'}${Math.abs(change)}</span>`;
 }
-function renderRookieWatch(overview){
-  if (!leagueOf(tview.league).rookieWatch) return '';
-  const sharks = tview.id === '18', data = overview.rookies;
+function renderRookieWatch(team){
+  const { overview } = team;
+  if (!leagueOf(team.league).rookieWatch) return '';
+  const sharks = team.id === '18', data = overview.rookies;
   const pinnedEmpty = sharks ? '<div class="small">Ivar Stenberg has no rookie totals in this snapshot.</div>' : '';
   if (!data) return sharks ? `<section class="ov-part rookie-watch"><h3>Rookie watch</h3>
     <div class="small">${overview.rookiesDelayed ? 'NHL rookie standings are temporarily unavailable.' : 'Loading NHL rookie standings…'}</div></section>` : '';
-  const abbreviation = sharks ? 'SJS' : tview.info.abbreviation?.toUpperCase();
+  const abbreviation = sharks ? 'SJS' : team.info.abbreviation?.toUpperCase();
   const players = data.players.filter(p => p.team === abbreviation &&
     ((sharks && p.id === STENBERG_ID) || ROOKIE_METRICS.some(([key]) => isTopRookie(p.stats[key]))));
   if (!players.length && !sharks) return '';
@@ -736,7 +737,7 @@ function renderRookieWatch(overview){
     ${sharks && !players.some(pinned) ? pinnedEmpty : ''}
     ${lines ? `<table aria-label="Local NHL rookie rankings"><thead><tr><th scope="col">Rookie</th>
       ${ROOKIE_METRICS.map(([, label]) => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${lines}</tbody></table>` : ''}
-    ${leaderTables ? `<details class="rookie-leaders"${tview.rookieLeadersOpen ? ' open' : ''}><summary>League top 10</summary>
+    ${leaderTables ? `<details class="rookie-leaders"${team.rookieLeadersOpen ? ' open' : ''}><summary>League top 10</summary>
       <div class="rookie-leader-grid">${leaderTables}</div></details>` : ''}</section>`;
 }
 async function loadTeamOverview(team, base, maxAge, active){
@@ -750,7 +751,7 @@ async function loadTeamOverview(team, base, maxAge, active){
     const saved = store.get(ROOKIE_SNAPSHOT_KEY, null);
     if (validRookieSnapshot(saved)) o.rookies = saved;
   }
-  const redraw = () => { if (active()) renderTeam(); };
+  const redraw = () => { if (active()) renderTeam(team); };
   redraw();
   if (document.hidden) return;
   if (L.rookieWatch) loadRookieWatch(o, maxAge === 0).then(redraw);
@@ -783,7 +784,7 @@ async function loadTeamOverview(team, base, maxAge, active){
     store.set(key, memory);
     redraw();
   });
-  const scheduleJob = loadTeamSchedule(o, base, maxAge, active, boardRequest).then(() => {
+  const scheduleJob = loadTeamSchedule(o, base, maxAge, active, redraw, boardRequest).then(() => {
     if (active()) team.info = o.info;
     redraw();
   });
@@ -801,7 +802,7 @@ async function loadTeamOverview(team, base, maxAge, active){
     o.playerStreaksError = false;
   }).catch(() => { o.playerStreaksError = true; }).finally(redraw);
   loadInjuries(o, maxAge === 0).then(redraw);
-  const newsJob = myTeamKey() ? loadNews().then(redraw) : null;
+  const newsJob = myTeamKey(team) ? loadNews().then(redraw) : null;
   const results = await Promise.allSettled([scheduleJob, standingsJob, leadersJob, newsJob]);
   if (!active()) return;
   o.loading = false;
@@ -977,28 +978,28 @@ function teamBriefItems(o, league, id, newsItems = [], now = Date.now()){
   const seen = new Set();
   return out.sort((a, b) => b.w - a.w).filter(x => !seen.has(x.kind) && seen.add(x.kind)).slice(0, 3);
 }
-function renderTeamBrief(o){
-  const key = myTeamKey(), news = key && newsState.data ? newsState.data.items.filter(i => i.team === key) : [];
-  const items = teamBriefItems(o, tview.league, tview.id, news);
+function renderTeamBrief(team){
+  const { league, id, overview = {} } = team, key = myTeamKey(team), news = key && newsState.data ? newsState.data.items.filter(i => i.team === key) : [];
+  const items = teamBriefItems(overview || {}, league, id, news);
   if (!items.length) return '';
   const body = x => {
-    const lead = x.player ? playerLink(tview.league, x.player, esc(x.lead)) : esc(x.lead);
+    const lead = x.player ? playerLink(league, x.player, esc(x.lead)) : esc(x.lead);
     const text = x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.text)}</a>` : x.href ? `<a href="${esc(x.href)}">${esc(x.text)}</a>` : esc(x.text);
     return `<li class="brief-${x.kind}"><b>${lead}</b>${x.text ? ` ${text}` : ''}</li>`;
   };
   return `<section class="ov-sec" aria-labelledby="ov-now"><h2 class="sec" id="ov-now">Right now</h2>
     <div class="box ov-card team-brief"><ul>${items.map(body).join('')}</ul></div></section>`;
 }
-function renderTeamOverview(){
-  const o = tview.overview || {}, race = o.race, league = tview.league;
+function renderTeamOverview(team){
+  const o = team.overview || {}, race = o.race, league = team.league;
   const games = o.sched || [], finals = games.filter(g => g.state === 'post').slice(-3).reverse();
   const next = [...games.filter(g => g.state === 'in'), ...games.filter(g => g.state === 'pre' && g.date > Date.now())].slice(0, 2);
   const awaiting = o.loading ? 'Loading…' : 'No data available.';
-  const scheduleList = (items, empty) => items.length ? '<div class="slist">' + items.map(srow).join('') + '</div>'
+  const scheduleList = (items, empty) => items.length ? '<div class="slist">' + items.map(g => srow(team, g)).join('') + '</div>'
     : `<div class="small">${esc(o.loading ? awaiting : o.scheduleUnavailable ? 'Schedule unavailable.' : empty)}</div>`;
   const positions = (race?.positions || []).map(p => {
     const move = o.moves?.[p.key];
-    const celebration = isMine(league, tview.id) && move?.to === p.rank
+    const celebration = isMine(league, team.id) && move?.to === p.rank
       ? `<div class="race-good">Up from ${ordinal(move.from)} to ${ordinal(move.to)}${move.slot ? ' · ' + esc(move.slot) : ''}</div>` : '';
     return `<li><div><b>${esc(p.name)}</b>
       ${p.slot || p.target ? `<div class="small">${esc(p.slot || p.target)}</div>` : ''}${celebration}</div>
@@ -1017,7 +1018,7 @@ function renderTeamOverview(){
     return `<div class="overview-leader"><span class="lbl">${esc(label)}</span>
       <b class="num">${esc(value)}</b>${detail ? `<span class="who">${playerLink(league, id, esc(detail))}</span>` : ''}${rank ? `<span class="lrk">${esc(rank)}</span>` : ''}</div>`;
   }).join('');
-  const key = myTeamKey(), mine = isMine(league, tview.id);
+  const key = myTeamKey(team), mine = isMine(league, team.id);
   const yearTag = y => y ? ` <span class="count">${esc(seasonLabel(league, y))}</span>` : '';
   // Four sections, each one card, labeled like News: Games, Standings (with the rooting picks), Players, News
   const picks = mine ? topRaceWatchGames(o.watch || []) : [];
@@ -1026,13 +1027,13 @@ function renderTeamOverview(){
       ${picks.length ? `<div class="ov-watch-grid">${picks.map(raceGameCard).join('')}</div>` :
         `<div class="small">${o.loading ? 'Checking the standings race…' : o.standUnavailable || o.watchUnavailable
           ? 'The standings race is temporarily unavailable.' : 'No nearby rivals on the current scoreboard.'}</div>`}</section>` : '';
-  const rookies = renderRookieWatch(o);
-  return `${renderTeamBrief(o)}<section class="ov-sec" aria-labelledby="ov-games"><h2 class="sec" id="ov-games">Games</h2>
+  const rookies = renderRookieWatch(team);
+  return `${renderTeamBrief(team)}<section class="ov-sec" aria-labelledby="ov-games"><h2 class="sec" id="ov-games">Games</h2>
     <div class="box ov-card ov-split">
       <section class="ov-part"><h3>${next[0]?.state === 'in' ? 'Live & upcoming' : 'Next games'}</h3>
         ${scheduleList(next, 'No upcoming games on the schedule.')}</section>
       <section class="ov-part"><h3>Recent results</h3>${scheduleList(finals, 'No recent results this season.')}</section>
-      ${resultsChart(games, league, tview.id)}
+      ${resultsChart(games, league, team.id)}
     </div></section>
     <section class="ov-sec" aria-labelledby="ov-standings"><h2 class="sec" id="ov-standings">Standings${yearTag(o.raceYear)}</h2>
     <div class="box ov-card${watch ? ' ov-split' : ''}">
@@ -1053,17 +1054,17 @@ function renderTeamOverview(){
     ${key ? newsBlock({ team:key, limit:3 }) : ''}`;
 }
 
-async function loadTeamStats(tview, base, maxAge){
-  const want = tview.statSeason;
+async function loadTeamStats(team, base, maxAge){
+  const want = team.statSeason;
   const get = async (y) => {
-    const q = `?seasontype=${tview.stype}` + (y ? `&season=${y}` : '');
+    const q = `?seasontype=${team.stype}` + (y ? `&season=${y}` : '');
     const [st, pl, sc] = await Promise.all([getJSON(`${base}/statistics${q}`), getTeamPlayers(base, q, maxAge),
-      sportOrDefaults(tview.league).pointsFromSchedule ? teamSchedule(`${base}/schedule${q}`, tview.id, maxAge).then(snap => snap.value).catch(() => null) : null]);
+      sportOrDefaults(team.league).pointsFromSchedule ? teamSchedule(`${base}/schedule${q}`, team.id, maxAge).then(snap => snap.value).catch(() => null) : null]);
     let pf = 0, pa = 0, n = 0, lastGame = null;
     for (const e of sc?.events || []) {
       const c = e.competitions?.[0];
       if (!c?.status?.type?.completed) continue;
-      const me = (c.competitors || []).find(x => String(x.team?.id) === String(tview.id));
+      const me = (c.competitors || []).find(x => String(x.team?.id) === String(team.id));
       const op = (c.competitors || []).find(x => x !== me);
       const a = num(scoreOf(me?.score)), b = num(scoreOf(op?.score));
       if (a == null || b == null) continue;
@@ -1077,22 +1078,22 @@ async function loadTeamStats(tview, base, maxAge){
     return { st, pl, hasPlayers, year:pl.requestedSeason?.year || st.requestedSeason?.year || y };
   };
   let d = await get(want);
-  if (!want) tview.statCurrent ||= d.year;
-  tview.note = '';
-  if (!d.hasPlayers && !tview.statSeason && d.year) {
+  if (!want) team.statCurrent ||= d.year;
+  team.note = '';
+  if (!d.hasPlayers && !team.statSeason && d.year) {
     const prev = await get(d.year - 1).catch(() => null);
-    if (prev?.hasPlayers) { tview.note = `The ${seasonLabel(tview.league, d.year)} season hasn't started, so this shows ${seasonLabel(tview.league, prev.year)}.`; d = prev; }
+    if (prev?.hasPlayers) { team.note = `The ${seasonLabel(team.league, d.year)} season hasn't started, so this shows ${seasonLabel(team.league, prev.year)}.`; d = prev; }
   }
-  tview.statCurrent ||= d.year;
-  tview.statSeason = d.year;
-  tview.stats = d.st;
-  tview.players = d.pl;
-  tview.nba = null;
-  tview.nhlL = null;
-  const ranks = leagueOf(tview.league).leagueRanks;
-  tview.ranksLoading = ranks === 'nhlApi' || (ranks === 'nbaStats' && tview.stype === 2);
+  team.statCurrent ||= d.year;
+  team.statSeason = d.year;
+  team.stats = d.st;
+  team.players = d.pl;
+  team.nba = null;
+  team.nhlL = null;
+  const ranks = leagueOf(team.league).leagueRanks;
+  team.ranksLoading = ranks === 'nhlApi' || (ranks === 'nbaStats' && team.stype === 2);
   const cats = (d.pl.results || []).filter(c => (c.leaders || []).length).map(c => c.name);
-  if (!cats.includes(tview.cat)) { tview.cat = cats[0] || null; tview.sort = null; }
+  if (!cats.includes(team.cat)) { team.cat = cats[0] || null; team.sort = null; }
 }
 
 async function loadTeamRanks(team, active){
@@ -1104,8 +1105,8 @@ async function loadTeamRanks(team, active){
   }
   if (!active()) return;
   team.ranksLoading = false;
-  renderTeam();
-  if (team.rmode === 'last10') loadLast10();
+  renderTeam(team);
+  if (team.rmode === 'last10') loadLast10(team);
 }
 
 // The team banner's colors: a main color dark enough for white text (the team's color, else its alternate, else the
@@ -1140,45 +1141,48 @@ function loadTeamAltColor(team){
     banner.style.setProperty('--lc2', accent);
   }).catch(() => {});
 }
-function renderTeam(){
-  const t = tview.info, league = tview.league;
-  loadTeamAltColor(tview);
-  const local = isLocal(league, tview.id), href = `#/t/${league}/${esc(t.id)}`;
+// Draws the team page, if this is still the one on screen
+function renderTeam(team){
+  if (team !== tview) return;
+  const t = team.info, league = team.league, key = myTeamKey(team);
+  loadTeamAltColor(team);
+  if (team.tab === 'stats') settlePlayerTable(team);
+  const local = isLocal(league, team.id), href = `#/t/${league}/${esc(t.id)}`;
   document.title = `${t.displayName} · ${APP_NAME}`;
-  const body = tview.tab === 'overview' ? renderTeamOverview() : tview.tab === 'schedule' ? renderTeamSchedule() : tview.tab === 'standings' ? renderStandings()
-    : tview.tab === 'news' ? newsBlock({ team:myTeamKey(), limit:200 }) : tview.tab === 'roster' ? renderRoster(tview)
-    : !leagueOf(league).seasonStats ? '<div class="empty">Season stats are unavailable.</div>' : renderTeamStatsPage();
+  const body = team.tab === 'overview' ? renderTeamOverview(team) : team.tab === 'schedule' ? renderTeamSchedule(team) : team.tab === 'standings' ? renderStandings(team)
+    : team.tab === 'news' ? newsBlock({ team:key, limit:200 }) : team.tab === 'roster' ? renderRoster(team)
+    : !leagueOf(league).seasonStats ? '<div class="empty">Season stats are unavailable.</div>' : renderTeamStatsPage(team);
   $('#app').innerHTML = `${backLink()}
-    <div class="team-hero team-banner" style="${bannerStyle(t, tview.altColor)}">
+    <div class="team-hero team-banner" style="${bannerStyle(t, team.altColor)}">
       ${img(logoOf(t), 'tlogo lhlogo', t.abbreviation)}
       <div><div class="tname">${esc(t.displayName)}</div>
-      <div class="small">${esc(teamHeaderLine(tview))}</div></div>
+      <div class="small">${esc(teamHeaderLine(team))}</div></div>
     </div>
     <div class="tabs" role="tablist">
-      ${local ? `<a class="tab" role="tab" href="${href}" aria-selected="${tview.tab === 'overview'}">Overview</a>` : ''}
-      <a class="tab" role="tab" href="${href}${local ? '/schedule' : ''}" aria-selected="${tview.tab === 'schedule'}">Schedule</a>
-      ${!leagueOf(league).seasonStats ? '' : `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/stats" aria-selected="${tview.tab === 'stats'}">Team Stats</a>`}
-      <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/standings" aria-selected="${tview.tab === 'standings'}">Standings</a>
-      ${myTeamKey() ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/news" aria-selected="${tview.tab === 'news'}">News</a>` : ''}
-      ${hasRoster(league) ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/roster" aria-selected="${tview.tab === 'roster'}">Roster</a>` : ''}
+      ${local ? `<a class="tab" role="tab" href="${href}" aria-selected="${team.tab === 'overview'}">Overview</a>` : ''}
+      <a class="tab" role="tab" href="${href}${local ? '/schedule' : ''}" aria-selected="${team.tab === 'schedule'}">Schedule</a>
+      ${!leagueOf(league).seasonStats ? '' : `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/stats" aria-selected="${team.tab === 'stats'}">Team Stats</a>`}
+      <a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/standings" aria-selected="${team.tab === 'standings'}">Standings</a>
+      ${key ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/news" aria-selected="${team.tab === 'news'}">News</a>` : ''}
+      ${hasRoster(league) ? `<a class="tab" role="tab" href="#/t/${league}/${esc(t.id)}/roster" aria-selected="${team.tab === 'roster'}">Roster</a>` : ''}
     </div>${body}`;
-  linkPlayerNames($('#app'), league, playerNameIndex(tview));
+  linkPlayerNames($('#app'), league, playerNameIndex(team));
   wireTeam();
-  wireNews();
+  wireNews(() => renderTeam(tview));
 }
-function seasonSelect(current, selected, league = tview.league){
+function seasonSelect(current, selected, league){
   if (!current) return '';
   const ys = [current, current - 1, current - 2];
   return `<label class="small seasonsel">Season <select data-season>${ys.map(y => `<option value="${y}" ${y === selected ? 'selected' : ''}>${esc(seasonLabel(league, y))}</option>`).join('')}</select></label>`;
 }
-function srow(g){
-  const myId = String(tview.info.id);
+function srow(team, g){
+  const myId = String(team.info.id);
   const me = String(g.home.id) === myId ? g.home : g.away;
   const opp = me === g.home ? g.away : g.home;
   const at = me === g.away ? '@' : 'vs';
   let res;
   if (g.state === 'post' && me.score != null && opp.score != null) {
-    const L = leagueOf(tview.league), w = me.winner ? 'W' : opp.winner ? 'L' : L.draws ? 'D' : 'T';
+    const L = leagueOf(team.league), w = me.winner ? 'W' : opp.winner ? 'L' : L.draws ? 'D' : 'T';
     const extra = L.otPoint ? (/SO/.test(g.detail) ? ' SO' : /OT/.test(g.detail) ? ' OT' : '') : '';
     res = `<span class="wl ${w}">${w}</span> <span class="num">${esc(me.score)}–${esc(opp.score)}${extra}</span>`;
   } else if (g.state === 'post') res = `<span class="small">${esc(g.detail || 'Final')}</span>`;
@@ -1188,39 +1192,39 @@ function srow(g){
   }
   else res = `<span class="small">${esc(fmtTime(g.date))}</span>`;
   const oppTeam = { id:opp.id, displayName:opp.name, abbreviation:opp.abbr };
-  return `<a class="srow" href="#/g/${tview.league}/${esc(g.id)}">
+  return `<a class="srow" href="#/g/${team.league}/${esc(g.id)}">
     <span class="sdate">${esc(fmtDay(g.date))}</span>
-    <span class="sopp"><span class="vs">${at}</span>${teamLink(tview.league, oppTeam, img(opp.logo, 'logo', opp.abbr), true)}<span class="oppname"><span class="nm">${esc(opp.short || opp.name)}</span>${regionMatchup(g.league, g.away.id, g.home.id)}${playoffLabel(g)}</span></span>
+    <span class="sopp"><span class="vs">${at}</span>${teamLink(team.league, oppTeam, img(opp.logo, 'logo', opp.abbr), true)}<span class="oppname"><span class="nm">${esc(opp.short || opp.name)}</span>${regionMatchup(g.league, g.away.id, g.home.id)}${playoffLabel(g)}</span></span>
     <span class="sres">${res}</span>
     ${showBayTV && g.state === 'pre' ? `<span class="sbay">${bayPill(g.bay)}</span>` : ''}</a>`;
 }
 // Today: anything on today's date, in any state, plus a game still live after midnight
 const isTodayGame = (g, now = new Date()) => g.state === 'in' || sameDay(g.date, now);
-function renderTeamSchedule(){
-  const gs = tview.sched || [];
+function renderTeamSchedule(team){
+  const gs = team.sched || [];
   const today = gs.filter(g => isTodayGame(g));
   const up = gs.filter(g => g.state === 'pre' && !isTodayGame(g));
   const past = gs.filter(g => g.state === 'post').reverse(); // the record counts today's final too
   const results = past.filter(g => !isTodayGame(g));
-  const won = g => (String(g.home.id) === String(tview.info.id) ? g.home : g.away).winner;
+  const won = g => (String(g.home.id) === String(team.info.id) ? g.home : g.away).winner;
   const w = past.filter(won).length;
   // Hockey records separate overtime and shootout losses. PWHL also separates extra-time wins.
-  const L = leagueOf(tview.league);
+  const L = leagueOf(team.league);
   const otl = L.otPoint ? past.filter(g => !won(g) && /OT|SO/.test(g.detail)).length : 0;
   const otw = L.otWins ? past.filter(g => won(g) && /OT|SO/.test(g.detail)).length : 0;
-  const lost = g => (String(g.home.id) === String(tview.info.id) ? g.away : g.home).winner;
+  const lost = g => (String(g.home.id) === String(team.info.id) ? g.away : g.home).winner;
   const d = L.draws ? past.filter(g => !won(g) && !lost(g)).length : 0; // soccer draws: W-L-D
   const recText = L.otWins ? `${w - otw}–${otw}–${otl}–${past.length - w - otl}`
     : L.otPoint ? `${w}–${past.length - w - otl}–${otl}` : d ? `${w}–${past.length - w - d}–${d}` : `${w}–${past.length - w}`;
   const SHOW = 10;
   const sec = (key, title, list, empty) => {
-    const all = tview.showAll?.[key];
+    const all = team.showAll?.[key];
     const shown = all ? list : list.slice(0, SHOW);
     return `<section><h2 class="sec">${esc(title)} <span class="count">${list.length || ''}</span></h2>` +
-      (list.length ? `<div class="slist">${shown.map(srow).join('')}</div>` : `<div class="empty">${esc(empty)}</div>`) +
+      (list.length ? `<div class="slist">${shown.map(g => srow(team, g)).join('')}</div>` : `<div class="empty">${esc(empty)}</div>`) +
       (list.length > SHOW ? `<button class="iconbtn more" data-showall="${key}">${all ? 'Show fewer' : `Show all ${list.length}`}</button>` : '') + `</section>`;
   };
-  return `<div class="toolbar">${seasonSelect(tview.schedCurrent, tview.season)}${past.length ? `<span class="small">${recText} in completed games</span>` : ''}</div>
+  return `<div class="toolbar">${seasonSelect(team.schedCurrent, team.season, team.league)}${past.length ? `<span class="small">${recText} in completed games</span>` : ''}</div>
     ${today.length ? sec('today', 'Today', today, '') : ''}
     <div class="schedcols">${sec('up', 'Upcoming', up, 'No upcoming games this season.')}${sec('past', 'Results', results, 'No completed games this season yet.')}</div>`;
 }
