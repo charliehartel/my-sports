@@ -84,25 +84,49 @@ test('play features, Gamecast and Summary dispatch through the sport adapter, no
   expect(found).toEqual([]);
 });
 
-// Step 4a (#90): the NHL and preview side data travel with the game (g.nx, g.px), filled in by loaders that are given
-// the game they load for. Nothing outside game.js reads them from the global view.
-test('side data comes with the game, not the global view', async ({ page }) => {
-  const fs = require('fs'), path = require('path');
-  const uses = fs.readdirSync(path.join(__dirname, '..', 'js')).filter(f => f !== 'game.js')
-    .filter(f => /\bview\.(nx|px)\b/.test(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')));
+// Step 4 (#90): a game's data travels with it. Loaders are given the game they load for; renderers get its context
+// (gameCtx(game)) and nothing else. Only the page's own drivers use the global view: the router, the timers, showGame
+// and isCurrentGame. (pwhlFeed's own parameter is called view: HockeyTech's word for a feed.)
+test('only the page drivers use the global view', () => {
+  const fs = require('fs'), path = require('path'), dir = path.join(__dirname, '..', 'js');
+  const DRIVERS = ['tickLive', 'tickBreak', 'isCurrentGame', 'showGame'], uses = [];
+  for (const f of fs.readdirSync(dir).filter(f => !['router.js', 'changelog.js'].includes(f))) {
+    let fn = '';
+    fs.readFileSync(path.join(dir, f), 'utf8').split('\n').forEach((line, i) => {
+      fn = line.match(/^(?:async )?function (\w+)/)?.[1] || line.match(/^const (\w+) =/)?.[1] || fn;
+      const code = line.replace(/^\s*(\/\/|\*).*/, '').replace(/\s\/\/ .*/, '');
+      if (/\bview\.\w|= view\b(?! ===)|\(view[,)]/.test(code) && !(f === 'game.js' && DRIVERS.includes(fn))
+        && !(f === 'pwhl.js' && fn === 'pwhlFeed')) uses.push(`${f}:${i + 1} ${fn}`);
+    });
+  }
   expect(uses).toEqual([]);
+});
+
+test('a game draws from its own data and selections, whatever game is on screen', async ({ page }) => {
+  const final = require('./fixtures/nhl-final.json'), other = require('./fixtures/nhl-shootout.json');
   await page.route(/espn\.com/, r => r.fulfill({ json:{ events:[] } }));
-  await page.goto('/#/changelog');
-  await page.waitForFunction(() => typeof nhlLeaders === 'function');
-  const r = await page.evaluate(() => {
-    const team = (id, abbr) => ({ team:{ id, abbreviation:abbr, displayName:abbr } });
-    const skater = (id, name, points) => ({ id, name, vals:{ goals:{ value:points, displayValue:String(points) }, assists:{ value:0, displayValue:'0' }, points:{ value:points, displayValue:String(points) } } });
-    const nx = name => ({ playersDone:true, roster:{}, ranks:{}, players:{ 1:{ team:[skater('9', name, 20)] }, 2:{ team:[] } } });
-    const g = { league:'nhl', state:'pre', s:{}, away:team('1', 'A'), home:team('2', 'B'), nx:nx('This Game') };
-    view.nx = nx('Another Game');
-    const el = document.createElement('div'); el.innerHTML = nhlLeaders(g);
-    view.nx = null;
-    return [...new Set([...el.querySelectorAll('li')].map(li => li.textContent.match(/This Game|Another Game/)?.[0]))];
-  });
-  expect(r).toEqual(['This Game']);
+  await page.goto('/?view=bayarea#/changelog');
+  await page.waitForFunction(() => typeof gameCtx === 'function');
+  const r = await page.evaluate(([a, b]) => {
+    const team = (id, name) => ({ id, name, vals:{ goals:{ value:20, displayValue:'20' }, points:{ value:20, displayValue:'20' }, assists:{ value:0, displayValue:'0' } } });
+    const mk = (s, tag) => {
+      const game = newGame('nhl', String(s.header.id)), ids = s.header.competitions[0].competitors.map(c => String(c.team.id));
+      game.s = s; game.bay = { lvl:1, label:tag, why:tag };
+      game.nx = { playersDone:true, roster:{}, ranks:{}, logs:{}, career:{}, lines:{ seen:{}, samples:[], goals:{} }, players:Object.fromEntries(ids.map(id => [id, { team:[team('9' + id, tag)] }])) };
+      return game;
+    };
+    const draw = game => { const g = gameCtx(game); return tabList(g).map(t => { g.ui.tab = t.key; return hero(g) + t.render(g) + pwhlSource(g); }).join('\n'); };
+    const mine = mk(a, 'This Game');
+    mine.period = '2'; mine.shotTeam = String(a.header.competitions[0].competitors[0].team.id); mine.tab = 'plays';
+    const alone = draw(mine);
+    // another game on screen, with its own side data, period and shot team
+    const another = mk(b, 'Another Game'); another.period = '1'; another.fresh = new Set(a.plays.map(p => String(p.id)));
+    view = another;
+    const beside = draw(mine), theirs = draw(another);
+    view = {};
+    const el = document.createElement('div'); el.innerHTML = beside;
+    return { same:alone === beside, leaked:/Another Game/.test(beside), own:/This Game/.test(beside), theirs:/Another Game/.test(theirs) && !/This Game/.test(theirs),
+      period:[...new Set([...el.querySelectorAll('[data-period][aria-pressed="true"]')].map(x => x.textContent))], fresh:el.querySelectorAll('li.new').length };
+  }, [final, other]);
+  expect(r).toEqual({ same:true, leaked:false, own:true, theirs:true, period:['2nd'], fresh:0 });
 });

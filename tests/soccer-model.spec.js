@@ -40,18 +40,14 @@ test('the play-by-play, scoring summary, latest plays and insights draw from the
     const out = {};
     for (const [name, s, league] of fx) {
       const g = eval(mk)(s, league), text = html => { const el = document.createElement('div'); el.innerHTML = html; return el; };
-      view.s = s; view.fresh = new Set(); view.period = 'all'; view.soccerShow = 'key';
       const key = text(renderPlays(g));
-      view.soccerShow = 'all';
-      const all = text(renderPlays(g));
-      view.soccerShow = 'key';
+      const all = text(renderPlays({ ...g, ui:{ ...NO_UI, soccerShow:'all' } }));
       const live = { ...g, state:'in' };
       out[name] = { key:key.querySelectorAll('li').length, all:all.querySelectorAll('li').length, chips:[...key.querySelectorAll('[data-soccer-show]')].map(b => b.textContent),
         lights:key.querySelectorAll('.goal-mine').length, scoring:[...text(scoringSummary(g)).querySelectorAll('li .clk')].map(x => x.textContent),
         recent:text(recentPlays(g)).querySelectorAll('li').length,
         insights:[...text(soccerInsights(live)).querySelectorAll('li')].map(li => li.textContent).filter(t => /twice|hat trick/.test(t)) };
     }
-    view.s = null;
     return out;
   }, [[['own', ownGoals, 'usa.1'], ['pen', penalty, 'usa.1'], ['nwsl', nwsl, 'usa.nwsl']], asGame]);
   expect(r.own.scoring).toEqual(["53'", "56'", "58'", "74'", "80'"]);

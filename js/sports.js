@@ -60,10 +60,10 @@
                           startersBench (split each table), groupTitles (false: no title over each table),
                           top(g), end(g) (sections above and below the tables)
      teamStats:           the Team stats tab: own(g, away, home, vars), top(g, away, home, vars), afterRow(g, stat, away, home)
-     periodLabel(n),      a period's short name on the win probability chart ("Q2", "P3", "OT")
+     periodLabel(n, g),   a period's short name on the win probability chart ("Q2", "P3", "OT")
      chartPeriodLabels,   false: no period names on the chart (baseball's innings)
      The game header:
-     lineScore:           { regulation, extraLabel(i, regulation), hitsErrors }: the line score's columns (periods after
+     lineScore:           { regulation, extraLabel(i, regulation, g), hitsErrors }: the line score's columns (periods after
                           regulation: OT, 2OT; ET1, PK; SO), and baseball's R/H/E
      timeoutsLeft(g, team, side, period), { left, max } for the header's TOL, or null (no team timeouts)
      heroStats(g),        extra numbers under the clock (hockey's shots on goal)
@@ -126,7 +126,7 @@ const SPORT_ADAPTERS = {
     playPeriod:p => p.period,
     possession:true,
     timeoutsLeft:(g, c, side) => {
-      const n = view.sit?.[side + 'Timeouts'];
+      const n = g.sit?.[side + 'Timeouts'];
       return n == null || n < 0 ? null : { left:Math.min(n, 3), max:3 };
     },
     decidedFinal:fourQuarterFinal,
@@ -269,8 +269,8 @@ const SPORT_ADAPTERS = {
       end:g => g.league === 'nhl' ? nhlLinesBox(g) + nhlScratchNote(g) : '',
     },
     teamStats:{ afterRow:(g, st, a, h) => g.league === 'nhl' && st.name === 'shotsTotal' ? nhlShotPeriodRows(g, a, h) : '' },
-    periodLabel:n => n <= 3 ? `P${n}` : nhlPerLabel(n),
-    lineScore:{ regulation:3, extraLabel:i => nhlPerLabel(i + 1) },
+    periodLabel:(n, g) => n <= 3 ? `P${n}` : nhlPerLabel(n, g),
+    lineScore:{ regulation:3, extraLabel:(i, regs, g) => nhlPerLabel(i + 1, g) },
     // The NHL: one a game, logged as a stoppage ("Timeout - Home"; the away side as Away or Visitor)
     timeoutsLeft:(g, c, side) => {
       if (g.league !== 'nhl') return null;

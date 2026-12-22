@@ -70,9 +70,7 @@ test('Gamecast and the Summary tab show it; a game without a shootout doesn\'t',
     const make = s => { const comp = s.header.competitions[0], side = h => comp.competitors.find(c => c.homeAway === h), away = side('away'), home = side('home');
       return { league:'nhl', state:'post', st:comp.status.type, s, comp, away, home, byId:id => [away, home].find(c => String(c.team.id) === String(id)) }; };
     const g = make(JSON.parse(JSON.stringify(s0))), none = make({ ...JSON.parse(JSON.stringify(s0)), plays:s0.plays.filter(p => Number(p.period?.number) < 5) });
-    view.s = g.s;
     const out = { summary:renderSummary(g).includes('so-grid'), gamecast:renderGamecast({ ...g, state:'in' }).includes('so-grid'), none:renderSummary(none).includes('so-grid') };
-    view.s = null;
     return out;
   }, fx);
   expect(r).toEqual({ summary:true, gamecast:true, none:false });
@@ -87,14 +85,12 @@ test('the shootout summary: goalies and shooters, tonight and this season', asyn
     const g = { league:'nhl', state:'post', st:comp.status.type, s, comp, away, home, byId:id => [away, home].find(c => String(c.team.id) === String(id)) };
     const read = () => { const el = document.createElement('div'); el.innerHTML = hockeyShootoutSummary(g);
       return { status:el.querySelector('h3 .sub')?.textContent, rows:[...el.querySelectorAll('li')].map(li => li.textContent.replace(/\s+/g, ' ').trim()) }; };
-    view.s = s;
     const bare = read();
     // season stats as ESPN's team player stats give them (vals by stat name)
     const row = (id, vals) => ({ id, vals:Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, { value:v, displayValue:String(v) }])) });
     g.nx = { players:{ 18:{ goalTending:[row('4697394', { shootoutSaves:14, shootoutShotsAgainst:16, shootoutSavePct:'.875' })],
       skaters:[row('5206628', { shootoutAttempts:5, shootoutGoals:2 }), row('5361709', { shootoutAttempts:0, shootoutGoals:0 })] } } };
     const full = read();
-    view.s = null;
     return { bare, full, ids:hockeyShootout(hockeyGame(g)).goalies };
   }, fx);
   expect(r.bare.status).toBe('SJ wins 2–1 in 5 rounds');
@@ -114,12 +110,9 @@ test('a final that went to a shootout says how many rounds', async ({ page }) =>
     const s = JSON.parse(JSON.stringify(s0)), comp = s.header.competitions[0];
     const side = h => comp.competitors.find(c => c.homeAway === h), away = side('away'), home = side('home');
     const g = { league:'nhl', state:'post', st:{ ...comp.status.type, detail:'Final/SO' }, s, comp, away, home, byId:() => null };
-    view.s = s;
     const el = document.createElement('div'); el.innerHTML = hero(g);
     const none = { ...g, s:{ ...s, plays:s.plays.filter(p => Number(p.period?.number) < 5) } };
-    view.s = none.s;
     const el2 = document.createElement('div'); el2.innerHTML = hero(none);
-    view.s = null;
     return [el.querySelector('.st').textContent, el2.querySelector('.st').textContent];
   }, fx);
   expect(r).toEqual(['Final/SO · 5 rounds', 'Final/SO']);

@@ -173,7 +173,7 @@ function soccerPlaysTab(g, live){
   const all = soccerGame(g)?.plays || [];
   if (!all.length) return `<div class="empty">No plays yet.</div>`;
   // Key events by default; All adds every shot, foul, corner and offside from ESPN's commentary
-  const show = view.soccerShow || 'key', shown = show === 'all' ? all : all.filter(p => p.key);
+  const show = gameUi(g).soccerShow, shown = show === 'all' ? all : all.filter(p => p.key);
   const chips = all.some(p => !p.key) ? `<div class="pchips">${[['key', 'Key events'], ['all', 'All']].map(([k, label]) =>
     `<button class="chip" data-soccer-show="${k}" aria-pressed="${show === k}">${label}</button>`).join('')}</div>` : '';
   const list = live ? [...shown].reverse() : shown;

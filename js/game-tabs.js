@@ -209,7 +209,7 @@ function winProb(g){
     if (pers[i] < prev) pers[i] = prev;
     else if (pers[i] > prev && pers.slice(i + 1, i + 3).some(v => v != null && v < pers[i])) pers[i] = prev;
   }
-  const rules = sportOrDefaults(g.league), label = x => rules.periodLabel(x);
+  const rules = sportOrDefaults(g.league), label = x => rules.periodLabel(x, g);
   const segs = [];
   pers.forEach((p, i) => { if (p != null && (!segs.length || segs[segs.length - 1].p !== p)) segs.push({ p, i }); });
   const dividers = segs.slice(1).map(sg => `<line x1="${xs(sg.i)}" x2="${xs(sg.i)}" y1="0" y2="${Hh}" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('');
@@ -337,13 +337,14 @@ function footballPlayRow(g, p){
   });
 }
 function playEntry(g, id, text, clk, score, { scoring, logo, gk, banner, pick, detail = '' }){
-  const isNew = id != null && view.fresh?.has(String(id));
+  const isNew = id != null && gameUi(g).fresh.has(String(id));
   return `<li class="${scoring ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${pick ? ' pick-mine' : ''}${isNew ? ' new' : ''}"${pick ? ` style="--pc:${teamTint(g, pick)}"` : ''}><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${banner}${pick ? `<span class="pick-banner">${esc(pick.team?.shortDisplayName || pick.team?.name || '')} ${pick.what}!</span>` : ''}${detail}${esc(text)}</span><span class="scr">${score}</span></li>`;
 }
-function periodChips(periods, label){
+function periodChips(g, periods, label){
+  const { period } = gameUi(g);
   const valid = [...new Set(periods.map(periodNumber).filter(n => n !== null))];
-  return `<div class="pchips"><button class="chip" data-period="all" aria-pressed="${view.period==='all'}">All</button>${valid.map(n =>
-    `<button class="chip" data-period="${esc(n)}" aria-pressed="${String(view.period)===String(n)}">${esc(label(n))}</button>`).join('')}</div>`;
+  return `<div class="pchips"><button class="chip" data-period="all" aria-pressed="${period==='all'}">All</button>${valid.map(n =>
+    `<button class="chip" data-period="${esc(n)}" aria-pressed="${String(period)===String(n)}">${esc(label(n))}</button>`).join('')}</div>`;
 }
 const nbaPer = value => {
   const n = periodNumber(value);
@@ -351,8 +352,8 @@ const nbaPer = value => {
 };
 /* NHL periods: 1–3, then OT; in the regular season period 5 is the shootout, in the playoffs it's 2OT and so on.
    ESPN's NHL clock is time elapsed in the period. */
-// Line score columns past regulation (the game page's season type decides shootout or more overtime)
-const nhlPerLabel = n => n <= 3 ? String(n) : n === 4 ? 'OT' : view.s?.header?.season?.type === 3 ? `${n-3}OT` : 'SO';
+// Line score columns past regulation (the game's season type decides shootout or more overtime)
+const nhlPerLabel = (n, g) => n <= 3 ? String(n) : n === 4 ? 'OT' : g?.s?.header?.season?.type === 3 ? `${n-3}OT` : 'SO';
 /* ---------- Hockey plays, from the model ---------- */
 const HOCKEY_GOAL_STR = { pp:'Power-play goal', sh:'Shorthanded goal', en:'Empty-net goal' };
 const hockeyGoalTag = p => { const label = p.kind === 'goal' ? HOCKEY_GOAL_STR[p.strength] : null; return label ? `<span class="gstr">${esc(label)}</span>` : ''; };
@@ -372,14 +373,14 @@ function hockeyPlayRow(g, p, clk = hockeyClk(hockeyGame(g), p)){
   const logo = hockeyNeutral(p) ? '' : teamLogoById(g, hockeyStatTeam(p) || undefined);
   const gk = hockeyGoalKind(g, p);
   const tag = g.league === 'nhl' && p.penalty ? `<span class="penl">Penalty · ${esc(hockeyPenLabel(p.penalty))}</span>` : hockeyGoalTag(p);
-  return `<li class="${p.kind === 'goal' ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${view.fresh?.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p.team) : ''}${tag}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`;
+  return `<li class="${p.kind === 'goal' ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${gameUi(g).fresh.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p.team) : ''}${tag}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`;
 }
 // A challenge or review: the logo of the team whose goal it was, in plain words
 function hockeyReviewRow(g, p, clk){
   const m = hockeyGame(g), r = hockeyReviews(m).find(x => x.play.id === p.id);
   if (!r) return '';
   const tag = hockeyNoGoal(r) ? '<span class="gstr nogoal">No goal</span>' : '<span class="penl">Review</span>';
-  return `<li class="review${hockeyNoGoal(r) ? ' overturned' : ''}${view.fresh?.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(r.team ? teamLogoById(g, r.team) : '', '', '')}<span class="txt">${tag}${esc(hockeyReviewText(m, r))}</span><span class="scr"></span></li>`;
+  return `<li class="review${hockeyNoGoal(r) ? ' overturned' : ''}${gameUi(g).fresh.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(r.team ? teamLogoById(g, r.team) : '', '', '')}<span class="txt">${tag}${esc(hockeyReviewText(m, r))}</span><span class="scr"></span></li>`;
 }
 // Stoppages, period starts and shootout starts stay out of the play-by-play, except challenges and reviews
 const NHL_SKIP = /^(Stoppage|Period Start|Shootout Start)$/;

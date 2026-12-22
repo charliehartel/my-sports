@@ -364,7 +364,7 @@ function loadGameRooting(game, ctx){
   const status = comp.status?.type;
   if (!teams.length || /cancel|postpon|abandon|suspend/i.test(status?.name || '')) {
     game.fanRaceKey = null;
-    if (game.rooting) { game.rooting = null; renderGame(); }
+    if (game.rooting) { game.rooting = null; renderGame(game); }
     return;
   }
   const key = [region, g.season, state, ...(state === 'post' ? [g.detail, g.home.score, g.away.score] : [])].join('|');
@@ -374,7 +374,7 @@ function loadGameRooting(game, ctx){
       game.rooting.snapshot?.stale === standings?.stale) return;
     const items = fanRacePicks(g, teams, standings, comp, status);
     game.rooting = { region, items, key, snapshot:standings };
-    renderGame();
+    renderGame(game);
   };
   game.fanRaceKey = key;
   if (game.rooting?.key !== key) display(game.rooting?.snapshot);

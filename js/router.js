@@ -56,8 +56,8 @@ setupLeagueMenu();
 function refreshFanBias(){
   const r = currentRoute();
   if (r.name === 'game' && view.s) {
-    renderGame();
-    loadGameRooting(view, gameCtx());
+    renderGame(view);
+    loadGameRooting(view, gameCtx(view));
   }
   else if (r.name === 'team') {
     if (r.tab === 'overview' && isMine(r.league, r.id) && !tview.overview?.loading) showTeam(r.league, r.id, r.tab);
@@ -86,8 +86,8 @@ bayTVToggle.onchange = () => {
   store.set(BAY_TV_KEY, showBayTV);
   const r = currentRoute();
   if (r.name === 'game' && view.s) {
-    if (showBayTV) loadGameBay(view, gameCtx());
-    renderGame();
+    if (showBayTV) loadGameBay(view, gameCtx(view));
+    renderGame(view);
   } else if (r.name === 'team' && tview.info) {
     const team = tview, hash = location.hash;
     renderTeam();

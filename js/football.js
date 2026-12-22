@@ -265,9 +265,10 @@ function footballPlaysTab(g, live){
     return `<div class="box"><ul class="plays">${plays.map(p => footballPlayRow(g, p)).join('')}</ul></div>`;
   }
   if (!drives.length) return `<div class="empty">No plays yet.</div>`;
+  const opened = gameUi(g).open;
   return `<div>${drives.map((dr, i) => {
     const id = dr.id == null ? `d-index-${live ? drives.length - 1 - i : i}` : 'd' + dr.id;
-    const open = view.open.has(id) || (live && i === 0 && !view.open.has('closed-' + id));
+    const open = opened.has(id) || (live && i === 0 && !opened.has('closed-' + id));
     const plays = live ? [...dr.plays].reverse() : dr.plays, team = g.byId(dr.teamId)?.team;
     // A drive that ended in my defense's takeaway: its header takes my team's color
     const pick = dr.scored ? null : plays.map(p => localTakeaway(g, p)).find(Boolean);

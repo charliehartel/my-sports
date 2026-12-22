@@ -128,17 +128,13 @@ test('basketball features on the model: a recorded NBA game, as the game page dr
     };
     const text = html => { const el = document.createElement('div'); el.innerHTML = html; return el; };
     const final = at(0);
-    view.s = final.s; view.period = 'all'; view.fresh = new Set();
     const pbp = text(renderPlays(final));
-    view.period = '5';
-    const ot = text(renderPlays(final));
-    view.period = 'all';
-    const live = at(300); view.s = live.s;
+    const ot = text(renderPlays({ ...final, ui:{ ...NO_UI, period:'5' } }));
+    const live = at(300);
     const last = text(nbaLive(live)).querySelector('.lastplay').textContent.replace(/\s+/g, ' ').trim();
     const recent = [...text(recentPlays(live)).querySelectorAll('li .txt')].map(x => x.textContent);
-    const timeout = at(32); view.s = timeout.s; view.breakSeen = {};
+    const timeout = at(32);
     const brk = breakInfo(timeout);
-    view.s = null;
     return { rows:pbp.querySelectorAll('li').length, plays:basketballGame(final).plays.length, chips:[...pbp.querySelectorAll('.chip')].map(b => b.textContent),
       otRows:ot.querySelectorAll('li').length, otFirst:ot.querySelector('li .clk').textContent, last, recent:recent.length, brk:[brk.kind, brk.secs] };
   }, nba);
