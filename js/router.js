@@ -43,11 +43,11 @@ function route(e){
   if (e?.oldURL) notePageFrom(new URL(e.oldURL).hash, new URL(e.newURL).hash); // this change's own URLs: a quick Back can queue two changes
   window.scrollTo(0, 0);
   if (r.name === 'game') showGame(r.league, r.id);
-  else if (r.name === 'team') { view = {}; showTeam(r.league, r.id, r.tab); }
-  else if (r.name === 'player') { view = {}; showPlayer(r.league, r.id); }
-  else if (r.name === 'league') { view = {}; showLeague(r.league, r.tab); }
-  else if (r.name === 'changelog') { view = {}; showChangelog(); }
-  else { view = {}; showHome(); }
+  else if (r.name === 'team') showTeam(r.league, r.id, r.tab);
+  else if (r.name === 'player') showPlayer(r.league, r.id);
+  else if (r.name === 'league') showLeague(r.league, r.tab);
+  else if (r.name === 'changelog') { openPage('changelog'); showChangelog(); }
+  else { openPage('home'); showHome(); }
 }
 window.addEventListener('hashchange', route);
 setLocalBias(localBias);
@@ -55,13 +55,14 @@ setupLeagueMenu();
 // Redraw from the data already loaded, so the change shows at once even when ESPN is slow or unreachable
 function refreshFanBias(){
   const r = currentRoute();
-  if (r.name === 'game' && view.s) {
-    renderGame(view);
-    loadGameRooting(view, gameCtx(view));
+  if (page.kind !== r.name) return; // the address just changed: route() draws the new page
+  if (r.name === 'game' && page.s) {
+    renderGame(page);
+    loadGameRooting(page, gameCtx(page));
   }
   else if (r.name === 'team') {
-    if (r.tab === 'overview' && isMine(r.league, r.id) && !tview.overview?.loading) showTeam(r.league, r.id, r.tab);
-    else if (tview.info) renderTeam(tview);
+    if (r.tab === 'overview' && isMine(r.league, r.id) && !page.overview?.loading) showTeam(r.league, r.id, r.tab);
+    else if (page.info) renderTeam(page);
   }
   else if (r.name === 'home') renderHome();
 }
@@ -85,14 +86,15 @@ bayTVToggle.onchange = () => {
   showBayTV = bayTVToggle.checked;
   store.set(BAY_TV_KEY, showBayTV);
   const r = currentRoute();
-  if (r.name === 'game' && view.s) {
-    if (showBayTV) loadGameBay(view, gameCtx(view));
-    renderGame(view);
-  } else if (r.name === 'team' && tview.info) {
-    const team = tview, hash = location.hash;
-    renderTeam(tview);
+  if (page.kind !== r.name) return;
+  if (r.name === 'game' && page.s) {
+    if (showBayTV) loadGameBay(page, gameCtx(page));
+    renderGame(page);
+  } else if (r.name === 'team' && page.info) {
+    const team = page, hash = location.hash;
+    renderTeam(team);
     if (showBayTV) refineTeamBay(r.tab === 'overview' ? team.overview : team).then(changed => {
-      if (changed && tview === team && location.hash === hash) renderTeam(team);
+      if (changed && page === team && location.hash === hash) renderTeam(team);
     });
   } else if (r.name === 'home') {
     renderHome();
@@ -105,11 +107,12 @@ settingsMenu.onkeydown = e => {
 document.addEventListener('click', e => { if (settingsMenu.open && !settingsMenu.contains(e.target)) settingsMenu.open = false; });
 $('#refresh').onclick = () => {
   const r = currentRoute(); clearTimeout(timer);
+  if (page.kind !== r.name) return route();
   if (r.name === 'game') showGame(r.league, r.id);
   else if (r.name === 'player') showPlayer(r.league, r.id);
-  else if (r.name === 'league') { lview.stats = null; showLeague(r.league, r.tab, true); }
+  else if (r.name === 'league') { page.stats = null; showLeague(r.league, r.tab, true); }
   else if (r.name === 'changelog') showChangelog();
-  else if (r.name === 'team') { tview.sched = null; tview.stats = null; tview.stand = null; newsState.checkedAt = null; showTeam(r.league, r.id, r.tab, true); }
+  else if (r.name === 'team') { Object.assign(page, { sched:null, stats:null, stand:null }); newsState.checkedAt = null; showTeam(r.league, r.id, r.tab, true); }
   else { newsState.checkedAt = null; showHome(true); }
 };
 document.addEventListener('visibilitychange', () => {

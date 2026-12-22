@@ -181,7 +181,7 @@ test('the NFL warning keeps its countdown when the current drive logs it and cle
   summary.drives.current = { ...drive, plays:[sack, logged] };
   await page.clock.runFor(5000);
   await expect.poll(() => requests).toBe(2);
-  await expect.poll(() => page.evaluate(() => view.lastPlayId)).toBe(logged.id);
+  await expect.poll(() => page.evaluate(() => page.lastPlayId)).toBe(logged.id);
   await expect(timer).toHaveText('Two-minute warning · ~2:35 left');
 
   comp.status.period = 3;

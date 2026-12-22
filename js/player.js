@@ -22,7 +22,8 @@ const MLB_RATE_STATS = new Set(['avg', 'onBasePct', 'slugAvg', 'OPS', 'ERA', 'WH
 const PLAYER_LEADER_LIMIT = 250, playerLeaderCache = new Map();
 
 const playerCaches = { overview:new Map(), stats:new Map(), log:new Map(), contract:new Map() };
-let pview = {}; // the player page on screen (showPlayer keeps it); loaders and renderers are given the page (`p`)
+// The player page's state (`page` while it's on screen, see core.js); loaders and renderers are given it as `p`
+const newPlayer = (league, id) => ({ league, id });
 // The player page's back link: to the page the player was tapped on, else the player's team roster.
 function playerBack(league, t){
   return backLink(t ? [`#/t/${league}/${t.id}/roster`, `${t.displayName || 'Team'} roster`] : undefined, t ? { [t.id]:t.displayName } : {});
@@ -429,8 +430,7 @@ function playerLogStreaks(league, log){
 
 async function showPlayer(league, id){
   const active = beginPageLoad();
-  const fresh = pview.league !== league || pview.id !== id;
-  const p = pview = fresh ? { league, id } : pview;
+  const p = openPage('player', league, id);
   if (!p.bio) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading player…</div>`;
   try {
     const optional = r => r.catch(() => null);

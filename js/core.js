@@ -154,6 +154,24 @@ const sameDay = (a, b) => a.getFullYear()===b.getFullYear() && a.getMonth()===b.
 const ordinal = n => { const s=['th','st','nd','rd'], v=n%100; return n + (s[(v-20)%10] || s[v] || s[0]); };
 const num = v => { const n = parseFloat(String(v).replace('%','')); return isNaN(n) ? null : n; };
 const pct = (v, d=1) => v == null || !isFinite(v) ? '–' : (v*100).toFixed(d) + '%';
+/* ---------- The page on screen ----------
+   `page` is the state of the page on screen, made from its address by openPage: kind ('home', 'changelog', 'game',
+   'team', 'league' or 'player'), league, id and tab, plus what that kind of page loads and has selected (newGame,
+   newTeam, newLeague, newPlayer). A different game, team, league or player starts from nothing. The last team, league
+   and player pages are kept, so going back to one shows it at once while it refreshes.
+   Only code that runs for whatever is on screen uses `page`: the router, the show functions, timers, click handlers and
+   the checks that a page is still the one showing. Loaders and renderers are given the page they work on. */
+let page = { kind:null };
+const keptPages = { team:null, league:null, player:null };
+const NEW_PAGE = { game:(league, id) => newGame(league, id), team:(league, id) => newTeam(league, id), league:league => newLeague(league), player:(league, id) => newPlayer(league, id) };
+function openPage(kind, league, id){
+  const same = p => p?.kind === kind && p.league === league && p.id === id;
+  return setPage([page, keptPages[kind]].find(same) || { kind, ...NEW_PAGE[kind]?.(league, id) });
+}
+function setPage(next){
+  if (Object.hasOwn(keptPages, next.kind)) keptPages[next.kind] = next;
+  return page = next;
+}
 let timer = null, pageLoad = 0;
 function beginPageLoad(){
   clearTimeout(timer);

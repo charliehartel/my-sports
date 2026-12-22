@@ -84,22 +84,20 @@ test('play features, Gamecast and Summary dispatch through the sport adapter, no
   expect(found).toEqual([]);
 });
 
-// Step 4 (#90): a page's data travels with it. Loaders are given the page they load for; renderers get the page (or a
-// game's context, gameCtx(game)) and nothing else. Only the pages' own drivers use the globals for the page on screen:
-// view (a game), tview (a team), lview (a league), pview (a player). (pwhlFeed's own parameter is called view:
-// HockeyTech's word for a feed.)
-test('only the page drivers use the globals for the page on screen', () => {
+// Step 4 (#90): a page's data travels with it. `page` (core.js) is the page on screen, made from its address. Loaders are
+// given the page they load for; renderers get the page (or a game's context, gameCtx(game)) and nothing else. Only code
+// that runs for whatever is on screen uses `page`.
+test('only the page drivers use the page on screen', () => {
   const fs = require('fs'), path = require('path'), dir = path.join(__dirname, '..', 'js');
   const DRIVERS = {
-    'game.js':['view', 'tickLive', 'tickBreak', 'isCurrentGame', 'showGame'],
-    'team.js':['tview', 'showTeam', 'loadTeamHeader'],
+    'core.js':['page', 'keptPages', 'openPage', 'setPage'],
+    'game.js':['tickLive', 'tickBreak', 'isCurrentGame', 'showGame'],
+    'team.js':['showTeam', 'loadTeamHeader'],
     'team-overview.js':['setInterval', 'loadTeamAltColor', 'renderTeam'], // the evening rookie refresh; a late team color; the check it's on screen
     'team-stats.js':['wireTeam', 'loadLast10'],
-    'league.js':['lview', 'showLeague'],
-    'player.js':['pview', 'showPlayer'],
-    'pwhl.js':['pwhlFeed'],
+    'league.js':['showLeague'], 'player.js':['showPlayer'], 'news.js':['wireNews'],
   };
-  const uses = [];
+  const uses = [], old = [];
   for (const f of fs.readdirSync(dir).filter(f => !['router.js', 'changelog.js'].includes(f))) {
     let fn = '', comment = false;
     fs.readFileSync(path.join(dir, f), 'utf8').split('\n').forEach((line, i) => {
@@ -107,10 +105,53 @@ test('only the page drivers use the globals for the page on screen', () => {
       if (/^\s*\/\*/.test(line)) comment = true;
       const code = comment ? '' : line.replace(/^\s*\/\/.*/, '').replace(/\s\/\/ .*/, '');
       if (/\*\//.test(line)) comment = false;
-      if (/\bview\.\w|= view\b(?! ===)|\(view[,)]|\b[tlp]view\b/.test(code) && !DRIVERS[f]?.includes(fn)) uses.push(`${f}:${i + 1} ${fn}`);
+      if (/\bpage(?:\.\w| [!=]==|[,)])|[!=]?=+ page\b|\b(?:keptPages|openPage|setPage)\b/.test(code) && !DRIVERS[f]?.includes(fn)) uses.push(`${f}:${i + 1} ${fn}`);
+      if (/\b[tlp]view\b|\bview\.\w/.test(code)) old.push(`${f}:${i + 1}`);
     });
   }
   expect(uses).toEqual([]);
+  expect(old).toEqual([]); // the four globals `page` replaced
+});
+
+test('moving between pages carries nothing over; the last team, league and player pages are kept', async ({ page }) => {
+  await page.route(/espn\.com/, r => r.fulfill({ json:{ events:[] } }));
+  await page.goto('/?view=bayarea#/changelog');
+  await page.waitForFunction(() => typeof openPage === 'function');
+  const r = await page.evaluate(() => {
+    const out = {};
+    const opens = { game:id => openPage('game', 'nhl', id), team:id => openPage('team', 'nhl', id), league:id => openPage('league', id === '1' ? 'nhl' : 'nba'), player:id => openPage('player', 'nhl', id) };
+    // every field of a page set to something, in place too (a Set or a list shared between pages would show it)
+    const dirty = p => { for (const k of [...Object.keys(p), 'extra']) if (!['kind', 'league', 'id'].includes(k)) { p[k] instanceof Set ? p[k].add('STALE') : p[k] = 'STALE'; } return p; };
+    const stale = p => Object.keys(p).filter(k => p[k] === 'STALE' || p[k] instanceof Set && p[k].has('STALE'));
+    for (const [kind, open] of Object.entries(opens)) {
+      const first = dirty(open('1')), again = open('1') === first;
+      const other = open('2'), fresh = stale(other), named = [other.kind, other.league, other.id];
+      openPage('home');
+      const back = open('2') === other; // straight back to the last one of its kind
+      openPage('home'); const third = open('1'); // the one before it
+      out[kind] = { again, fresh, named, back, before:stale(third) };
+    }
+    openPage('home'); out.home = Object.keys(page);
+    return out;
+  });
+  const page2 = (kind, league, id, back) => ({ again:true, fresh:[], named:[kind, league, id], back, before:[] });
+  expect(r).toEqual({ game:page2('game', 'nhl', '2', false), team:page2('team', 'nhl', '2', true),
+    league:page2('league', 'nba', undefined, true), player:page2('player', 'nhl', '2', true), home:['kind'] });
+});
+
+test('from one game to another by address: its own tab, period and data', async ({ page }) => {
+  const games = Object.fromEntries(['nhl-final', 'nhl-shootout'].map(f => require(`./fixtures/${f}.json`)).map(s => [String(s.header.id), s]));
+  const [a, b] = Object.keys(games);
+  await page.route(/espn\.com|nhle\.com/, r => { const id = new URL(r.request().url()).searchParams.get('event'); return r.fulfill({ json:/\/summary/.test(r.request().url()) ? games[id] : { events:[] } }); });
+  await page.goto(`/?view=bayarea#/g/nhl/${a}`);
+  await page.getByRole('tab', { name:'Play-by-Play' }).click();
+  await page.locator('[data-period="2"]').click();
+  await expect(page.locator('[data-period="2"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(id => { location.hash = `#/g/nhl/${id}`; }, b);
+  await expect.poll(() => page.evaluate(() => [window.location.hash, !!document.querySelector('.score-hero')])).toEqual([`#/g/nhl/${b}`, true]);
+  await expect(page.locator('.tab[aria-selected="true"]')).toHaveText('Box Score');
+  await page.getByRole('tab', { name:'Play-by-Play' }).click();
+  await expect(page.locator('[data-period="all"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a team page draws from its own data, whatever page is on screen', async ({ page }) => {
@@ -132,7 +173,7 @@ test('a team page draws from its own data, whatever page is on screen', async ({
     };
     const draw = team => { settlePlayerTable(team); return [renderTeamOverview, renderTeamSchedule, renderTeamStatsPage, renderStandings].map(f => f(team)).join('\n'); };
     const sharks = mk('nhl', '18', 'Mine'), alone = draw(sharks);
-    tview = mk('nba', '9', 'Other'); tview.sort = { key:'_name', dir:'asc' }; tview.allCols = true;
+    setPage({ ...mk('nba', '9', 'Other'), kind:'team', sort:{ key:'_name', dir:'asc' }, allCols:true });
     const beside = draw(sharks), before = document.querySelector('#app').innerHTML;
     renderTeam(sharks); // not the page on screen: not drawn
     return { same:alone === beside, leaked:/Other/.test(beside), own:/Mine Star/.test(beside) && /Mine Hurt/.test(beside) && /Mine Rival/.test(beside), undrawn:document.querySelector('#app').innerHTML === before };
@@ -159,9 +200,9 @@ test('a game draws from its own data and selections, whatever game is on screen'
     const alone = draw(mine);
     // another game on screen, with its own side data, period and shot team
     const another = mk(b, 'Another Game'); another.period = '1'; another.fresh = new Set(a.plays.map(p => String(p.id)));
-    view = another;
+    page = another;
     const beside = draw(mine), theirs = draw(another);
-    view = {};
+    page = { kind:'changelog' };
     const el = document.createElement('div'); el.innerHTML = beside;
     return { same:alone === beside, leaked:/Another Game/.test(beside), own:/This Game/.test(beside), theirs:/Another Game/.test(theirs) && !/This Game/.test(theirs),
       period:[...new Set([...el.querySelectorAll('[data-period][aria-pressed="true"]')].map(x => x.textContent))], fresh:el.querySelectorAll('li.new').length };

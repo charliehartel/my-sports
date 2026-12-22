@@ -1,10 +1,7 @@
 /* ---------- Game view ---------- */
-/* The game page's state. `view` is the page on screen (the router replaces it; {} on other pages). Only the page's own
-   drivers use it: the router, the timers, showGame and isCurrentGame. Everything else is given what it needs:
-     loaders     the game (this object), which they fill in, and its context
-     renderers   the context alone: gameCtx(game), built fresh for each draw
-   So a renderer never sees another game's data, and tests can draw a game without a page. */
-let view = {};
+/* The game page's state (`page` while it's on screen, see core.js). Loaders are given the game and its context, and fill
+   the game in. Renderers get the context alone: gameCtx(game), built fresh for each draw. So a renderer never sees
+   another game's data, and tests can draw a game without a page. */
 const newGame = (league, id) => ({ league, id, tab:null, s:null, sit:null, open:new Set(), period:'all', shotTeam:'all', soccerShow:'key',
   seen:null, fresh:new Set(), fetchedAt:null, espnAt:null, failures:0, nx:null, px:null });
 // What's selected on the page: the tab, the period and shot chart team, opened drives and at-bats, plays new since the
@@ -85,19 +82,19 @@ const fmtClockTz = d => d.toLocaleTimeString([], { hour:'numeric', minute:'2-dig
 // Updates the live status line every second without redrawing the page.
 function tickLive(){
   const el = document.getElementById('livebar');
-  if (!el || !view.fetchedAt) return;
-  if (view.sit && view.sitAt != null && Date.now() - view.sitAt >= SITUATION_KEEP_MS) {
-    view.sit = null;
-    renderGame(view);
+  if (!el || !page.fetchedAt) return;
+  if (page.sit && page.sitAt != null && Date.now() - page.sitAt >= SITUATION_KEEP_MS) {
+    page.sit = null;
+    renderGame(page);
     return;
   }
-  const age = Date.now() - view.fetchedAt;
-  const stale = age > 30e3 || view.failures > 0;
+  const age = Date.now() - page.fetchedAt;
+  const stale = age > 30e3 || page.failures > 0;
   el.className = 'livebar' + (stale ? ' stale' : '');
   // One line: how fresh this page is, and the time on ESPN's data
-  const espn = view.espnAt ? ` · ESPN ${fmtClockTz(view.espnAt)}` : '';
-  const delayed = view.sit && view.sitDelayed && Date.now() - view.sitDelayedSince >= SITUATION_DELAY_NOTE_MS ? ' · situation delayed' : '';
-  el.title = `Last updated ${fmtClock(view.fetchedAt)}${view.espnAt ? `, ESPN data as of ${fmtClock(view.espnAt)}` : ''}${delayed ? `, scoreboard details as of ${fmtClock(new Date(view.sitAt))}` : ''}`;
+  const espn = page.espnAt ? ` · ESPN ${fmtClockTz(page.espnAt)}` : '';
+  const delayed = page.sit && page.sitDelayed && Date.now() - page.sitDelayedSince >= SITUATION_DELAY_NOTE_MS ? ' · situation delayed' : '';
+  el.title = `Last updated ${fmtClock(page.fetchedAt)}${page.espnAt ? `, ESPN data as of ${fmtClock(page.espnAt)}` : ''}${delayed ? `, scoreboard details as of ${fmtClock(new Date(page.sitAt))}` : ''}`;
   el.innerHTML = stale
     ? `<span class="dot"></span><b>Updates delayed</b> · updated ${esc(agoText(age))} · retrying`
     : `<span class="dot"></span><b>Live</b> · updated <span class="ago">${esc(agoText(age))}</span>${esc(espn + delayed)}`;
@@ -223,13 +220,13 @@ function breakText(b, now = Date.now()){
 }
 function tickBreak(){
   const el = document.getElementById('breakclock');
-  if (el && view.brk) el.textContent = breakText(view.brk);
+  if (el && page.brk) el.textContent = breakText(page.brk);
 }
 setInterval(tickBreak, 1000);
 
 function isCurrentGame(game){
   const r = currentRoute();
-  return view === game && r.name === 'game' && r.league === game.league && r.id === game.id;
+  return page === game && r.name === 'game' && r.league === game.league && r.id === game.id;
 }
 function footballChangeOfPossession(g){
   const last = footballGame(g).plays.at(-1);
@@ -281,8 +278,7 @@ async function loadGameSituation(game){
 
 async function showGame(league, id){
   const active = beginPageLoad();
-  if (view.league !== league || view.id !== id) view = newGame(league, id);
-  const game = view;
+  const game = openPage('game', league, id);
   if (document.hidden && game.s) { schedule(() => showGame(league, id), LIVE_MS); return; }
   if (!game.s) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading game…</div>`;
   try {

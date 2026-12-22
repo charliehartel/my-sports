@@ -8,12 +8,12 @@ function teamLink(league, team, inner, asSpan=false){
     ? `<span class="tlink" role="link" tabindex="0" data-team="${esc(league)}/${esc(id)}" aria-label="${esc(label)}">${inner}</span>`
     : `<a class="tlink" href="#/t/${esc(league)}/${esc(id)}" aria-label="${esc(label)}">${inner}</a>`;
 }
-/* The team page's state. `tview` is the page on screen; showTeam replaces it with a copy on every load, so a slow load
-   can't write into a newer one. Only the page's own drivers use it: showTeam, renderTeam's check, the click handlers
-   (wireTeam, which act on the page as it is now), the timers and the router. Loaders and renderers are given the page
-   (`team`), or its overview, which carries its own league and id. */
-let tview = { league:null, id:null, tab:'schedule', season:null, info:null, sched:null, stats:null, players:null,
-                statSeason:null, stype:2, rmode:'season', nba:null, l10:null, cat:null, sort:null, allCols:false, note:'' };
+/* The team page's state (`page` while it's on screen, see core.js). showTeam replaces it with a copy on every load, so a
+   slow load can't write into a newer one. Loaders and renderers are given the page (`team`), or its overview, which
+   carries its own league and id. */
+const newTeam = (league, id) => ({ league, id, tab:'schedule', info:null, header:null, altColor:undefined, overview:null, rookieLeadersOpen:false, roster:null,
+  season:null, schedCurrent:null, sched:null, showAll:null, stand:null, standSeason:null, standCurrent:null, standNote:'',
+  statSeason:null, statCurrent:null, stype:2, stats:null, players:null, soccer:null, nba:null, nhlL:null, l10:null, rmode:'season', cat:null, sort:null, allCols:false, note:'' });
 
 // Curated player columns: "name" or "name:Label". Derived columns start with "=".
 const PLAYER_COLS = {
@@ -52,11 +52,8 @@ function seasonLabel(league, y){ return leagueOf(league).splitSeason ? `${y-1}�
 
 async function showTeam(league, id, tab, refresh = false){
   const active = beginPageLoad();
-  const fresh = tview.league !== league || tview.id !== id;
-  const team = tview = { ...tview, tab:tab || 'schedule' };
+  const team = setPage({ ...openPage('team', league, id), tab:tab || 'schedule' });
   if (team.l10?.loading || !team.stats) team.l10 = null;
-  if (fresh) Object.assign(team, { league, id, altColor:undefined, schedCurrent:null, statCurrent:null, season:null, info:null, sched:null, stats:null, players:null, statSeason:null, stype:2, nba:null, l10:null, cat:null, sort:null, allCols:false, note:'',
-    stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null, overview:null, rookieLeadersOpen:false, roster:null, header:null });
   if (!team.info) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading team…</div>`;
   const base = `${API}/${SPORT[league]}/${league}/teams/${id}`;
   const maxAge = refresh ? 0 : SCHEDULE_MS;
@@ -121,7 +118,7 @@ async function loadTeamHeader(team, base, maxAge, active){
   const standings = age => getStandings(league, undefined, age).then(snap => standingsByTeam(league, snap.value).get(String(id)) || null);
   const age = maxAge === 0 ? 0 : maxAge === TEAM_HEADER_LAG_MS ? TEAM_HEADER_LAG_MS : STANDINGS_MS;
   const [stand, ...scheds] = await Promise.allSettled([standings(age), ...scheduleUrls(league, base).map(url => teamSchedule(url, id))]);
-  if (!active() || team !== tview) return;
+  if (!active() || team !== page) return;
   const row = stand.status === 'fulfilled' ? stand.value : null;
   const events = scheds.flatMap(r => r.status === 'fulfilled' ? r.value?.value?.events || [] : []);
   // Standings lag a final: while they count fewer games than the regular-season schedule has finished, ask again each
@@ -129,7 +126,7 @@ async function loadTeamHeader(team, base, maxAge, active){
   const finished = scheduleRecentEvents(scheds[0]?.status === 'fulfilled' ? scheds[0].value?.value?.events : [], String(id)).length;
   clearTimeout(team.headerTimer);
   if (row?.gp != null && row.gp < finished) team.headerTimer = setTimeout(() => {
-    if (active() && team === tview && !document.hidden) loadTeamHeader(team, base, TEAM_HEADER_LAG_MS, active);
+    if (active() && team === page && !document.hidden) loadTeamHeader(team, base, TEAM_HEADER_LAG_MS, active);
   }, TEAM_HEADER_LAG_MS);
   const header = { record:row?.record?.replace(', ', ' · ') || '', rank:row?.rank || '', streak:row?.streak || '', last5:lastFiveText(league, events, id) };
   if (JSON.stringify(header) === JSON.stringify(team.header || {})) return;

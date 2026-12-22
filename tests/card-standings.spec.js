@@ -41,7 +41,7 @@ test('NHL league schedule advances streaks through a final while the standings c
   fresh = true;
   await page.clock.fastForward(61_000);
   await expect.poll(() => calls).toBe(2);
-  await expect.poll(() => page.evaluate(() => cardStandingsBehind(lview.board.games[0]))).toBe(false);
+  await expect.poll(() => page.evaluate(() => cardStandingsBehind(page.board.games[0]))).toBe(false);
   await expect(card.locator('.tsub')).toHaveText(labels);
   await page.clock.fastForward(61_000);
   expect(calls).toBe(2);

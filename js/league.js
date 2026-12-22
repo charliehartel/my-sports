@@ -33,9 +33,8 @@ const leagueName = league => LEAGUE_MENU.find(x => x[0] === league)?.[1] || leag
 const isWeekly = league => SPORT[league] === 'football';
 const LEAGUE_BOARD_MS = 60e3, LEAGUE_STATS_MS = 30 * 60e3, LEAGUE_TABLE_ROWS = 50;
 const leagueCaches = { board:new Map(), players:new Map(), teams:new Map(), soccer:new Map() };
-// The league page's state. `lview` is the page on screen (showLeague and the router use it); loaders and renderers are
-// given the page (`lv`).
-let lview = {};
+// The league page's state (`page` while it's on screen, see core.js); loaders and renderers are given it as `lv`
+const newLeague = league => ({ league, who:'players', cat:null, sort:null, all:false });
 
 /* ----- Side menu ----- */
 function setupLeagueMenu(){
@@ -65,8 +64,7 @@ function setupLeagueMenu(){
 /* ----- Page ----- */
 async function showLeague(league, tab, refresh = false){
   const active = beginPageLoad();
-  if (lview.league !== league) lview = { league, who:'players', cat:null, sort:null, all:false };
-  const lv = lview;
+  const lv = openPage('league', league);
   if (isStatsTab(tab) && lv.who !== tab) Object.assign(lv, { who:tab, cat:null, sort:null, all:false });
   lv.tab = tab;
   if (!lv.rendered) $('#app').innerHTML = `${leagueHead(lv)}<div class="loading">Loading…</div>`;
