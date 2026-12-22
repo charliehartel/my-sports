@@ -139,7 +139,7 @@ const LEAGUES = {
       avgBlocks:'blocksPerGame', fieldGoalPct:'fieldGoalPercentage', freeThrowPct:'FreeThrowPct', avgMinutes:'minutesPerGame' },
     playoffs:{ scope:'league', cuts:[[8, 'Playoff spot', 'Playoffs']] },
     cols:[['wins','W'],['losses','L'],['winPercent','PCT'],['_gb','GB'],['Home','HOME'],['Road','ROAD'],['vs. Conf.','CONF'],['Last Ten Games','L10'],['streak','STRK'],['differential','DIFF']] },
-  nfl:{ standing:'record', rivalGap:1.5, upsetMinGames:5, contracts:true, undrafted:true, ties:true,
+  nfl:{ standing:'record', rivalGap:1.5, tiebreakers:true, upsetMinGames:5, contracts:true, undrafted:true, ties:true,
     playoffs:{ divisionCut:[1, 'Division lead'], scope:'conference', cuts:[[7, 'Playoff spot', 'Playoffs']], seeding:'divisionWinners' },
     cols:[['wins','W'],['losses','L'],['ties','T'],['winPercent','PCT'],['Home','HOME'],['Road','AWAY'],['divisionRecord','DIV'],['vs. Conf.','CONF'],['pointsFor','PF'],['pointsAgainst','PA'],['differential','DIFF'],['streak','STRK']],
     clinch:{ x:'clinched playoffs', y:'clinched wild card', z:'clinched division', '*':'clinched top seed and bye', e:'eliminated' } },

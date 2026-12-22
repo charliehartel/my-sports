@@ -2,6 +2,11 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
+  { date:'2026-12-21', title:'NFL rooting picks use the tiebreakers', by:['Charlie'], area:'Standings', prs:[169],
+    why:'With the Patriots at the Chiefs and both near the Browns, the app said "No clear rooting pick", even though a Patriots win would have put them ahead of the Browns on conference record.',
+    changes:['When two rivals play each other, the app plays out both results with the NFL\'s tiebreakers (head-to-head, division, conference and common games, strength of victory and schedule) and roots against the team whose win would drop yours in the conference.',
+      'The pick says why: the tie it would create, who would hold the tiebreaker, and your team\'s conference seed either way.',
+      'It still says "No clear rooting pick" when your seed is the same either way, or when a tie would come down to points rankings.'] },
   { date:'2026-12-21', title:'"Right now" at the top of team pages', by:['Kelly'], area:'Team page', prs:[168],
     why:'A fan opening a team page wants the few things worth knowing today before the full schedule, standings and stats.',
     changes:['A "Right now" box at the top of the team overview has up to three things to know: a game on now, a long break or the next game, a winning or losing streak (and whether it\'s the longest this season) or one just snapped, a climb in the standings or where the playoff race stands, the hottest player streak, a new injury, and the newest story.',

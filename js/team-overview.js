@@ -102,7 +102,7 @@ function teamRace(league, data, teamId){
       }
     });
   }
-  return { positions, rivals };
+  return { positions, rivals, teamId:String(teamId) };
 }
 
 const TEAM_RACE_MEMORY_MS = 48*H;
@@ -234,13 +234,18 @@ function raceWatchPick(g, comp, status, race, memory, standings, rows, canSave){
   const old = memory.picks[g.id];
   const picked = (g.state === 'post' || !standings) && old && (old.both || old.target === h || old.target === a) ? old : null;
   if (!home && !away && !picked) return null;
-  if (picked?.both || home && away && !picked) {
+  // Two rivals: root against the one whose win would leave the local team in a worse spot, where the league's tiebreakers say
+  const needed = new Set();
+  const settled = home && away && !picked ? tiebreakPick(race, g, standings?.value, needed) : null;
+  const waiting = !settled && [...needed].some(id => !tiebreakResults(g.league, g.season, id));
+  if (picked?.both || home && away && !picked && !settled) {
     const tables = picked ? picked.tables : combineRaceTables(home.table, away.table);
     const priority = picked ? picked.priority : Math.max(home.priority, away.priority);
-    if (!picked && canSave && g.state !== 'post') rememberRacePick(memory, g.id, { both:true, tables, priority, date:+g.date });
+    if (!picked && canSave && !waiting && g.state !== 'post') rememberRacePick(memory, g.id, { both:true, tables, priority, date:+g.date });
     return { g, tables, reason:picked?.reason, saved:!!picked, priority, both:true };
   }
-  const target = picked?.target || (home ? h : a);
+  const target = picked?.target || settled?.target || (home ? h : a);
+  const why = picked ? picked.why : settled?.why;
   const rival = target === h ? g.home : g.away, cheer = target === h ? g.away : g.home;
   const odds = comp?.odds?.[0];
   const [againstOdds, forOdds] = target === h ? [odds?.homeTeamOdds, odds?.awayTeamOdds] : [odds?.awayTeamOdds, odds?.homeTeamOdds];
@@ -254,10 +259,10 @@ function raceWatchPick(g, comp, status, race, memory, standings, rows, canSave){
   const upsetReason = openingUnderdog ? `Pregame odds favored ${watchTeamName(rival)}.` : evidence
     || (comp && canSave || g.state === 'post' ? matchupUpsetReason(g, String(cheer.id), String(rival.id), watchTeamName(rival)) : '');
   const context = target === h ? home : away;
-  const tables = picked ? picked.tables : [context.table];
-  const priority = picked ? picked.priority : context.priority;
+  const tables = picked ? picked.tables : settled ? combineRaceTables(home.table, away.table) : [context.table];
+  const priority = picked ? picked.priority : settled ? Math.max(home.priority, away.priority) : context.priority;
   if (g.state !== 'post' && canSave) {
-    rememberRacePick(memory, g.id, { target, tables, priority, underdog:!!openingUnderdog, upsetReason, date:+g.date });
+    rememberRacePick(memory, g.id, { target, tables, priority, underdog:!!openingUnderdog, upsetReason, date:+g.date, ...(why && { why }) });
   }
   const confirmed = g.state === 'post' && (confirmedFinals.has(gameKey(g.league, g.id)) || status?.state === 'post' && status.completed === true);
   const mine = num(rival.score), theirs = num(cheer.score);
@@ -270,7 +275,7 @@ function raceWatchPick(g, comp, status, race, memory, standings, rows, canSave){
     } else if (!rival.winner && mine === theirs) outcome = leagueOf(g.league).draws ? 'Rival drops points in a draw' : 'Rival ties';
     else outcome = 'Rival wins';
   }
-  return { g, cheer, rival, tables, reason:picked?.reason, saved:!!picked, priority, outcome, helpful, upsetReason:helpful ? upsetReason : '' };
+  return { g, cheer, rival, tables, why, reason:picked?.reason, saved:!!picked, priority, outcome, helpful, upsetReason:helpful ? upsetReason : '' };
 }
 function watchRaceRows(standings){
   return new Map(standingsLeaves(standings.value).flatMap(group => standRows(group.standings.entries)).map(r => [r.id, r]));
@@ -355,6 +360,14 @@ function homeRootingPill(g){
   const good = side && (g.state !== 'post' || picks[0].helpful);
   return `<span class="fan-pick${good ? ' good' : ''}">${esc(advice)} · ${esc(picks.map(p => p.team.label).join(' / '))} race</span>`;
 }
+// The Home cards' two-rival games: true once a schedule that could settle one has loaded
+async function loadCardTiebreaks(games){
+  const loads = games.flatMap(g => {
+    const standings = cardStandings.get(cardStandingsKey(g))?.snapshot;
+    return standings && !standings.stale ? fanRaceTeams(g).map(team => loadTiebreaks(fanRace(team, standings), [g], standings.value)) : [];
+  });
+  return (await Promise.all(loads)).some(Boolean);
+}
 function loadGameRooting(game, ctx){
   const { league, id } = game, { comp, s, home, away, state, st, playoff } = ctx;
   const g = { id, league, home:side(home), away:side(away), state, detail:st.shortDetail || st.detail,
@@ -368,9 +381,9 @@ function loadGameRooting(game, ctx){
     return;
   }
   const key = [region, g.season, state, ...(state === 'post' ? [g.detail, g.home.score, g.away.score] : [])].join('|');
-  const display = standings => {
+  const display = (standings, settled) => {
     if (!isCurrentGame(game) || !localBias || region !== fanRegionId() || game.fanRaceKey !== key) return;
-    if (game.rooting?.key === key && game.rooting.snapshot?.value === standings?.value &&
+    if (!settled && game.rooting?.key === key && game.rooting.snapshot?.value === standings?.value &&
       game.rooting.snapshot?.stale === standings?.stale) return;
     const items = fanRacePicks(g, teams, standings, comp, status);
     game.rooting = { region, items, key, snapshot:standings };
@@ -378,7 +391,12 @@ function loadGameRooting(game, ctx){
   };
   game.fanRaceKey = key;
   if (game.rooting?.key !== key) display(game.rooting?.snapshot);
-  getStandings(league, g.season).then(display).catch(() => display(null));
+  getStandings(league, g.season).then(async standings => {
+    display(standings);
+    if (standings.stale) return;
+    const loaded = await Promise.all(teams.map(team => loadTiebreaks(fanRace(team, standings), [g], standings.value)));
+    if (loaded.some(Boolean)) display(standings, true);
+  }).catch(() => display(null));
 }
 function renderGameRooting(g){
   const picks = g.rooting;
@@ -389,12 +407,12 @@ function renderGameRooting(g){
   return `<section class="box fan-rooting" aria-labelledby="fan-rooting-heading">
     <h2 id="fan-rooting-heading" class="${side && (!final || picks[0].helpful) ? 'race-good' : ''}">${esc(advice)}</h2>
     ${picks.map(pick => {
-      const { team, rival, both, tables, saved, upsetReason } = pick;
+      const { team, rival, both, tables, saved, upsetReason, why } = pick;
       const name = watchTeamPhrase(g.league, { short:team.label });
       const against = rival && watchTeamPhrase(g.league, rival);
       const reason = both ? `Both sides are close to ${name} in the standings.`
         : final ? `Standings race between ${name} and ${against}.`
-          : `A loss by ${against} helps ${name} in the standings.`;
+          : why || `A loss by ${against} helps ${name} in the standings.`;
       return `<div class="fan-rooting-case"><div>${esc(reason)}</div>
         ${final && !saved ? '<div class="small">Based on current standings</div>' : ''}
         ${tables.map(table => renderRaceTable(g.league, table, saved)).join('')}
@@ -778,8 +796,13 @@ async function loadTeamOverview(team, base, maxAge, active){
     }
     const race = teamRace(league, snap.value, id);
     const { key, memory } = teamRaceMemory(team, season, race.positions, snap.stale ? 0 : snap.at);
+    const watch = () => raceWatchGames(team, scores, season, race, memory, snap);
     Object.assign(o, { raceYear:season, race, moves:memory.moves, standStale:snap.stale, standRequestYear:different ? season : knownYear,
-      watchUnavailable:!scores || scores.stale || snap.stale, watch:raceWatchGames(team, scores, season, race, memory, snap) });
+      watchUnavailable:!scores || scores.stale || snap.stale, watch:watch() });
+    store.set(key, memory);
+    redraw();
+    if (snap.stale || !await loadTiebreaks(race, o.watch.map(x => x.g), snap.value) || !active()) return;
+    o.watch = watch();
     store.set(key, memory);
     redraw();
   });
@@ -834,7 +857,7 @@ function renderRaceTable(league, table, saved){
     <tbody>${rows}</tbody></table></div>`;
 }
 function raceGameCard(item){
-  const { g, cheer, tables, reason, saved, both, outcome, helpful, upsetReason } = item;
+  const { g, cheer, tables, reason, saved, both, outcome, helpful, upsetReason, why } = item;
   const status = g.state === 'pre' ? fmtTime(g.date) : g.detail || (g.state === 'in' ? 'Live' : 'Final');
   const score = g.state !== 'pre' && g.away.score != null && g.home.score != null ? ` · ${g.away.score}–${g.home.score}` : '';
   const stale = g.state === 'in' && g.staleAt != null ? ` · as of ${fmtTime(new Date(g.staleAt))}` : '';
@@ -847,6 +870,7 @@ function raceGameCard(item){
       <span class="small">${esc(fmtDay(g.date) + ' · ' + status + score + stale)}</span>
       ${regionMatchup(g.league, g.away.id, g.home.id)}
     </div>
+    ${why && hasPick ? `<div class="small">${esc(why)}</div>` : ''}
     ${tables?.length ? tables.map(table => renderRaceTable(g.league, table, saved)).join('') : reason ? `<div class="small">${esc(reason)}</div>` : ''}
     ${upsetReason ? `<div class="small">${esc(upsetReason)}</div>` : ''}
   </article>`;

@@ -476,6 +476,7 @@ async function fillCardStandings(games, { active = homeActive, redraw = redrawHo
     ...[...forms].map(([key, [g, id]]) => refresh(cardSoccerForm, key, () => loadSoccerCardForm(g, id))),
   ]);
   if (!active?.() || document.hidden) return changed;
+  loadCardTiebreaks(cards).then(settled => { if (settled && active() && !document.hidden) redraw(); });
   // One timer per standings table. A response from a page we left mustn't replace the active page's retry.
   for (const key of standings.keys()) {
     clearTimeout(cardStandingsTimers.get(key));
