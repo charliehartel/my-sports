@@ -8,6 +8,10 @@ function teamLink(league, team, inner, asSpan=false){
     ? `<span class="tlink" role="link" tabindex="0" data-team="${esc(league)}/${esc(id)}" aria-label="${esc(label)}">${inner}</span>`
     : `<a class="tlink" href="#/t/${esc(league)}/${esc(id)}" aria-label="${esc(label)}">${inner}</a>`;
 }
+/* The team page's state. `tview` is the page on screen; showTeam replaces it with a copy on every load, so a slow load
+   can't write into a newer one. Only the page's own drivers use it: showTeam, renderTeam's check, the click handlers
+   (wireTeam, which act on the page as it is now), the timers and the router. Loaders and renderers are given the page
+   (`team`), or its overview, which carries its own league and id. */
 let tview = { league:null, id:null, tab:'schedule', season:null, info:null, sched:null, stats:null, players:null,
                 statSeason:null, stype:2, rmode:'season', nba:null, l10:null, cat:null, sort:null, allCols:false, note:'' };
 
@@ -53,7 +57,7 @@ async function showTeam(league, id, tab, refresh = false){
   if (team.l10?.loading || !team.stats) team.l10 = null;
   if (fresh) Object.assign(team, { league, id, altColor:undefined, schedCurrent:null, statCurrent:null, season:null, info:null, sched:null, stats:null, players:null, statSeason:null, stype:2, nba:null, l10:null, cat:null, sort:null, allCols:false, note:'',
     stand:null, standSeason:null, standCurrent:null, standNote:'', nhlL:null, showAll:null, overview:null, rookieLeadersOpen:false, roster:null, header:null });
-  if (!tview.info) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading team…</div>`;
+  if (!team.info) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading team…</div>`;
   const base = `${API}/${SPORT[league]}/${league}/teams/${id}`;
   const maxAge = refresh ? 0 : SCHEDULE_MS;
   try {
@@ -63,7 +67,7 @@ async function showTeam(league, id, tab, refresh = false){
       team.info = primary.value.team;
       if (!team.info?.id) throw new Error('team data unavailable');
     }
-    if (team.tab === 'schedule') await loadTeamSchedule(team, base, maxAge, active);
+    if (team.tab === 'schedule') await loadTeamSchedule(team, base, maxAge, active, () => renderTeam(team));
     else if (team.tab === 'overview') await loadTeamOverview(team, base, maxAge, active);
     else if (team.tab === 'standings') await loadStandings(team, refresh);
     else if (team.tab === 'news') await loadNews();
@@ -71,7 +75,7 @@ async function showTeam(league, id, tab, refresh = false){
     else if (sportOrDefaults(league).loadTeamStats) await sportOrDefaults(league).loadTeamStats(team, active);
     else if (leagueOf(league).seasonStats) await loadTeamStats(team, base, maxAge);
     if (!active() || (team.tab === 'overview' && document.hidden)) return;
-    renderTeam();
+    renderTeam(team);
     loadTeamHeader(team, base, maxAge, active);
     if ((team.tab === 'schedule' && team.schedDelayed) || (team.tab === 'standings' && team.standDelayed)
       || (team.tab === 'overview' && team.overview.delayed) || (team.tab === 'roster' && team.rosterDelayed)) {
@@ -137,7 +141,8 @@ function pseudoTeam(info, league){
   return { key:'t' + info.id, label:info.shortDisplayName || info.name, league, sport:SPORT[league], abbr:(info.abbreviation || '').toLowerCase(),
            color:hexColor(info.color) || 'var(--accent)', id:String(info.id) };
 }
-async function loadTeamSchedule(team, base, maxAge, active, boardRequest){
+// team: the page, or its overview (which keeps its own schedule); redraw draws the page either is on
+async function loadTeamSchedule(team, base, maxAge, active, redraw, boardRequest){
   const { league, id, season, schedCurrent } = team;
   const current = !season || season === schedCurrent;
   const urls = scheduleUrls(league, base, current ? '' : `season=${season}`);
@@ -155,7 +160,7 @@ async function loadTeamSchedule(team, base, maxAge, active, boardRequest){
     team.info ||= cached.find(s => s?.value.team?.id)?.value.team;
     if (team.info && cached.some(Boolean)) {
       applyTeamSchedule(team, cached, null, current);
-      renderTeam();
+      redraw();
       $('#updated').textContent = 'Checking ESPN…';
     }
   }
@@ -178,12 +183,12 @@ async function loadTeamSchedule(team, base, maxAge, active, boardRequest){
   applyTeamSchedule(team, snapshots, board, current);
   team.schedDelayed = results.some(r => r.status === 'rejected' || r.value.stale);
   fillPlayoffDetails([...team.sched.filter(g => g.state !== 'post'), ...team.sched.filter(g => g.state === 'post').slice(-10).reverse()],
-    () => { if (active()) renderTeam(); });
+    () => { if (active()) redraw(); });
   await refineTeamBay(team);
 }
 const refineTeamBay = team => refineBay((team?.sched || []).filter(g => g.state === 'pre' && g.date - Date.now() < 8*24*H));
-function applyTeamSchedule(tview, snapshots, board, current){
-  const t = pseudoTeam(tview.info, tview.league);
+function applyTeamSchedule(team, snapshots, board, current){
+  const t = pseudoTeam(team.info, team.league);
   const events = new Map();
   const add = (e, snap, i) => {
     const id = String(e.id), existing = events.get(id);
@@ -199,8 +204,8 @@ function applyTeamSchedule(tview, snapshots, board, current){
     // Playoff matches can reach the scoreboard before the schedule.
     for (const e of board.value.events) if (events.has(String(e.id)) || mine(e)) add(e, board);
   }
-  addSavedFinals(events, t, tview.season || year);
+  addSavedFinals(events, t, team.season || year);
   if (!snapshots.some(Boolean) && !events.size) throw new Error('schedule unavailable');
-  if (current && year) tview.schedCurrent = tview.season = year;
-  tview.sched = [...events.values()].map(applyFinal).sort((a, b) => a.date - b.date);
+  if (current && year) team.schedCurrent = team.season = year;
+  team.sched = [...events.values()].map(applyFinal).sort((a, b) => a.date - b.date);
 }

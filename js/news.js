@@ -9,7 +9,7 @@ const NEWS_URL = githubDataUrl('news-data', 'news.json');
 const ROOKIE_URL = githubDataUrl('nhl-rookie-data', 'rookies.json');
 const newsState = { data:null, loading:null, error:null, missing:false, source:'all', checkedAt:null };
 let homeNewsLimit = 8;
-function myTeamKey(){ return VIEW.news && TEAMS.find(t => t.league === tview.league && String(t.id) === String(tview.id))?.key || null; } // News covers only views with a feed
+function myTeamKey({ league, id }){ return VIEW.news && TEAMS.find(t => t.league === league && String(t.id) === String(id))?.key || null; } // News covers only views with a feed
 function loadNews(){
   if (newsState.checkedAt != null && Date.now() - newsState.checkedAt < 5*60e3) return Promise.resolve();
   newsState.loading ||= (async () => {
@@ -28,7 +28,7 @@ function loadNews(){
       if (el) {
         const filter = homeTeamFilter();
         el.innerHTML = newsBlock({ team:filter === 'all' ? null : filter, limit:homeNewsLimit, home:true });
-        wireNews();
+        wireNews(renderHome);
       }
     }
   })();
@@ -105,10 +105,11 @@ function newsBlock({ team, limit, home }){
     + (items.length > shown.length && home ? `<button class="iconbtn more" data-nmore>Show more news</button>` : '')
     + `<div class="note">From ${esc(sourceNames.join(', ') || 'no sources yet')}.${failed.length ? ` Not reachable right now: ${esc([...new Set(failed.map(x => x.name))].join(', '))}.` : ''}</div>`;
 }
-function wireNews(){
+// redraw: draws the page the news is on (home, or a team page) again
+function wireNews(redraw){
   document.querySelectorAll('[data-nsrc]').forEach(b => b.onclick = () => {
     newsState.source = b.dataset.nsrc;
-    if (currentRoute().name === 'team') renderTeam(); else renderHome();
+    redraw();
   });
   document.querySelectorAll('[data-nmore]').forEach(b => b.onclick = () => { homeNewsLimit += 12; renderHome(); });
 }

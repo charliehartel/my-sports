@@ -5,25 +5,25 @@ const SOCCER_TILES = [['offensive','totalGoals','Goals'], ['defensive','goalsCon
   ['general','possessionPct','Possession'], ['offensive','passPct','Pass accuracy'], ['goalKeeping','cleanSheet','Clean sheets'], ['general','foulsCommitted','Fouls'],
   ['general','yellowCards','Yellow cards'], ['general','redCards','Red cards']];
 const SOCCER_LEADERS = [['goals','Goals'], ['assists','Assists'], ['shotsOnTarget','Shots on target'], ['saves','Saves']];
-async function loadSoccerStats(tview, active){
-  const year = tview.statSeason || (await getJSON(`${API}/soccer/${tview.league}/teams/${tview.id}/statistics`)).season?.year;
+async function loadSoccerStats(team, active){
+  const year = team.statSeason || (await getJSON(`${API}/soccer/${team.league}/teams/${team.id}/statistics`)).season?.year;
   if (!year) throw new Error('season unavailable');
-  const base = `${SOCCER_CORE}/${tview.league}/seasons/${year}/types/1/teams/${tview.id}`;
+  const base = `${SOCCER_CORE}/${team.league}/seasons/${year}/types/1/teams/${team.id}`;
   const [st, ld] = await Promise.all([getJSON(`${base}/statistics`), getJSON(`${base}/leaders`).catch(() => null)]);
   const https = u => String(u || '').replace(/^http:/, 'https:');
   const cats = Object.fromEntries((ld?.categories || []).map(c => [c.name, (c.leaders || []).slice(0, 5)]));
   const refs = [...new Set(SOCCER_LEADERS.flatMap(([k]) => (cats[k] || []).map(l => https(l.athlete?.$ref)).filter(Boolean)))];
   const names = {};
   await runPool(refs, 6, async u => { const a = await getJSON(u); names[u] = a.shortName || a.displayName; });
-  tview.statCurrent ||= year;
-  tview.statSeason = year;
-  tview.soccer = {
+  team.statCurrent ||= year;
+  team.statSeason = year;
+  team.soccer = {
     stats:Object.fromEntries((st.splits?.categories || []).map(c => [c.name, Object.fromEntries((c.stats || []).map(x => [x.name, x]))])),
     leaders:SOCCER_LEADERS.map(([k, label]) => ({ label, rows:(cats[k] || []).map(l => ({ name:names[https(l.athlete?.$ref)] || '', value:l.displayValue ?? l.value })).filter(r => r.name && Number(r.value) !== 0) })).filter(c => c.rows.length),
   };
 }
-function renderSoccerStats(){
-  const x = tview.soccer;
+function renderSoccerStats(team){
+  const x = team.soccer;
   if (!x) return `<div class="empty">No team stats yet.</div>`;
   const val = (cat, name, alt) => x.stats[cat]?.[name] || (alt && x.stats[alt]?.[name]);
   const tiles = SOCCER_TILES.map(([cat, name, label, alt]) => {
@@ -33,8 +33,8 @@ function renderSoccerStats(){
     return `<div class="tile" title="${esc(s.description || s.displayName || label)}"><div class="tv num">${esc(v)}</div><div class="tl">${esc(label)}</div></div>`;
   }).join('');
   const leaders = x.leaders.map(c => `<div><div class="grp-title">${esc(c.label)}</div><ul class="plays">${c.rows.map(r => `<li style="grid-template-columns:1fr auto"><span>${esc(r.name)}</span><span class="num">${esc(r.value)}</span></li>`).join('')}</ul></div>`).join('');
-  return `<div class="toolbar">${seasonSelect(tview.statCurrent, tview.statSeason)}</div>
-    <div class="box"><h3>Season totals <span class="sub">${esc(String(tview.statSeason))} season</span></h3>${tiles ? `<div class="tiles">${tiles}</div>` : '<div class="empty">No team stats yet.</div>'}</div>
+  return `<div class="toolbar">${seasonSelect(team.statCurrent, team.statSeason, team.league)}</div>
+    <div class="box"><h3>Season totals <span class="sub">${esc(String(team.statSeason))} season</span></h3>${tiles ? `<div class="tiles">${tiles}</div>` : '<div class="empty">No team stats yet.</div>'}</div>
     ${leaders ? `<div class="box"><h3>Team leaders</h3><div class="two">${leaders}</div></div>` : ''}`;
 }
 

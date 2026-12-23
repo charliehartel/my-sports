@@ -92,8 +92,8 @@ function standTable(ctx, title, rows, opts={}){
     <tbody>${body}</tbody></table></div>
     ${opts.note ? `<div class="note">${esc(opts.note)}</div>` : cutLines.length ? `<div class="note">${cutLines.map(([n, label]) => `Line after ${ordinal(n)}: ${label.toLowerCase()} cutoff`).join(' · ')}. Order follows ESPN's playoff seeding when available.</div>` : ''}</div>`;
 }
-// ctx: a team page (tview: its own row highlighted, its conference first) or a league page (no team).
-function renderStandings(ctx = tview){
+// ctx: a team page (its own row highlighted, its conference first) or a league page (no team).
+function renderStandings(ctx){
   const d = ctx.stand;
   const confs = (d?.children || []).filter(c => (c.children || []).length);
   if (!confs.length) return `<div class="empty">Standings aren't available for this season.</div>`;
