@@ -690,12 +690,12 @@ async function loadRookieWatch(overview, refresh){
 // League ranks can change even if the selected team has no game tonight.
 setInterval(async () => {
   if (document.hidden || !rookieEvening()) return;
-  const route = currentRoute(), overview = tview.overview;
+  const route = currentRoute(), { overview } = page;
   if (route.name !== 'team' || !leagueOf(route.league).rookieWatch || route.tab !== 'overview' || overview?.id !== route.id) return;
   const hash = location.hash, before = overview.rookies, delayed = overview.rookiesDelayed;
   await loadRookieWatch(overview);
-  if (tview.overview === overview && !document.hidden && location.hash === hash
-    && (before !== overview.rookies || delayed !== overview.rookiesDelayed)) renderTeam(tview);
+  if (page.overview === overview && !document.hidden && location.hash === hash
+    && (before !== overview.rookies || delayed !== overview.rookiesDelayed)) renderTeam(page);
 }, ROOKIE_EVENING_REFRESH_MS);
 const rookieRank = metric => (metric.tied ? 'T-' : '') + ordinal(metric.rank);
 const isTopRookie = metric => metric.total > 0 && metric.rank <= 10;
@@ -1129,21 +1129,22 @@ function loadTeamAltColor(team){
   if (team.altColor) return;
   const key = `${team.league}/${team.id}`;
   snapshotJSON(teamColorCache, `${CORE_API}/${SPORT[team.league]}/leagues/${team.league}/teams/${team.id}`, 7 * 24 * H).then(snap => {
-    const alt = snap.value?.alternateColor;
-    if (!alt || `${tview.league}/${tview.id}` !== key) return;
-    tview.altColor = alt;
+    // the team's page as it is now: a refresh may have replaced the one that asked, or another page may be on screen
+    const alt = snap.value?.alternateColor, latest = keptPages.team;
+    if (!alt || !latest || `${latest.league}/${latest.id}` !== key) return;
+    latest.altColor = alt;
     const r = currentRoute();
-    if (r.name !== 'team' || `${r.league}/${r.id}` !== key || !tview.info) return;
+    if (latest !== page || r.name !== 'team' || `${r.league}/${r.id}` !== key || !latest.info) return;
     const banner = $('#app .team-banner');
     if (!banner) return;
-    const [main, accent] = bannerColors(tview.info, alt);
+    const [main, accent] = bannerColors(latest.info, alt);
     banner.style.setProperty('--lc', main);
     banner.style.setProperty('--lc2', accent);
   }).catch(() => {});
 }
 // Draws the team page, if this is still the one on screen
 function renderTeam(team){
-  if (team !== tview) return;
+  if (team !== page) return;
   const t = team.info, league = team.league, key = myTeamKey(team);
   loadTeamAltColor(team);
   if (team.tab === 'stats') settlePlayerTable(team);
@@ -1168,7 +1169,7 @@ function renderTeam(team){
     </div>${body}`;
   linkPlayerNames($('#app'), league, playerNameIndex(team));
   wireTeam();
-  wireNews(() => renderTeam(tview));
+  wireNews('team', () => renderTeam(page));
 }
 function seasonSelect(current, selected, league){
   if (!current) return '';

@@ -286,7 +286,7 @@ test('a saved fan region adds the same rooting pick to another region’s home a
   await expect(guidance.locator('.race-rival th')).toHaveText('Blackhawks Rival');
   expect(standingsCalls()).toBe(callsOnHome);
   const insight = await page.evaluate(() => ({
-    preferred: insightsBox(gameCtx(view), [
+    preferred: insightsBox(gameCtx(page), [
       { who:'1', score:1, teamId:'28', positive:true, text:'Jets doing well' },
       { who:'2', score:2, teamId:'4', positive:true, text:'Blackhawks doing well' },
     ]),
@@ -452,7 +452,7 @@ test('enabling Local bias starts refreshing a live rival while the local team is
   await page.locator('#bias').click();
   const rival = page.locator('.race-card').filter({ hasText:'Bruins at Stars' });
   await expect(rival).toContainText('2–2');
-  await expect.poll(() => page.evaluate(() => tview.overview.loading)).toBe(false);
+  await expect.poll(() => page.evaluate(() => page.overview.loading)).toBe(false);
   await page.clock.runFor(30e3);
   await expect(rival).toContainText('3–2');
 });

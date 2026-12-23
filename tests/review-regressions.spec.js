@@ -330,7 +330,7 @@ for (const [league, period, status, label, breakSeconds, endPlay] of [
     const count = n => [n, football ? n : 0];
     const expectPoll = async (n, elapsedMs) => {
       await expect.poll(calls).toEqual(count(n));
-      await expect.poll(() => page.evaluate(() => +view.fetchedAt)).toBe(+pausedAt + elapsedMs);
+      await expect.poll(() => page.evaluate(() => +page.fetchedAt)).toBe(+pausedAt + elapsedMs);
     };
     await page.goto(`/#/g/${league}/${EVENT}`);
     await expect(page.locator('.hmid .st')).toHaveText(label);
@@ -413,32 +413,32 @@ test('a refresh shares the pending summary and Gamecast keeps its last usable si
     await requested.promise;
     await page.getByRole('button', { name:'Refresh now' }).click();
     release.resolve();
-    await expect.poll(() => page.evaluate(() => view.sit?.downDistanceText)).toBe('2nd & 8 at DET 34');
+    await expect.poll(() => page.evaluate(() => page.sit?.downDistanceText)).toBe('2nd & 8 at DET 34');
     expect(summaries).toBe(1);
 
     outage = true;
     await page.clock.runFor(5100);
     // one missed scoreboard is routine: no note yet, and the last situation stays
-    await expect.poll(() => page.evaluate(() => view.sitDelayed)).toBe(true);
+    await expect.poll(() => page.evaluate(() => page.sitDelayed)).toBe(true);
     await expect(page.locator('#livebar')).not.toContainText('situation delayed');
-    expect(await page.evaluate(() => view.sit?.possession)).toBe('8');
+    expect(await page.evaluate(() => page.sit?.possession)).toBe('8');
     expect(boards).toBe(2);
     await page.clock.runFor(10_100);
     await expect(page.locator('#livebar')).toContainText('situation delayed');
     await page.clock.fastForward(30_100);
-    await expect.poll(() => page.evaluate(() => view.sit)).toBeNull();
+    await expect.poll(() => page.evaluate(() => page.sit)).toBeNull();
     await expect(page.locator('#livebar')).not.toContainText('situation delayed');
 
     outage = false;
     await page.clock.runFor(5100);
-    await expect.poll(() => page.evaluate(() => view.sit?.possession)).toBe('8');
+    await expect.poll(() => page.evaluate(() => page.sit?.possession)).toBe('8');
 
     // A scoreboard with the previous score can still answer after the new summary.
     summaryScore = '42';
     await page.clock.runFor(5100);
     await expect(page.locator('.hero-grid')).toContainText(summaryScore);
-    await expect.poll(() => page.evaluate(() => !view.situationPending && view.sitDelayed)).toBe(true);
-    expect(await page.evaluate(() => view.sit)).toBeNull();
+    await expect.poll(() => page.evaluate(() => !page.situationPending && page.sitDelayed)).toBe(true);
+    expect(await page.evaluate(() => page.sit)).toBeNull();
   } finally {
     release.resolve();
   }
@@ -701,7 +701,7 @@ test('Gamecast updates possession after a same-score turnover while keeping the 
     // the scoreboard is a refresh behind the new play: routine, so the live bar doesn't call it delayed
     await expect(page.locator('#livebar')).not.toContainText('situation delayed');
     release.resolve();
-    await expect.poll(() => page.evaluate(() => !view.situationPending)).toBe(true);
+    await expect.poll(() => page.evaluate(() => !page.situationPending)).toBe(true);
     await expect(field).toHaveText('1st & 10 at CHI 45');
 
     possession = '3';

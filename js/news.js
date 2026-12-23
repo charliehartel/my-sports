@@ -28,7 +28,7 @@ function loadNews(){
       if (el) {
         const filter = homeTeamFilter();
         el.innerHTML = newsBlock({ team:filter === 'all' ? null : filter, limit:homeNewsLimit, home:true });
-        wireNews(renderHome);
+        wireNews('home', renderHome);
       }
     }
   })();
@@ -105,11 +105,11 @@ function newsBlock({ team, limit, home }){
     + (items.length > shown.length && home ? `<button class="iconbtn more" data-nmore>Show more news</button>` : '')
     + `<div class="note">From ${esc(sourceNames.join(', ') || 'no sources yet')}.${failed.length ? ` Not reachable right now: ${esc([...new Set(failed.map(x => x.name))].join(', '))}.` : ''}</div>`;
 }
-// redraw: draws the page the news is on (home, or a team page) again
-function wireNews(redraw){
+// kind, redraw: the page the news is on ('home' or 'team') and how to draw it again, unless another is already loading
+function wireNews(kind, redraw){
   document.querySelectorAll('[data-nsrc]').forEach(b => b.onclick = () => {
     newsState.source = b.dataset.nsrc;
-    redraw();
+    if (page.kind === kind) redraw();
   });
   document.querySelectorAll('[data-nmore]').forEach(b => b.onclick = () => { homeNewsLimit += 12; renderHome(); });
 }

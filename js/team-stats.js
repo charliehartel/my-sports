@@ -111,40 +111,42 @@ function renderPlayerStats(team){
     <div class="tablewrap"><table class="ptable"><thead>${head}</thead><tbody>${body}</tbody></table></div>
     ${derivedUsed.length ? `<div class="note">${derivedUsed.map(c => `${esc(c.label)}: ${esc(c.derived.tip)}`).join(' · ')}. Calculated from season totals.</div>` : ''}</div>`;
 }
-// The handlers act on the page as it is when tapped (tview): a refresh may have replaced the one that drew them
+// Taps act on the page as it is then (`page`): a refresh may have replaced the one that drew the buttons. If another
+// page is loading behind this one, they do nothing.
 function wireTeam(){
-  const rookies = $('.rookie-leaders');
-  if (rookies) rookies.ontoggle = () => { if (rookies.isConnected) tview.rookieLeadersOpen = rookies.open; };
   const app = $('#app');
+  const on = (selector, event, act) => app.querySelectorAll(selector).forEach(el => el[event] = () => { if (page.kind === 'team') act(page, el); });
+  const show = team => showTeam(team.league, team.id, team.tab);
+  on('.rookie-leaders', 'ontoggle', (team, el) => { if (el.isConnected) team.rookieLeadersOpen = el.open; });
   // Season results chart: hovering or focusing a bar names the game under the chart
   app.querySelectorAll('.results-chart').forEach(chart => {
     const tip = chart.querySelector('.rc-tip');
     chart.querySelectorAll('.rc-bar').forEach(bar => { bar.onmouseenter = bar.onfocus = () => { tip.textContent = bar.dataset.tip; }; });
     chart.querySelector('svg').onmouseleave = () => { tip.innerHTML = '&nbsp;'; };
   });
-  app.querySelectorAll('[data-showall]').forEach(b => b.onclick = () => { tview.showAll = { ...(tview.showAll || {}), [b.dataset.showall]:!tview.showAll?.[b.dataset.showall] }; renderTeam(tview); });
-  app.querySelectorAll('[data-sview]').forEach(b => b.onclick = () => { tview.sview = b.dataset.sview; store.set('standView', tview.sview); renderTeam(tview); });
-  app.querySelectorAll('[data-season]').forEach(s => s.onchange = () => {
-    const y = Number(s.value);
-    if (tview.tab === 'standings') { tview.standSeason = y; tview.stand = null; }
-    else if (tview.tab === 'schedule') { tview.season = y; tview.sched = null; }
-    else { tview.statSeason = y; tview.sort = null; }
-    showTeam(tview.league, tview.id, tview.tab);
+  on('[data-showall]', 'onclick', (team, el) => { const key = el.dataset.showall; team.showAll = { ...team.showAll, [key]:!team.showAll?.[key] }; renderTeam(team); });
+  on('[data-sview]', 'onclick', (team, el) => { team.sview = el.dataset.sview; store.set('standView', team.sview); renderTeam(team); });
+  on('[data-season]', 'onchange', (team, el) => {
+    const y = Number(el.value);
+    if (team.tab === 'standings') { team.standSeason = y; team.stand = null; }
+    else if (team.tab === 'schedule') { team.season = y; team.sched = null; }
+    else { team.statSeason = y; team.sort = null; }
+    show(team);
   });
-  app.querySelectorAll('[data-rmode]').forEach(b => b.onclick = () => {
-    tview.rmode = b.dataset.rmode;
-    if (tview.rmode === 'last10') loadLast10(tview);
-    renderTeam(tview);
+  on('[data-rmode]', 'onclick', (team, el) => {
+    team.rmode = el.dataset.rmode;
+    if (team.rmode === 'last10') loadLast10(team);
+    renderTeam(team);
   });
-  app.querySelectorAll('[data-stype]').forEach(b => b.onclick = () => { tview.stype = Number(b.dataset.stype); tview.sort = null; showTeam(tview.league, tview.id, 'stats'); });
-  app.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { tview.cat = b.dataset.cat; tview.sort = null; renderTeam(tview); });
-  app.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => {
-    const k = b.dataset.sort;
-    if (tview.sort?.key === k) tview.sort.dir = tview.sort.dir === 'desc' ? 'asc' : 'desc';
-    else tview.sort = { key:k, dir:k === '_name' || LOWER_BETTER.test(k) ? 'asc' : 'desc' };
-    renderTeam(tview);
+  on('[data-stype]', 'onclick', (team, el) => { team.stype = Number(el.dataset.stype); team.sort = null; showTeam(team.league, team.id, 'stats'); });
+  on('[data-cat]', 'onclick', (team, el) => { team.cat = el.dataset.cat; team.sort = null; renderTeam(team); });
+  on('[data-sort]', 'onclick', (team, el) => {
+    const k = el.dataset.sort;
+    if (team.sort?.key === k) team.sort.dir = team.sort.dir === 'desc' ? 'asc' : 'desc';
+    else team.sort = { key:k, dir:k === '_name' || LOWER_BETTER.test(k) ? 'asc' : 'desc' };
+    renderTeam(team);
   });
-  app.querySelectorAll('[data-allcols]').forEach(c => c.onchange = () => { tview.allCols = c.checked; renderTeam(tview); });
+  on('[data-allcols]', 'onchange', (team, el) => { team.allCols = el.checked; renderTeam(team); });
 }
 // Team links inside game cards are spans (a link can't contain a link): handle them before the card's own link.
 function openTeamFrom(e){
@@ -245,7 +247,7 @@ async function loadLast10(team){
   const season = team.statSeason;
   const anchor = season === team.statCurrent ? new Date() : (team.stats?.lastGame ? new Date(team.stats.lastGame.getTime() + 12*H) : new Date());
   const want = `${team.id}-${season}`, hash = location.hash;
-  const active = () => tview === team && location.hash === hash;
+  const active = () => page === team && location.hash === hash;
   if (team.l10?.key === want && (team.l10.data || team.l10.loading)) return;
   team.l10 = { key:want, loading:true };
   try {
