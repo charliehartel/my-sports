@@ -61,7 +61,6 @@ test('season leaders align ranks with stat labels and values at the right edge',
         id, name: 'A Long Player Surname',
         vals: Object.fromEntries(Object.entries({ goals, assists, points: goals + assists }).map(([k, value]) => [k, { value }])),
       });
-      view.s = {};
       const px = { done: true, ranks: { 1: { avgPoints: '8th', passingYards: 'Tied-15th' }, 2: { avgAssists: 'Tied-103rd' } } };
       const players = { team: [skater('1', 12, 4), skater('2', 7, 18)] };
       const nx = { players: { 101: players, 102: players }, roster: {}, ranks: { 1: { goals: '8th' }, 2: { assists: 'Tied-103rd' } } };
@@ -94,7 +93,6 @@ test('season leaders align ranks with stat labels and values at the right edge',
         nhl: measure(nhlLeaders({ league: 'nhl', state: 'pre', away, home, nx, s: {} })),
       };
       host.remove();
-      view.s = null;
       return result;
     });
     const aligned = ranks => Array(2).fill({ ranks, rankAboveValue: true, aligned: true, fits: true });
@@ -113,11 +111,8 @@ test('NBA rating formulas', async ({ page }) => {
 test('NHL: Bay Area TV, period labels and points sorting', async ({ page }) => {
   const r = await page.evaluate(() => {
     const sj = { abbr: 'SJ', short: 'Sharks' };
-    view.s = { header: { season: { type: 2 } } };
-    const reg = [1, 3, 4, 5].map(nhlPerLabel);
-    view.s = { header: { season: { type: 3 } } };
-    const playoffs = [4, 5, 6].map(nhlPerLabel);
-    view.s = null;
+    const labels = (type, periods) => periods.map(n => nhlPerLabel(n, { s:{ header:{ season:{ type } } } }));
+    const reg = labels(2, [1, 3, 4, 5]), playoffs = labels(3, [4, 5, 6]);
     const row = (id, w, l, otl, rw) => ({ team: { id }, stats: [['wins', w], ['losses', l], ['otLosses', otl], ['points', 2 * w + otl], ['gamesPlayed', w + l + otl], ['regWins', rw]].map(([name, value]) => ({ name, value })) });
     return {
       sharksHome: bayArea('nhl', new Date(), [{ name: 'ESPN+', market: 'national' }, { name: 'NBC Sports BA', market: 'home' }], sj, { abbr: 'VGK' })?.label,
@@ -142,7 +137,6 @@ test('NHL penalties: power play, matching penalties and a power-play goal', asyn
     const goal = (id, team, per, clock) => ({ id, team: { id: team }, period: { number: per }, clock: { displayValue: clock }, type: { text: 'Goal' }, scoringPlay: true });
     const g = (plays, period, left) => ({ league: 'nhl', state: 'in', s: { plays, header: { season: { type: 2 } } }, comp: { status: { period, displayClock: left } },
       away: { team: { id: '18', abbreviation: 'SJ', displayName: 'San Jose Sharks' } }, home: { team: { id: '37', abbreviation: 'VGK', displayName: 'Vegas Golden Knights' } } });
-    view.s = { header: { season: { type: 2 } } };
     // VGK minor at 5:00 of the 1st; at 6:00 elapsed (14:00 left) SJ has a 5-on-4 with 1:00 left
     const advantage = g([pen(1, '37', 1, '5:00', 2)], 1, '14:00');
     advantage.s.boxscore = { teams: [{ team: advantage.away.team, statistics: [{ name: 'powerPlayOpportunities', displayValue: '3' }] }] };
@@ -164,7 +158,6 @@ test('NHL penalties: power play, matching penalties and a power-play goal', asyn
     const c = nhlPowerPlay(g([pen(1, '37', 1, '5:00', 2), goal(9, '18', 1, '5:40')], 1, '14:00'));
     // a major doesn't end on a goal
     const d = nhlPowerPlay(g([pen(1, '37', 1, '5:00', 5, 'Major'), goal(9, '18', 1, '5:40')], 1, '14:00'));
-    view.s = null;
     return { a: a && { pp: a.pp.abbr, strength: a.strength, left: Math.round(a.left * 60) }, b: nhlPowerPlay(b), inBox: bState.inBox.length, c, d: d && d.pp.abbr, badgeText, statsText, stacked };
   });
   expect(r.a).toEqual({ pp: 'SJ', strength: '5-on-4', left: 60 });
@@ -271,7 +264,6 @@ test('NHL gamecast: last play marks the stat it changed; penalty box lists only 
     const g = plays => ({ league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)),
       comp: { status: { period: 1, displayClock: '14:00' } },
       s: { plays, header: { season: { type: 2 } }, boxscore: { teams: [{ team: away.team, statistics: st(3, 4, 2) }, { team: home.team, statistics: st(1, 5, 0) }] } } });
-    view.s = { header: { season: { type: 2 } } };
     const html = (fn, x) => { const el = document.createElement('div'); el.innerHTML = fn(x); return el; };
     const faceoff = html(nhlLive, g([{ type: { text: 'Face Off' }, team: { id: '18' }, period: { number: 1 }, clock: { displayValue: '6:06' }, text: 'Macklin Celebrini faceoff won against Brock Nelson' }]));
     const shot = html(nhlLive, g([{ type: { text: 'Shot' }, team: { id: '17' }, period: { number: 1 }, clock: { displayValue: '5:26' }, text: 'Nazem Kadri Wrist Shot saved by Alex Nedeljkovic' }]));
@@ -282,7 +274,6 @@ test('NHL gamecast: last play marks the stat it changed; penalty box lists only 
     const underlineOnly = faceoffStyle.textDecorationLine === 'underline' && faceoffStyle.color === getComputedStyle(faceoffCount.parentElement).color;
     faceoff.remove();
     const box = html(nhlPenaltyBox, g([pen]));
-    view.s = null;
     return {
       foLine: faceoff.querySelector('.small').textContent, foHit: faceoff.querySelector('.stathit')?.closest('b').textContent,
       layout: !!faceoff.querySelector('.lpline .logo + div'),
@@ -590,7 +581,6 @@ test('home cards show record, division rank and streak from the standings', asyn
 test('break clock: halftime, intermissions, quarter and inning breaks, and timeouts', async ({ page }) => {
   const r = await page.evaluate(() => {
     const now = Date.now(), ago = sec => new Date(now - sec * 1000).toISOString();
-    view.breakSeen = {};
     const g = (league, name, period, plays, extra = {}) => {
       const st = { state:'in', name, shortDetail:extra.detail || '' }, comp = { status:{ period, type:st } };
       const s = { header:{ season:{ type:extra.playoffs ? 3 : 2 }, competitions:[comp] }, ...(extra.drives ? { drives:{ previous:[{ plays }] } } : { plays }) };
@@ -643,7 +633,6 @@ test('NHL: a likely TV timeout at the first stoppage past 6, 10 or 14 minutes, e
     const play = (type, clock, text, period = 1) => ({ id: `${type}${clock}${text}`, type: { text: type }, period: { number: period }, clock: { displayValue: clock }, text, wallclock: new Date(Date.now() - 5000).toISOString() });
     const g = plays => ({ league: 'nhl', state: 'in', st: { name: 'STATUS_IN_PROGRESS' }, comp: { status: { period: plays[plays.length - 1].period.number, displayClock: '8:45' } },
       s: { plays, header: { season: { type: 2 } } }, away: { team: { id: '18', abbreviation: 'SJ' } }, home: { team: { id: '17', abbreviation: 'COL' } } });
-    view.s = { header: { season: { type: 2 } } };
     const kind = plays => breakInfo(g(plays))?.kind || null;
     const out = {
       // first stoppage after 10:00: the TV timeout ESPN didn't log
@@ -659,7 +648,6 @@ test('NHL: a likely TV timeout at the first stoppage past 6, 10 or 14 minutes, e
       duringPP: kind([{ ...play('Interference', '5:00', 'Interference'), team: { id: '17' }, type: { text: 'Interference', penaltyMinutes: '2', penaltyType: 'Minor' } },
         play('Stoppage', '6:10', 'Offside')]),
     };
-    view.s = null;
     return out;
   });
   expect(r).toEqual({ first: 'TV timeout', second: null, icing: null, beforeMark: null, playing: null, afterPP: 'TV timeout', duringPP: null });
@@ -683,10 +671,10 @@ test('NFL two-minute warning counts down, logged or not yet logged', async ({ pa
       snapAt2: show([rush, warn, play('3', 'Rush', '2:00')]),         // play resumed: the next snap started at 2:00
       afterSnap: show([rush, warn, play('3', 'Rush', '2:00')], '1:55'),
       // inferred: the play before the warning ended 40 s ago, but the countdown starts when the page first sees the warning
-      inferredStart: (() => { view.breakSeen = {}; const old = play('9', 'Sack', '2:20', 2); old.wallclock = new Date(now - 40_000).toISOString();
+      inferredStart: (() => { const old = play('9', 'Sack', '2:20', 2); old.wallclock = new Date(now - 40_000).toISOString();
         const b = breakInfo(game([old], '2:00', 2));
         return now - b.start < 5000; })(),
-      label: breakClock(game([rush, warn])).includes('Two-minute warning · '),
+      label: breakClock({ brk:breakInfo(game([rush, warn])) }).includes('Two-minute warning · '),
     };
   });
   expect(r).toEqual({ logged: 'Two-minute warning ~2:30 left', firstHalf: 'Two-minute warning ~2:30 left', notYetLogged: 'Two-minute warning ~2:40 left',
@@ -933,10 +921,8 @@ test('football field: score banner, who has the ball, the drive on the field, an
     out.mineScore = [el.querySelector('.fbscore')?.className, el.querySelector('.fbword')?.textContent, !!el.querySelector('.fbscore .goal-light')];
     // play-by-play rows say who had the ball; my touchdown gets the banner, theirs is muted
     const gg = g({ previous: [td, mineTd] });
-    view.open = new Set(); view.fresh = new Set();
     el.innerHTML = renderPlays({ ...gg, state: 'post' });
     out.rows = [...el.querySelectorAll('.plays li')].map(li => `${li.className.trim()}|${li.querySelector('.dd')?.textContent || ''}|${li.querySelector('.goal-banner')?.textContent || ''}`);
-    view.sit = null;
     return out;
   });
   expect(r.oppScore).toEqual(['fbscore', 'Touchdown', 'L.Jackson pass complete to Z.Flowers for 4 yards to the CLE00 TOUCHDOWN']);
@@ -975,7 +961,6 @@ test('football play lists omit team attribution on neutral stoppages', async ({ 
         score: li.querySelector('.scr').textContent,
       }));
     };
-    view.open = new Set();
     return { latest: rows(recentPlays(g)), playByPlay: rows(renderPlays(g)) };
   }, plays);
   for (const rows of Object.values(result)) {
@@ -1000,7 +985,6 @@ test('basketball and hockey play displays retain team logos only on attributed e
         el.innerHTML = html;
         return [...el.querySelectorAll(selector)].map(row => !!row.querySelector('img'));
       };
-      view.period = 'all';
       return {
         latest: logos(recentPlays(g), '.plays li'),
         playByPlay: logos(renderPlays(g), '.plays li'),
@@ -1026,7 +1010,6 @@ test('football field: a field-goal drive ends at the kick, a pick-six drive at t
     const band = drive => {
       const x = { league: 'nfl', state: 'in', ac: '#241773', hc: '#ff3c00', away: { team: BAL }, home: { team: CLE }, s: { drives: { previous: [drive] } } };
       x.byId = id => [x.away, x.home].find(c => String(c.team.id) === String(id));
-      view.sit = {};
       const el = document.createElement('div'); el.innerHTML = nflField(x);
       const b = el.querySelector('svg rect.drive-band');
       return b && [Number(b.getAttribute('x')), Number(b.getAttribute('width'))];
@@ -1050,7 +1033,6 @@ test('football field shows the receiving spot after a kickoff without live situa
   const earlierDrive = drives.previous.find(d => d.result === 'PUNT');
   const [home, away] = header.competitions[0].competitors;
   const spots = await page.evaluate(({ kickoff, earlierDrive, home, away }) => {
-    view.sit = {};
     const spot = previous => {
       const g = { league: 'nfl', state: 'in', home, away, ac: '#203', hc: '#345', s: { drives: { previous } } };
       g.byId = id => [home, away].find(c => c.team.id === id);
@@ -1104,13 +1086,11 @@ test('line score shows every regulation period, blank until played', async ({ pa
   const r = await page.evaluate(() => {
     const heads = (league, played, extra = 0) => {
       const side = abbr => ({ team: { abbreviation: abbr }, score: '3', linescores: Array.from({ length: played + extra }, () => ({ displayValue: '1' })) });
-      view.s = { boxscore: { teams: [] } };
       const el = document.createElement('div');
-      el.innerHTML = linescore({ league, state: 'in', away: side('A'), home: side('H') });
+      el.innerHTML = linescore({ league, state: 'in', s: { boxscore: { teams: [] } }, away: side('A'), home: side('H') });
       return [[...el.querySelectorAll('thead th')].map(t => t.textContent).join(' '), [...el.querySelectorAll('tbody tr')[0].querySelectorAll('td')].map(t => t.textContent).join(',')];
     };
     const out = { nfl: heads('nfl', 2), nba: heads('nba', 1), nhl: heads('nhl', 1), mlb: heads('mlb', 3), soccer: heads('usa.1', 1), nflOt: heads('nfl', 4, 1) };
-    view.s = null;
     return out;
   });
   expect(r.nfl).toEqual([' 1 2 3 4 T', 'A,1,1,,,3']);
@@ -1135,7 +1115,7 @@ test('insights in every sport: basketball, baseball and soccer, three at most', 
         { team: { id: '10', abbreviation: 'POR' }, statistics: [{ keys: nbaKeys, athletes: [] }] }],
       teams: [team('9', 'GS', { 'threePointFieldGoalsMade-threePointFieldGoalsAttempted': '12-30', totalTurnovers: 10, totalRebounds: 50 }),
               team('10', 'POR', { 'threePointFieldGoalsMade-threePointFieldGoalsAttempted': '5-24', totalTurnovers: 12, totalRebounds: 38 })] } } };
-    view.fbi = { logs: { s1: Array.from({ length: 10 }, (_, i) => log({ points: String(20 + i) })), t1: Array.from({ length: 10 }, () => log({ points: '15', totalRebounds: '8', assists: '7' })) } };
+    nba.fbi = { logs: { s1: Array.from({ length: 10 }, (_, i) => log({ points: String(20 + i) })), t1: Array.from({ length: 10 }, () => log({ points: '15', totalRebounds: '8', assists: '7' })) } };
     const ball = items(ballInsights(nba)), ballIds = insightPlayers(nba);
     // baseball: a multi-homer game and a no-hit bid
     const mlb = { league: 'mlb', state: 'in', away: { team: { id: '1' } }, home: { team: { id: '2' } }, s: { boxscore: {
@@ -1144,7 +1124,7 @@ test('insights in every sport: basketball, baseball and soccer, three at most', 
         { type: 'pitching', keys: ['fullInnings.partInnings', 'hits', 'runs', 'earnedRuns', 'walks', 'strikeouts'], athletes: [{ athlete: { id: 'p1', displayName: 'Ace Arm' }, stats: ['6.0', '0', '0', '0', '2', '7'] }] }] },
       { team: { id: '2', abbreviation: 'LA' }, statistics: [
         { type: 'pitching', keys: ['fullInnings.partInnings', 'hits', 'runs', 'earnedRuns', 'walks', 'strikeouts'], athletes: [{ athlete: { id: 'p2', displayName: 'Unearned Guy' }, stats: ['7.0', '4', '2', '0', '1', '3'] }] }] }], teams: [] } } };
-    view.fbi = { logs: { b1: [log({ homeRuns: '2' }), log({ homeRuns: '0' }), log({ homeRuns: '1' })] } };
+    mlb.fbi = { logs: { b1: [log({ homeRuns: '2' }), log({ homeRuns: '0' }), log({ homeRuns: '1' })] } };
     const base = items(baseInsights(mlb));
     // soccer: a brace and a lopsided shots-on-target count by the team that isn't ahead
     const mls = { league: 'usa.1', state: 'in', away: { team: { id: '191' }, score: '1' }, home: { team: { id: '5' }, score: '2' },
@@ -1154,7 +1134,6 @@ test('insights in every sport: basketball, baseball and soccer, three at most', 
                    { id: 'g3', type: { text: 'Goal' }, team: { id: '5' }, scoringPlay: true, text: 'Goal! Earthquakes 1, Union 2. Tai Baribo (Philadelphia Union) left footed shot.' }],
            boxscore: { teams: [team('191', 'SJ', { possessionPct: 66, shotsOnTarget: 9, saves: 1 }), team('5', 'PHI', { possessionPct: 34, shotsOnTarget: 3, saves: 7 })] } } };
     const soccer = items(soccerInsights(mls));
-    view.fbi = null;
     return { ball, ballIds, base, soccer };
   });
   expect(r.ball).toHaveLength(3);
@@ -1196,14 +1175,13 @@ test('football insights compare players with their earlier games and cap at thre
     const g = { league: 'college-football', state: 'in', s, away: { team: { id: '1' } }, home: { team: { id: '2' } } };
     const games = (n, st) => Array.from({ length: n }, (_, i) => ({ id: String(i), st: { ...st } }));
     const players = fbInsightPlayers(g).sort();
-    view.fbi = { logs: {
+    g.fbi = { logs: {
       10: [...games(10, { interceptions: '0', passingTouchdowns: '1', passingYards: '220' }), { id: 'x', st: { interceptions: '3', passingTouchdowns: '1', passingYards: '220' } }],
       20: games(6, { receivingYards: '60', receivingTouchdowns: '0' }),
       21: games(6, { interceptions: '0' }),
     } };
     const el = document.createElement('div');
     el.innerHTML = fbInsights(g);
-    view.fbi = null;
     return { players, items: [...el.querySelectorAll('li')].map(li => li.textContent), head: el.querySelector('h3')?.textContent };
   });
   expect(r.players).toEqual(['10', '11', '20', '21']);
@@ -1276,8 +1254,6 @@ test('football punt drive headings show the spot of the punt snap', async ({ pag
       { ...d, id: 'drive-end', plays: [missingSpot] },
       { ...d, id: 'missing-spot', end: undefined, plays: [{ ...missingSpot, id:'punt-without-drive-end' }] },
     ];
-    view.open = new Set();
-    view.fresh = new Set();
     const el = document.createElement('div');
     el.innerHTML = renderPlays({ league: 'nfl', state: 'post', s: { drives: { previous } }, byId: () => null });
     return [...el.querySelectorAll('summary .res')].map(x => x.textContent);
@@ -1291,7 +1267,6 @@ test('timeouts left: basketball and hockey from the plays, football from the liv
     const home = { homeAway: 'home', team: { id: 'H' } }, away = { homeAway: 'away', team: { id: 'A' } };
     const g = (league, period, plays) => ({ league, state: 'in', comp: { status: { period } }, s: { plays } });
     const nbaPlays = [to('H', 1), to('H', 2), to('H', 4), to('H', 4), to('H', 4), to('A', 1)];
-    view.sit = { homeTimeouts: 1, awayTimeouts: 3 };
     const out = {
       nbaQ3: timeoutsLeft(g('nba', 3, nbaPlays.slice(0, 2)), home),
       nbaQ4: timeoutsLeft(g('nba', 4, nbaPlays), home),
@@ -1301,12 +1276,11 @@ test('timeouts left: basketball and hockey from the plays, football from the liv
       nhlUsed: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Home' }]), home),
       nhlLeft: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Home' }]), away),
       nhlVisitor: timeoutsLeft(g('nhl', 3, [{ type: { text: 'Stoppage' }, text: 'Timeout - Visitor' }]), away),
-      nfl: timeoutsLeft(g('nfl', 2, []), home),
+      nfl: timeoutsLeft({ ...g('nfl', 2, []), sit: { homeTimeouts: 1, awayTimeouts: 3 } }, home),
       mlb: timeoutsLeft(g('mlb', 5, []), home),
       final: timeoutsLeft({ league: 'nba', state: 'post', comp: { status: {} }, s: { plays: [] } }, home),
       mid: tolMid({ ...g('nba', 4, nbaPlays), away: { ...away, team: { id: 'A', abbreviation: 'AW' } }, home: { ...home, team: { id: 'H', abbreviation: 'HM' } } }),
     };
-    view.sit = null;
     return out;
   });
   expect(r.nbaQ3).toEqual({ left: 5, max: 7 });
@@ -1338,10 +1312,8 @@ test('NHL expected goals and high-danger chances', async ({ page }) => {
       shot('Goal', '17', 3, -80, 0, 'Goal (7) Wrist Shot', { strength: { abbreviation: 'empty-net' } }), // nor this one
     ];
     const g = { league: 'nhl', state: 'in', away, home, ac: '#006d75', hc: '#6f263d', byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 3 } }, s: { plays } };
-    view.s = { header: { season: { type: 2 } } };
     const ch = nhlChances(g);
     const box = document.createElement('div'); box.innerHTML = nhlChancesBox(g);
-    view.s = null;
     const f = v => +v.toFixed(3);
     return {
       slot: f(nhlXgOf(10, 0)), point: f(nhlXgOf(60, 20)), tipVsWrist: nhlXgOf(5, 0, { tip: true }) < nhlXgOf(5, 0),
@@ -1388,9 +1360,7 @@ test('NHL goalies against expected, even-strength share adjusted for score, and 
       play('Face Off', '18', 0, 0, { coordinate: null }),                                    // the TV timeout's spot doesn't count
     ];
     const g = { league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 1 } }, s: { plays, boxscore: { players: [] } } };
-    view.s = { header: { season: { type: 2 } } };
     const ch = nhlChances(g), zones = nhlFaceoffZones(g);
-    view.s = null;
     const gk = Object.fromEntries(ch.goalies.map(x => [x.name, { ga: x.ga, faced: x.faced }]));
     return {
       weights: [NHL_SCORE_WEIGHT(0), +NHL_SCORE_WEIGHT(1).toFixed(3), +NHL_SCORE_WEIGHT(-1).toFixed(3), +NHL_SCORE_WEIGHT(5).toFixed(3)],
@@ -1420,11 +1390,9 @@ test('NHL goalies: a relief goalie charged with a goal before his first save; on
       play('5', 'Face Off', '18', 0, { coordinate: null }),        // at x = +80: COL's end, though COL attacks −x and SJ hasn't shot
     ];
     const g = { league: 'nhl', state: 'in', away, home, byId: id => [away, home].find(c => c.team.id === String(id)), comp: { status: { period: 1 } }, s: { plays, boxscore: { players: [] } } };
-    view.s = { header: { season: { type: 2 } } };
     g.nx = { players: {}, roster: { 18: [{ playerId: 'relief', displayName: 'Reliever', position: { $ref: 'x/positions/5' } }, { playerId: 'start', displayName: 'Starter', position: { $ref: 'x/positions/5' } }], 17: [] },
       lines: { samples: [], seen: {}, goals: { 2: { team: '17', on: { 18: ['relief', 'a1'], 17: ['c1'] } } } } };
     const ch = nhlChances(g), zones = [...nhlFaceoffZones(g).values()];
-    view.s = null;
     return { gk: Object.fromEntries(ch.goalies.map(x => [x.id, x.ga])), zones };
   });
   expect(r.gk).toEqual({ start: 0, relief: 1 });
@@ -1436,7 +1404,6 @@ test('hockey shots: SOG counter in the header, period rows in Team Stats, SOG un
     const play = (id, type, team, period, extra = {}) => ({ id, type:{ text:type }, team:{ id:team }, period:{ number:period }, text:`${type} play`, clock:{ displayValue:'5:00' }, ...extra });
     const side = (id, abbr) => ({ team:{ id, abbreviation:abbr }, linescores:[{ value:0 }, { value:0 }] });
     const stats = (shots, pim) => [{ name:'shotsTotal', label:'Shots', displayValue:String(shots) }, { name:'penaltyMinutes', label:'PIM', displayValue:String(pim) }];
-    view.s = { header:{ season:{ type:2 } } };
     const away = side('A', 'SJ'), home = side('H', 'NJ');
     const plays = [play('1', 'Shot', 'A', 1), play('2', 'Shot', 'H', 1), play('3', 'Goal', 'H', 1), play('4', 'Shot', 'A', 2)];
     const g = { league:'nhl', state:'in', comp:{ status:{ period:2 } }, away, home, ac:'#000', hc:'#fff', byId:id => [away, home].find(c => c.team.id === id),
@@ -1449,7 +1416,6 @@ test('hockey shots: SOG counter in the header, period rows in Team Stats, SOG un
     const last = p => { g.s.plays = [...plays, p]; return html(nhlLive(g)).querySelector('.small')?.textContent || ''; };
     const out = { sog, labels, subs, afterShot:last(play('5', 'Shot', 'A', 2)), afterPenalty:last(play('6', 'Penalty', 'A', 2, { type:{ text:'Penalty', penaltyMinutes:2 } })),
       afterHit:last(play('7', 'Hit', 'A', 2)), pre:sogMid({ ...g, state:'pre' }) };
-    view.s = null;
     return out;
   });
   expect(r.sog).toBe('2SOG2');
@@ -1590,9 +1556,8 @@ test('soccer plays: the full commentary feed, merged with keyEvents for goals an
     const keyOnly = soccerFromEspn({ header:s.header, keyEvents:s.keyEvents });
     // the tab: key events by default, All shows everything
     const g = { league:'usa.1', state:'post', away:{ team:HOU }, home:{ team:SJ }, byId:id => [{ team:HOU }, { team:SJ }].find(c => c.team.id === String(id)), s };
-    const saved = view; view = { fresh:new Set() };
-    const rows = () => { const el = document.createElement('div'); el.innerHTML = renderPlays(g); return { chips:[...el.querySelectorAll('[data-soccer-show]')].map(b => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`), n:el.querySelectorAll('.plays li').length }; };
-    const keyView = rows(); view.soccerShow = 'all'; const allView = rows(); view = saved;
+    const rows = soccerShow => { const el = document.createElement('div'); el.innerHTML = renderPlays({ ...g, ui:{ ...NO_UI, soccerShow } }); return { chips:[...el.querySelectorAll('[data-soccer-show]')].map(b => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`), n:el.querySelectorAll('.plays li').length }; };
+    const keyView = rows('key'), allView = rows('all');
     return { list, corrected, foul, behindList, keyOnly:keyOnly.plays.map(p => p.id), keyView, allView };
   });
   // in time order; delays and the line-up note left out; the repeated goal once, with keyEvents' team and scoring flag
@@ -1817,7 +1782,7 @@ test('game preview injury report groups players like the team page', async ({ pa
         inj('3', 'Kyle Juszczyk', 'Doubtful', { type:'Knee' }),
         inj('4', 'Nick Bosa', 'Injured Reserve', { type:'Knee' }),
         inj('5', 'Healthy Guy', 'Active', {})] }] } };
-    view = { px:{ players:{}, playerErrors:new Set(), ranks:{} } };
+    g.px = { players:{}, playerErrors:new Set(), ranks:{} };
     const el = document.createElement('div'); el.innerHTML = pxOut(g);
     const sf = el.querySelector('.two > div');
     return { groups:[...sf.querySelectorAll('.outgrp')].map(x => x.textContent),
@@ -1879,19 +1844,15 @@ test('live runs and droughts: basketball runs, football points in a row, hockey 
     ['6:00', '7:00', '8:00', '9:00', '10:00', '11:00'].forEach(c => hock(1, c, '2', 'Shot'));
     hock(1, '12:00', '2', 'Goal'); hock(1, '13:00', '2', 'Goal'); hock(1, '15:00', '2', 'Goal');
     const hg = { ...base, league:'nhl', s:{ plays:hp, header:{ competitions:[{ competitors:[away, home], status:{} }], season:{ type:2 } } } };
-    view.s = hg.s;
     const nhl = nhlRuns(hg).map(f => f.text);
     // exactly 8 shots in a row and every attempt in the last 10 minutes: the streak still takes the momentum slot
     const hp8 = [{ id:'a', type:{ text:'Shot' }, period:{ number:1 }, clock:{ displayValue:'1:00' }, team:{ id:'1' } },
       ...['11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'].map((c, i) => ({ id:'b' + i, type:{ text:'Shot' }, period:{ number:1 }, clock:{ displayValue:c }, team:{ id:'2' } }))];
     const h8 = { ...hg, s:{ ...hg.s, plays:hp8 } };
-    view.s = h8.s;
     const el8 = document.createElement('div'); el8.innerHTML = nhlInsights(h8);
     const box8 = [...el8.querySelectorAll('li')].map(li => li.textContent);
-    view.s = hg.s;
     const el = document.createElement('div'); el.innerHTML = nhlInsights(hg);
     const box = [...el.querySelectorAll('li')].map(li => li.textContent);
-    view.s = null;
     return { ball:ball.map(f => [f.text, f.positive, String(f.teamId)]), nfl:nfl.map(f => f.text), nflShort, nhl, box, box8,
       final:ballRuns({ ...base, state:'post', league:'nba', s:{ plays:nba } }) };
   });
@@ -1938,6 +1899,7 @@ test('team matchup form during a game comes from the teams\' schedules', async (
     const urls = [];
     const real = teamSchedule;
     window.teamSchedule = async url => { urls.push(url.replace(/^.*\/teams\//, '')); return { value:{ events:[] } }; };
+    loadRecentForm({ league:'nhl', id:'old' }, { ...old, away:{ team:{ id:'1' } } });
     const oldGames = previewRecentGames(old, '1');
     window.teamSchedule = real;
     recentFormFallback.delete(recentFormKey(g, '1'));

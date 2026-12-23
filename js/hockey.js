@@ -238,10 +238,10 @@ function hockeyLine(m, id){
 function hockeyPlaysTab(g, live){
   const m = hockeyGame(g), all = (m?.plays || []).filter(hockeyShown);
   if (!all.length) return `<div class="empty">No plays yet.</div>`;
-  const periods = all.map(p => p.period);
-  let list = view.period === 'all' ? all : all.filter(p => p.period === Number(view.period));
+  const periods = all.map(p => p.period), { period } = gameUi(g);
+  let list = period === 'all' ? all : all.filter(p => p.period === Number(period));
   if (live) list = [...list].reverse();
-  return `<div class="box">${periodChips(periods, n => hockeyPerName(m, n))}<ul class="plays">${list.map(p => hockeyPlayRow(g, p)).join('')}</ul></div>`;
+  return `<div class="box">${periodChips(g, periods, n => hockeyPerName(m, n))}<ul class="plays">${list.map(p => hockeyPlayRow(g, p)).join('')}</ul></div>`;
 }
 /* Challenges and reviews, with the goal each one was about:
    [{ play, challenger (team id, '' for a league or video review), league:bool, reason,

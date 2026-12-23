@@ -127,7 +127,7 @@ function ballInsightRows(g){
 }
 function ballInsights(g){
   if (g.state === 'pre') return '';
-  const found = ballRuns(g), logs = view.fbi?.logs || {};
+  const found = ballRuns(g), logs = g.fbi?.logs || {};
   for (const r of ballInsightRows(g)) {
     if (r.triple && r.box === 'points') found.push({ who:r.id, teamId:r.teamId, positive:true, score:6, text:`${r.name} (${r.team}) has a triple-double.` });
     found.push(vsSeason(r, logs[r.id], r.log, r.one, r.many));
@@ -183,7 +183,7 @@ function baseInsightRows(g){
 }
 function baseInsights(g){
   if (g.state === 'pre') return '';
-  const found = [], logs = view.fbi?.logs || {}, live = g.state === 'in';
+  const found = [], logs = g.fbi?.logs || {}, live = g.state === 'in';
   for (const r of baseInsightRows(g)) {
     const subject = { who:r.id, teamId:r.teamId, positive:true };
     if (r.type === 'pitching') {
@@ -239,8 +239,8 @@ function soccerInsights(g){
   return insightsBox(g, found, 'from the match stats');
 }
 
-async function fbLoadInsights(g){
-  const game = view, x = game.fbi ||= { logs:{}, tried:new Set() };
+async function fbLoadInsights(game, g){
+  const x = game.fbi ||= { logs:{}, tried:new Set() };
   const want = insightPlayers(g).filter(id => !x.tried.has(id));
   if (!want.length) return;
   want.forEach(id => x.tried.add(id)); // reserve queued requests before any overlapping refresh
@@ -251,11 +251,11 @@ async function fbLoadInsights(g){
       x.tried.delete(id); // retry on the next refresh
     }
   });
-  if (isCurrentGame(game)) renderGame();
+  if (isCurrentGame(game)) renderGame(game);
 }
 function fbInsights(g){
   if (g.state === 'pre') return '';
-  const found = fbRuns(g), logs = view.fbi?.logs || {};
+  const found = fbRuns(g), logs = g.fbi?.logs || {};
   for (const r of fbInsightRows(g)) {
     const log = logs[r.id];
     if (!log?.length) continue;
@@ -442,7 +442,7 @@ function nflField(g){
 
 /* MLB diamond + strike zone */
 function mlbDiamond(g){
-  const { balls, strikes, outs, bases:on, matchup, pitches:abPitches, lastResult:lp } = baseballSituation(baseballGame(g), view.sit || {});
+  const { balls, strikes, outs, bases:on, matchup, pitches:abPitches, lastResult:lp } = baseballSituation(baseballGame(g), g.sit || {});
   const dots = (n, max) => `<span class="dots">${Array.from({ length:max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
   const base = (x, y, lit) => `<rect x="${x-13}" y="${y-13}" width="26" height="26" transform="rotate(45 ${x} ${y})" fill="${lit ? 'var(--accent)' : 'none'}" stroke="var(--muted)" stroke-width="2"/>`;
   const diamond = `<svg viewBox="0 0 140 120" width="140" height="120" role="img" aria-label="Runners on base">
@@ -487,8 +487,9 @@ function nbaShots(g){
   const all = (basketballGame(g)?.plays || []).filter(p => p.shot?.location);
   if (!all.length) return '';
   const periods = all.map(p => p.period);
-  const inPeriod = all.filter(p => view.period === 'all' || p.period === Number(view.period));
-  const shots = inPeriod.filter(p => view.shotTeam === 'all' || p.teamId === view.shotTeam);
+  const { period, shotTeam } = gameUi(g);
+  const inPeriod = all.filter(p => period === 'all' || p.period === Number(period));
+  const shots = inPeriod.filter(p => shotTeam === 'all' || p.teamId === shotTeam);
   const by = [g.away, g.home].map(c => ({ id:String(c?.team?.id), abbr:c?.team?.abbreviation, col:c === g.home ? g.hc : g.ac }));
   const colOf = id => by.find(b => b.id === String(id))?.col || 'var(--muted)';
   // Court: basket ≈ (25, 2), baseline ≈ y -3.25. Show only as deep as the shots go (at least past the arc).
@@ -518,8 +519,8 @@ function nbaShots(g){
   }).join('');
   return `<div class="box"><h3>Shot chart</h3>
     <div class="stallies">${tally}</div>
-    <div class="pchips"><button class="chip" data-shot="all" aria-pressed="${view.shotTeam==='all'}">Both</button>${by.map(b => `<button class="chip" data-shot="${esc(b.id)}" aria-pressed="${view.shotTeam===b.id}"><span class="sw" style="background:${b.col}"></span>${esc(b.abbr)}</button>`).join('')}</div>
-    ${periodChips(periods, nbaPer)}
+    <div class="pchips"><button class="chip" data-shot="all" aria-pressed="${shotTeam==='all'}">Both</button>${by.map(b => `<button class="chip" data-shot="${esc(b.id)}" aria-pressed="${shotTeam===b.id}"><span class="sw" style="background:${b.col}"></span>${esc(b.abbr)}</button>`).join('')}</div>
+    ${periodChips(g, periods, nbaPer)}
     <svg viewBox="-4 -4 ${50*S + 8} ${H + 8}" width="100%" style="max-width:520px;display:block;margin:4px auto 0" role="img" aria-label="Shot chart: ${shots.filter(p => p.shot.made).length} of ${shots.length} shots made">${court}${marks}</svg>
     <div class="legend"><span><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="var(--muted)"/></svg>Make</span><span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2L10 10M2 10L10 2" stroke="var(--muted)" stroke-width="2.2" stroke-linecap="round"/></svg>Miss</span></div></div>`;
 }
@@ -571,7 +572,8 @@ function nhlShots(g){
   const all = nhlRegPlays(g).filter(p => (p.kind === 'goal' || p.kind === 'shot' || p.kind === 'miss') && p.located);
   if (!all.length) return '';
   const periods = all.map(p => p.period);
-  const shots = all.filter(p => (view.period === 'all' || p.period === Number(view.period)) && (view.shotTeam === 'all' || p.team === view.shotTeam));
+  const { period, shotTeam } = gameUi(g);
+  const shots = all.filter(p => (period === 'all' || p.period === Number(period)) && (shotTeam === 'all' || p.team === shotTeam));
   const S = 6, X = x => (x - 25) * S, Y = y => (42.5 - y) * S; // shows x 25…100 (blue line to end boards)
   const by = [g.away, g.home].map(c => ({ id:String(c?.team?.id), abbr:c?.team?.abbreviation, col:c === g.home ? g.hc : g.ac }));
   const colOf = id => by.find(b => b.id === String(id))?.col || 'var(--muted)';
@@ -593,8 +595,8 @@ function nhlShots(g){
     <rect x="${X(89)}" y="${Y(3)}" width="${3.3*S}" height="${6*S}" fill="none" stroke="var(--text)" stroke-width="2"/>
     ${[22, -22].map(y => `<circle cx="${X(69)}" cy="${Y(y)}" r="${15*S}" fill="none" stroke="#e11d48" stroke-width="1.5" opacity=".45"/><circle cx="${X(69)}" cy="${Y(y)}" r="4" fill="#e11d48" opacity=".6"/>`).join('')}`;
   return `<div class="box"><h3>Shot chart <span class="sub">${goals} goal${goals === 1 ? '' : 's'} · ${shownXg.toFixed(1)} xG · ${onNet} on net · ${shots.length} attempts</span></h3>
-    <div class="pchips"><button class="chip" data-shot="all" aria-pressed="${view.shotTeam==='all'}">Both</button>${by.map(b => `<button class="chip" data-shot="${esc(b.id)}" aria-pressed="${view.shotTeam===b.id}"><span class="sw" style="background:${b.col}"></span>${esc(b.abbr)}</button>`).join('')}</div>
-    ${periodChips(periods, n => hockeyPerName(hockeyGame(g), n))}
+    <div class="pchips"><button class="chip" data-shot="all" aria-pressed="${shotTeam==='all'}">Both</button>${by.map(b => `<button class="chip" data-shot="${esc(b.id)}" aria-pressed="${shotTeam===b.id}"><span class="sw" style="background:${b.col}"></span>${esc(b.abbr)}</button>`).join('')}</div>
+    ${periodChips(g, periods, n => hockeyPerName(hockeyGame(g), n))}
     <svg viewBox="0 0 ${75*S} ${85*S}" width="100%" style="max-width:420px;display:block;margin:0 auto" role="img" aria-label="Shot chart">${rink}${dots}</svg>
     <div class="legend"><span>● filled: goal</span><span>○ saved</span><span>× missed the net</span><span>Blocked shots aren't shown</span></div></div>`;
 }

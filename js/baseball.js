@@ -102,7 +102,7 @@ function baseballPlaysTab(g, live){
     const pitches = p.kind === 'result' && p.atBatId && !used.has(p.atBatId) ? (used.add(p.atBatId), pitchesByAB[p.atBatId] || []) : [];
     const id = 'ab' + p.id;
     const body = pitches.length
-      ? `<details class="ab" data-id="${esc(id)}" ${view.open.has(id) ? 'open' : ''}><summary>${esc(p.text)} <span class="small">· ${pitches.length} pitch${pitches.length === 1 ? '' : 'es'}</span></summary>
+      ? `<details class="ab" data-id="${esc(id)}" ${gameUi(g).open.has(id) ? 'open' : ''}><summary>${esc(p.text)} <span class="small">· ${pitches.length} pitch${pitches.length === 1 ? '' : 'es'}</span></summary>
          <ol class="pitchlist">${pitches.map(pi => `<li>${baseballPitchText(pi)}</li>`).join('')}</ol></details>`
       : esc(p.text);
     const logo = isNeutralPlay(p.label, p.text, p.scoring) ? '' : teamLogoById(g, p.teamId ?? undefined);

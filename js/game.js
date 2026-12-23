@@ -1,5 +1,16 @@
 /* ---------- Game view ---------- */
+/* The game page's state. `view` is the page on screen (the router replaces it; {} on other pages). Only the page's own
+   drivers use it: the router, the timers, showGame and isCurrentGame. Everything else is given what it needs:
+     loaders     the game (this object), which they fill in, and its context
+     renderers   the context alone: gameCtx(game), built fresh for each draw
+   So a renderer never sees another game's data, and tests can draw a game without a page. */
 let view = {};
+const newGame = (league, id) => ({ league, id, tab:null, s:null, sit:null, open:new Set(), period:'all', shotTeam:'all', soccerShow:'key',
+  seen:null, fresh:new Set(), fetchedAt:null, espnAt:null, failures:0, nx:null, px:null });
+// What's selected on the page: the tab, the period and shot chart team, opened drives and at-bats, plays new since the
+// last refresh, soccer's key events or all. Defaults for a context without a page.
+const NO_UI = { tab:null, period:'all', shotTeam:'all', soccerShow:'key', open:new Set(), fresh:new Set() };
+const gameUi = g => g.ui || NO_UI;
 
 const LIVE_MS = 5000, SITUATION_KEEP_MS = 30e3;
 const LONG_BREAK_POLL_MS = 15e3, BREAK_RESUME_WINDOW_MS = 60e3;
@@ -62,7 +73,7 @@ function loadGamePlayoffRound(game, g){
     const playoff = playoffOf(event);
     if (!playoff) return;
     rememberPlayoff(league, id, playoff);
-    if (isCurrentGame(game)) renderGame();
+    if (isCurrentGame(game)) renderGame(game);
   }).catch(() => {});
 }
 function playIds(s, league){
@@ -77,7 +88,7 @@ function tickLive(){
   if (!el || !view.fetchedAt) return;
   if (view.sit && view.sitAt != null && Date.now() - view.sitAt >= SITUATION_KEEP_MS) {
     view.sit = null;
-    renderGame();
+    renderGame(view);
     return;
   }
   const age = Date.now() - view.fetchedAt;
@@ -186,13 +197,14 @@ function breakInfo(g){
   const L = BREAK_SECS[g.league] || (SPORT[g.league] === 'soccer' ? BREAK_SECS.soccer : null), sport = sportOf(g.league);
   if (!L || !sport) return null;
   const stop = sport.breakStop(g, L);
-  return stop && trackGameBreak(stop);
+  return stop && trackGameBreak(stop, g.breakSeen || {});
 }
-function trackGameBreak({ kind, secs, period, playId, wallclockMs:wall, periodEnd }){
+// seen: when this page first saw each break (kept with the game)
+function trackGameBreak({ kind, secs, period, playId, wallclockMs:wall, periodEnd }, breakSeen){
   // One two-minute warning a half: the same key before and after ESPN logs it, so the clock doesn't restart.
   const key = kind === 'Two-minute warning' ? `${kind}|${period}` : `${kind}|${period}|${playId ?? ''}`;
   // A wallclock in the future or over an hour old isn't a useful start; use when this page first saw the break.
-  const now = Date.now(), seen = (view.breakSeen ||= {})[key] ||= now;
+  const now = Date.now(), seen = breakSeen[key] ||= now;
   const hasWallclock = Number.isFinite(wall) && wall <= now + 5e3 && now - wall < H;
   const start = hasWallclock ? Math.min(wall, seen) : seen;
   const timedEndPlay = hasWallclock && periodEnd;
@@ -243,7 +255,7 @@ async function loadGameSituation(game){
   const comp = event?.competitions?.[0], status = comp?.status || event?.status;
   recordFinal(game.league, game.id, status?.type, comp?.competitors?.find(c => c.homeAway === 'home'),
     comp?.competitors?.find(c => c.homeAway === 'away'), game.league, at, Date.parse(event?.lastUpdatedAt), event);
-  if (gameCtx().state !== 'in') game.sit = null;
+  if (gameCtx(game).state !== 'in') game.sit = null;
   else {
     const summary = game.s.header.competitions[0];
     const period = summary.status?.period;
@@ -264,15 +276,12 @@ async function loadGameSituation(game){
       game.sitAt = at;
     }
   }
-  renderGame();
+  renderGame(game);
 }
 
 async function showGame(league, id){
   const active = beginPageLoad();
-  if (view.league !== league || view.id !== id) {
-    view = { league, id, tab:null, s:null, sit:null, open:new Set(), period:'all', shotTeam:'all',
-      seen:null, fresh:new Set(), fetchedAt:null, espnAt:null, failures:0, nx:null, px:null };
-  }
+  if (view.league !== league || view.id !== id) view = newGame(league, id);
   const game = view;
   if (document.hidden && game.s) { schedule(() => showGame(league, id), LIVE_MS); return; }
   if (!game.s) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="loading">Loading game…</div>`;
@@ -296,7 +305,7 @@ async function showGame(league, id){
     const home = hc.competitors.find(c => c.homeAway === 'home'), away = hc.competitors.find(c => c.homeAway === 'away');
     recordFinal(league, id, hc.status?.type, home, away, 'summary', game.fetchedAt.getTime(), game.espnAt?.getTime(),
       { id, date:hc.date, season:s.header.season, competitions:[hc], playoff:game.playoff });
-    const g = gameCtx(), { state } = g;
+    const g = gameCtx(game), { state } = g;
     const sitKey = `${hc.status?.period ?? ''}|${scoreOf(home?.score) ?? ''}|${scoreOf(away?.score) ?? ''}`;
     const lastPlayId = ids.at(-1);
     if (state !== 'in' || game.sitKey !== sitKey) game.sit = null;
@@ -312,7 +321,7 @@ async function showGame(league, id){
     if (!game.tab || (leagueOf(league).gamecastAtStart && game.tab === 'preview' && previousState === 'pre' && state === 'in')) {
       game.tab = state === 'in' ? 'gamecast' : state === 'post' ? 'box' : 'preview';
     }
-    renderGame();
+    renderGame(game);
     loadGamePlayoffRound(game, g);
     loadGameRooting(game, g);
     setUpdated(state === 'in' ? ' · live' : '');
@@ -325,7 +334,7 @@ async function showGame(league, id){
     const extraFail = e => console.warn(`Extra game data didn't load: ${e.message}`);
     const sport = sportOrDefaults(league);
     sport.loadExtras(game, g, state, extraFail);
-    if (sport.insightLogs && state !== 'pre') fbLoadInsights(g).catch(extraFail); // players' earlier games, for the insights
+    if (sport.insightLogs && state !== 'pre') fbLoadInsights(game, g).catch(extraFail); // players' earlier games, for the insights
   } catch (e) {
     if (!active()) return;
     if (!$('#app .score-hero')) $('#app').innerHTML = `<a class="back" href="#/">← All games</a><div class="err">Couldn't load this game (${esc(e.message)}). Retrying…</div>`;
@@ -347,7 +356,7 @@ function loadGameBay(game, { comp, home, away, state }){
     if (!isCurrentGame(game) || game.s !== s) return;
     game.regionalBay = { broadcast, result:bay.bay };
     game.bay = bay.bay;
-    renderGame();
+    renderGame(game);
   });
 }
 
@@ -382,15 +391,23 @@ function teamColors(awayTeam, homeTeam){
   return { ac, hc };
 }
 
-function gameCtx(){
-  const gameCenter = leagueOf(view.league).gameCenter;
-  const s = gameCenter ? pwhlGameData(view.s, view.pwhl) : view.s, comp = s.header.competitions[0];
+/* Everything the renderers need to draw a game, from the page's game:
+     s, comp, home, away, st, state, officialFinal, playoff   the summary and what it says, finals settled
+     league, id, byId(teamId), ac, hc                          the league, the teams, their chart colors
+     ui                                                        what's selected on the page (see NO_UI)
+     sit, rooting, bay                                         the live situation, fan picks, Bay Area TV
+     brk, breakSeen                                            the break on now (renderGame fills it in), breaks seen
+     nx, px, fbi, pwhl, hockeyPlays                            NHL and preview side data, players' game logs, PWHL Game Center */
+function gameCtx(game){
+  const { league, id, tab, period, shotTeam, soccerShow, open, fresh } = game, ui = { tab, period, shotTeam, soccerShow, open, fresh };
+  const gameCenter = leagueOf(league).gameCenter;
+  const s = gameCenter ? pwhlGameData(game.s, game.pwhl) : game.s, comp = s.header.competitions[0];
   const cs = comp.competitors || [];
   let home = cs.find(c => c.homeAway === 'home') || cs[0];
   let away = cs.find(c => c.homeAway === 'away') || cs[1];
-  const final = confirmedFinals.get(gameKey(view.league, view.id))?.result;
+  const final = confirmedFinals.get(gameKey(league, id))?.result;
   // a game ESPN hasn't made official yet but that's over shows as final (see decidedFinal)
-  const done = !final && decidedFinal(view.league, comp.status, away?.score, home?.score, s.header?.season?.type);
+  const done = !final && decidedFinal(league, comp.status, away?.score, home?.score, s.header?.season?.type);
   const st = final?.status || (done ? { ...(comp.status?.type || {}), state:'post', completed:true, name:'STATUS_FINAL', shortDetail:done, detail:done, description:'Final' } : comp.status?.type || {});
   // ESPN may not have marked the winner yet: the higher score wins (a tie stays a tie)
   if (final) {
@@ -398,12 +415,12 @@ function gameCtx(){
     away = { ...away, ...final.away };
   } else if (done) [home, away] = withWinners(home, away);
   const { ac, hc } = teamColors(away?.team, home?.team);
-  const rooting = localBias && view.rooting?.region === fanRegionId() ? view.rooting.items : [];
-  const playoff = mergePlayoffs(playoffDetails.get(gameKey(view.league, view.id))?.value, view.playoff);
+  const rooting = localBias && game.rooting?.region === fanRegionId() ? game.rooting.items : [];
+  const playoff = mergePlayoffs(playoffDetails.get(gameKey(league, id))?.value, game.playoff);
   const officialFinal = !!final || isConfirmedFinal(comp.status?.type, home, away);
-  // nx, px: the NHL and preview side data (loaded into the game by loadNhlExtra and pxLoad), for the renderers
-  return { s, comp, home, away, st, state:st.state || 'pre', league:view.league, id:view.id, ac, hc, rooting, playoff, sit:view.sit, nx:view.nx, px:view.px,
-    officialFinal, hockeyPlays:gameCenter ? pwhlModelPlays(view.s, view.pwhl) : null, byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
+  return { s, comp, home, away, st, state:st.state || 'pre', league, id, ac, hc, rooting, playoff, ui, sit:game.sit, bay:game.bay,
+    brk:null, breakSeen:(game.breakSeen ||= {}), nx:game.nx, px:game.px, fbi:game.fbi, pwhl:game.pwhl,
+    officialFinal, hockeyPlays:gameCenter ? pwhlModelPlays(game.s, game.pwhl) : null, byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
 }
 
 /* Stat definitions, at the very bottom of every game page, for the abbreviations and derived stats this app shows */
@@ -434,24 +451,26 @@ function statGlossary(g){
   if (!list.length) return '';
   return `<div class="glossary"><h4>Stat definitions</h4><dl>${list.map(([k, d]) => `<dt>${esc(k)}</dt><dd>${esc(d)}</dd>`).join('')}</dl></div>`;
 }
-function renderGame(){
-  if (!view.s || !isCurrentGame(view)) return;
-  const g = gameCtx();
-  const tabs = tabList(g);
-  if (!tabs.some(t => t.key === view.tab)) view.tab = tabs[0].key;
+// Draws the game page, if this game is still the one on screen
+function renderGame(game){
+  if (!game.s || !isCurrentGame(game)) return;
+  const g = gameCtx(game), tabs = tabList(g);
+  if (!tabs.some(t => t.key === game.tab)) game.tab = g.ui.tab = tabs[0].key;
+  game.brk = g.brk = breakInfo(g);
   document.title = `${g.away?.team?.abbreviation} ${g.away?.score ?? ''} – ${g.home?.team?.abbreviation} ${g.home?.score ?? ''} · ${APP_NAME}`;
-  const panel = tabs.find(t => t.key === view.tab).render(g);
+  const panel = tabs.find(t => t.key === game.tab).render(g);
   const html = `${backLink(undefined, Object.fromEntries([g.away, g.home].filter(x => x?.team).map(x => [x.team.id, x.team.displayName])))}
     ${hero(g)}
     ${renderGameRooting(g)}
-    <div class="tabs" role="tablist">${tabs.map(t => `<button class="tab" role="tab" data-tab="${t.key}" aria-selected="${t.key===view.tab}">${esc(t.label)}</button>`).join('')}</div>
+    <div class="tabs" role="tablist">${tabs.map(t => `<button class="tab" role="tab" data-tab="${t.key}" aria-selected="${t.key===game.tab}">${esc(t.label)}</button>`).join('')}</div>
     <div class="panel" role="tabpanel">${panel}${pwhlSource(g)}</div>${statGlossary(g)}`;
-  if (view.html !== html || !$('#app .score-hero')) {
+  if (game.html !== html || !$('#app .score-hero')) {
     $('#app').innerHTML = html;
-    view.html = html;
-    linkPlayerNames($('#app .panel'), g.league, playerNameIndex(view));
-    wireGame();
+    game.html = html;
+    linkPlayerNames($('#app .panel'), g.league, playerNameIndex(game));
+    wireGame(game);
   }
+  if (game.tab === 'preview') loadRecentForm(game, g);
   tickLive();
   tickBreak();
 }
@@ -467,11 +486,10 @@ function tabList(g){
   return [{ key:'preview', label:'Preview', render:renderPreview }];
 }
 
-function breakClock(g){
-  view.brk = breakInfo(g);
-  if (!view.brk) return '';
-  const label = /timeout$|warning$/i.test(view.brk.kind) || view.brk.kind === 'Between innings' ? `${view.brk.kind} · ` : '';
-  return `<div class="brk" title="Estimated from a typical ${esc(view.brk.kind.toLowerCase())} length">${esc(label)}<span id="breakclock" class="num"></span></div>`; // filled in by tickBreak, so the page markup stays the same each second
+function breakClock({ brk }){
+  if (!brk) return '';
+  const label = /timeout$|warning$/i.test(brk.kind) || brk.kind === 'Between innings' ? `${brk.kind} · ` : '';
+  return `<div class="brk" title="Estimated from a typical ${esc(brk.kind.toLowerCase())} length">${esc(label)}<span id="breakclock" class="num"></span></div>`; // filled in by tickBreak, so the page markup stays the same each second
 }
 const FOOTBALL_ICON = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><ellipse cx="9" cy="6" rx="8.5" ry="5.5" fill="#8b4513"/><path d="M5 6h8M7 4.5v3M9 4.5v3M11 4.5v3" stroke="#fff" stroke-width="1.1" stroke-linecap="round"/></svg>';
 // "11:20 - 2nd" stacked: the clock large, the period under it
@@ -523,7 +541,7 @@ function hero(g){
     // Pro teams: city over mascot ("San Jose" / "Sharks"), so both sides take the same two lines
     const twoLine = !L.oneLineNames && !L.schoolNames && c.team?.location && c.team?.name;
     const nameHtml = twoLine ? `${esc(c.team.location)}<br>${esc(c.team.name)}` : esc(name);
-    const sub = [rec, divRank(c.team?.id)].filter(Boolean).join(' · ');
+    const sub = [rec, divRank(g, c.team?.id)].filter(Boolean).join(' · ');
     return `<div class="hteam ${cls}">${teamLink(g.league, c.team, img(logoOf(c.team), '', c.team?.abbreviation))}
       <div class="tn">${teamLink(g.league, c.team, nameHtml)}${poss ? `<span class="pball" title="Has the ball" aria-label="Has the ball">${FOOTBALL_ICON}</span>` : ''}</div>${sub ? `<div class="tr">${esc(sub)}</div>` : ''}
       ${state !== 'pre' ? `<div class="ts num">${esc(scoreOf(c.score) ?? 0)}</div>` : ''}</div>`;
@@ -533,23 +551,23 @@ function hero(g){
   const mid = state === 'pre'
     ? `<div class="st">${esc(fmtTime(date))}</div><div>${esc(fmtDay(date))}</div>`
     : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${sport.liveBadges?.(g) || ''}${tolMid(g)}${sogMid(g)}` : `<div class="st">${esc([st.detail || 'Final', sportOrDefaults(g.league).finalNote(g)].filter(Boolean).join(' · '))}</div><div>${esc(fmtDay(date))}</div>${sogMid(g)}`;
-  const venue = view.s.gameInfo?.venue?.fullName;
+  const venue = g.s.gameInfo?.venue?.fullName;
   const link = leagueOf(g.league).watchLink, bc = bcOf(comp), watch = link && showBayTV && state !== 'post'
     ? `<div class="baynote"><a class="plink" href="${esc(link.url)}">${esc(link.text)}</a></div>` : '';
   const footer = [esc([venue, bc].filter(Boolean).join(' · ')),
-    bayPill(view.bay) + regionMatchup(g.league, away?.team?.id, home?.team?.id)].filter(Boolean).join('<br>');
+    bayPill(g.bay) + regionMatchup(g.league, away?.team?.id, home?.team?.id)].filter(Boolean).join('<br>');
   return `<div class="score-hero">${playoffLabel(g)}<div class="hero-grid">${t(away)}<div class="hmid">${mid}</div>${t(home)}</div>${winBanner(g)}
     ${linescore(g)}
     ${state === 'in' ? `<div class="livebar" id="livebar" role="status" aria-live="off"></div>` : ''}
     <div class="hero-foot">${footer}${watch}
-      ${showBayTV && view.bay?.why ? `<div class="baynote">${esc(view.bay.why)}${view.bay.regional ? ` <a href="https://506sports.com/nfl.php" target="_blank" rel="noopener">See this week's coverage maps</a>` : ''}</div>` : ''}</div></div>`;
+      ${showBayTV && g.bay?.why ? `<div class="baynote">${esc(g.bay.why)}${g.bay.regional ? ` <a href="https://506sports.com/nfl.php" target="_blank" rel="noopener">See this week's coverage maps</a>` : ''}</div>` : ''}</div></div>`;
 }
 
 // "5th in Pacific": from the division table ESPN includes with each game summary (listed in standings order).
-function divRank(teamId){
-  for (const gr of view.s?.standings?.groups || []) {
+function divRank(g, teamId){
+  for (const gr of g.s?.standings?.groups || []) {
     const es = gr.standings?.entries || [], i = es.findIndex(e => String(e.id) === String(teamId));
-    if (i >= 0 && leagueOf(view.league).rankNeedsGames && !es[i].stats?.some(s => s.name === 'gamesPlayed' && s.value > 0)) continue;
+    if (i >= 0 && leagueOf(g.league).rankNeedsGames && !es[i].stats?.some(s => s.name === 'gamesPlayed' && s.value > 0)) continue;
     if (i >= 0) return `${ordinal(i + 1)} in ${shortGroup(String(gr.header || '').replace(/^\d{4}(-\d{2,4})?\s+/, '').replace(/\s+Standings$/i, ''))}`;
   }
   return '';
@@ -561,10 +579,10 @@ function linescore(g){
   if (!n) return '';
   const ls = sportOrDefaults(league).lineScore, regs = ls.regulation;
   // every regulation period, blank until played; then the sport's names for overtime (OT, 2OT; ET1, PK; SO)
-  const cols = Array.from({ length:Math.max(n, regs) }, (_, i) => i < regs ? String(i + 1) : ls.extraLabel(i, regs));
+  const cols = Array.from({ length:Math.max(n, regs) }, (_, i) => i < regs ? String(i + 1) : ls.extraLabel(i, regs, g));
   const mlbExtra = !!ls.hitsErrors;
   const teamHits = c => {
-    const t = (view.s.boxscore?.teams || []).find(x => String(x.team?.id) === String(c.team?.id));
+    const t = (g.s?.boxscore?.teams || []).find(x => String(x.team?.id) === String(c.team?.id));
     const bat = (t?.statistics || []).find(gp => gp.name === 'batting');
     const fld = (t?.statistics || []).find(gp => gp.name === 'fielding');
     const get = (gp, ab) => (gp?.stats || []).find(z => z.abbreviation === ab)?.displayValue;
@@ -580,19 +598,18 @@ function linescore(g){
     <tbody>${row(away)}${row(home)}</tbody></table></div>`;
 }
 
-function wireGame(){
-  const game = view;
+function wireGame(game){
   $('#app').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
-    game.fresh.clear(); game.tab = b.dataset.tab; renderGame();
+    game.fresh.clear(); game.tab = b.dataset.tab; renderGame(game);
     // Load preview details when the Pregame tab first opens.
     if (game.tab !== 'preview' || !game.s) return;
-    sportOrDefaults(game.league).loadPreview(game, gameCtx())?.catch(e => console.warn(e.message));
+    sportOrDefaults(game.league).loadPreview(game, gameCtx(game))?.catch(e => console.warn(e.message));
   });
   $('#app').querySelectorAll('details[data-id]').forEach(d => d.addEventListener('toggle', () => {
     const id = d.dataset.id;
     if (d.open) { game.open.add(id); game.open.delete('closed-' + id); } else { game.open.delete(id); game.open.add('closed-' + id); }
   }));
-  $('#app').querySelectorAll('[data-period]').forEach(b => b.onclick = () => { game.fresh.clear(); game.period = b.dataset.period; renderGame(); });
-  $('#app').querySelectorAll('[data-soccer-show]').forEach(b => b.onclick = () => { game.fresh.clear(); game.soccerShow = b.dataset.soccerShow; renderGame(); });
-  $('#app').querySelectorAll('[data-shot]').forEach(b => b.onclick = () => { game.fresh.clear(); game.shotTeam = b.dataset.shot; renderGame(); });
+  $('#app').querySelectorAll('[data-period]').forEach(b => b.onclick = () => { game.fresh.clear(); game.period = b.dataset.period; renderGame(game); });
+  $('#app').querySelectorAll('[data-soccer-show]').forEach(b => b.onclick = () => { game.fresh.clear(); game.soccerShow = b.dataset.soccerShow; renderGame(game); });
+  $('#app').querySelectorAll('[data-shot]').forEach(b => b.onclick = () => { game.fresh.clear(); game.shotTeam = b.dataset.shot; renderGame(game); });
 }

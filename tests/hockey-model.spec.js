@@ -13,7 +13,6 @@ test.beforeEach(async ({ page }) => {
 // A game page's game object around a recorded summary, as the app builds it
 const asGame = () => `s => {
   const comp = s.header.competitions[0], side = h => comp.competitors.find(c => c.homeAway === h);
-  view.s = s;
   return { league:'nhl', state:comp.status.type.state, s, comp, away:side('away'), home:side('home') };
 }`;
 
@@ -147,7 +146,6 @@ test('the model agrees with what hockey features show', async ({ page }) => {
       const same = m.teams.every(t => ch.by[t.id].att === att[t.id]);
       // the same model object for the same summary
       const once = hockeyGame(g) === m;
-      view.s = null;
       return { shots:[sp.away.by, sp.home.by], model:[bySide('away'), bySide('home')], pens, mpens, same, once };
     }, [fx, asGame()]);
     expect(r.model).toEqual(r.shots);
@@ -171,7 +169,6 @@ test('NHL features on the model: a recorded final, as the game page draws it', a
   const r = await page.evaluate(([s, mk]) => {
     const g = { ...eval(mk)(s), ac:'#111', hc:'#222' };
     g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
-    view.period = 'all'; view.shotTeam = 'all';
     const text = h => { const el = document.createElement('div'); el.innerHTML = h; return el; };
     const chances = text(nhlChancesBox(g)), stars = text(nhlThreeStars(g)), pens = text(nhlPenaltySummary(g)), chart = text(nhlShots(g));
     const out = {
@@ -183,7 +180,6 @@ test('NHL features on the model: a recorded final, as the game page draws it', a
       chart:chart.querySelector('h3 .sub').textContent, dots:chart.querySelectorAll('svg g').length,
       byPeriod:nhlShotsByPeriod(g),
     };
-    view.s = null;
     return out;
   }, [final, asGame()]);
   expect(r.chances).toEqual(['SJ 2 2.9 10 60', 'PIT 3 3.2 10 64']);
@@ -253,7 +249,6 @@ test('insights: a team finishing well and the other goalie allowing more than ex
     // PIT pulled him after 3: SJ's finishing covers both goalies, so both lines say something
     const two = run([{ id:'1', name:'Tristan Jarry', team:pit, xga:1.0, ga:3, faced:12 }, { id:'3', name:'Alex Nedeljkovic', team:pit, xga:0.7, ga:1, faced:8 },
       { id:'2', name:'Yaroslav Askarov', team:sj, xga:2.7, ga:1, faced:20 }]);
-    view.s = null;
     return { one, two };
   }, [final, asGame()]);
   expect(r.one).toEqual(['Tristan Jarry (PIT) has allowed 2.3 more than expected (4 on 1.7 xG).']);
@@ -281,7 +276,6 @@ test('Goalies card once the game is on: who started, who came on in relief, toni
     const pulled = { ...m, plays:[{ kind:'goal', team:pit, players:[], shootout:false }, { kind:'goal', team:pit, players:[], shootout:false },
       ...m.plays.slice(firstNamed).map(p => ({ ...p, players:p.players.map(x => x.id === askarov ? { ...x, id:'999' } : x) }))] };
     const unknown = hockeyStarter(pulled, sj);
-    view.s = null;
     return { cols, unknown, preTags:preEl.querySelectorAll('.tagx').length, preName:preEl.querySelector('.nm')?.textContent };
   }, [final, asGame()]);
   // SJ is the away team (first column without Local bias favoring either here)
@@ -316,10 +310,8 @@ test('challenges and reviews: an overturned goal in the scoring summary, a chall
     const g = eval(mk)(s);
     g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
     const m = hockeyGame(g), text = h => { const el = document.createElement('div'); el.innerHTML = h; return el; };
-    view.period = 'all';
     const summary = text(hockeyScoringSummary(g)), plays = text(hockeyPlaysTab(g, false));
     const row = li => li.querySelector('.txt').textContent;
-    view.s = null;
     return {
       reviews:hockeyReviews(m).map(x => [x.play.id, x.challenger, x.league, x.reason, x.goal, x.goalPlay?.text.slice(0, 13) || null, x.team]),
       summary:[...summary.querySelectorAll('li')].map(li => `${li.querySelector('.clk').textContent} ${row(li)}${li.classList.contains('overturned') ? ' [off]' : ''}`),
@@ -393,7 +385,6 @@ test('goalie decisions: ESPN\'s, or worked out before ESPN names them, a relief 
     g.byId = id => [g.away, g.home].find(c => String(c.team.id) === String(id));
     const el = document.createElement('div'); el.innerHTML = renderBox(g);
     const tags = [...el.querySelectorAll('.dec')].map(t => `${t.closest('td').querySelector('a, span').textContent} ${t.textContent}`);
-    view.s = null;
     return { named, worked, relief:[relief.win.name, relief.loss.name, relief.ot], tags, around, playoffOt, bareOt, gapped };
   }, [final, asGame()]);
   const W = { id:'5188366', name:'Sergei Murashov', team:'16' }, L = { id:'4697394', name:'Yaroslav Askarov', team:'18' };
@@ -428,7 +419,6 @@ test('milestones after the final: career totals before tonight, and a relief goa
     g.nx = { playersDone:true, roster:{}, players:{ [pit]:{ goalkeeping:[row('5188366')] }, 18:{} }, career:{ 5188366:{ games:233, wins:99, shutouts:9 } } };
     g.s.injuries = [];
     const list = nhlMilestoneList(g).map(x => `${x.name}: ${x.text}`);
-    view.s = null;
     // a final whose plays are missing: the box score's goals against still rule out a shutout
     const bare = JSON.parse(JSON.stringify(s0)); bare.plays = [];
     const gb = eval(mk)(bare); gb.state = 'post';

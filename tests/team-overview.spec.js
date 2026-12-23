@@ -286,7 +286,7 @@ test('a saved fan region adds the same rooting pick to another region’s home a
   await expect(guidance.locator('.race-rival th')).toHaveText('Blackhawks Rival');
   expect(standingsCalls()).toBe(callsOnHome);
   const insight = await page.evaluate(() => ({
-    preferred: insightsBox(gameCtx(), [
+    preferred: insightsBox(gameCtx(view), [
       { who:'1', score:1, teamId:'28', positive:true, text:'Jets doing well' },
       { who:'2', score:2, teamId:'4', positive:true, text:'Blackhawks doing well' },
     ]),

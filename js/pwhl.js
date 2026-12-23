@@ -222,12 +222,12 @@ function pwhlGameData(s, p){
 const pwhlModelPlays = (s, p) => !pwhlEspnPlaysAvailable(s?.plays) && p?.plays?.length ? p.plays : null;
 
 function pwhlSource(g){
-  const p = view.pwhl;
-  if (g.league !== 'pwhl' || !p?.id || view.tab === 'preview') return '';
+  const p = g.pwhl, { tab } = gameUi(g);
+  if (g.league !== 'pwhl' || !p?.id || tab === 'preview') return '';
   const box = g.s.boxscore || {};
-  const plays = ['gamecast', 'plays', 'summary'].includes(view.tab) && !!g.hockeyPlays?.length;
-  const supplied = plays || (view.tab === 'box' && box.players === p.box?.players && pwhlPlayerStatsAvailable(box.players)) ||
-    (['gamecast', 'team'].includes(view.tab) && box.teams === p.box?.teams && pwhlTeamStatsAvailable(box.teams));
+  const plays = ['gamecast', 'plays', 'summary'].includes(tab) && !!g.hockeyPlays?.length;
+  const supplied = plays || (tab === 'box' && box.players === p.box?.players && pwhlPlayerStatsAvailable(box.players)) ||
+    (['gamecast', 'team'].includes(tab) && box.teams === p.box?.teams && pwhlTeamStatsAvailable(box.teams));
   return `<div class="note">${supplied ? 'Game details from ' : ''}<a class="plink" href="https://www.thepwhl.com/en/stats/game-center/${esc(p.id)}">PWHL Game Center</a>${supplied && p.delayed ? ' · Updates delayed' : ''}${plays ? ' · Play times are elapsed in each period' : ''}</div>`;
 }
 
@@ -274,13 +274,13 @@ async function loadPwhlDetails(game, g){
   } finally {
     p.pending = false;
     if (isCurrentGame(game) && !document.hidden) {
-      renderGame();
-      const current = gameCtx();
+      renderGame(game);
+      const current = gameCtx(game);
       if (current.officialFinal && !p.missing && !p.complete) {
         if (!p.finalUntil) loadPwhlDetails(game, current);
         else if (Date.now() < p.finalUntil) {
           clearTimeout(p.retry);
-          p.retry = setTimeout(() => { if (isCurrentGame(game)) loadPwhlDetails(game, gameCtx()); }, PWHL_DETAILS_MS);
+          p.retry = setTimeout(() => { if (isCurrentGame(game)) loadPwhlDetails(game, gameCtx(game)); }, PWHL_DETAILS_MS);
         }
       }
     }

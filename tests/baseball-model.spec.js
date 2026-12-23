@@ -44,7 +44,6 @@ test('the play-by-play, scoring summary, latest plays, diamond and break clock d
   const r = await page.evaluate(([s, mk]) => {
     const text = html => { const el = document.createElement('div'); el.innerHTML = html; return el; };
     const final = eval(mk)(s), live = eval(mk)(s, 301);
-    view.fresh = new Set(); view.period = 'all'; view.open = new Set(); view.sit = null;
     const pbp = text(renderPlays(final)), livePbp = text(renderPlays(live));
     const out = {
       halves:[...pbp.querySelectorAll('.half')].map(h => h.textContent), liveFirstHalf:livePbp.querySelector('.half').textContent,
@@ -52,17 +51,15 @@ test('the play-by-play, scoring summary, latest plays, diamond and break clock d
       scoring:[...text(scoringSummary(final)).querySelectorAll('li')].map(li => `${li.querySelector('.clk').textContent} ${li.querySelector('.scr').textContent}`),
       recent:[...text(recentPlays(live)).querySelectorAll('li .clk')].map(c => c.textContent),
     };
-    view.sit = { balls:3, strikes:2, outs:2, onSecond:{}, batter:{ athlete:{ displayName:'Matt Chapman' } }, pitcher:{ athlete:{ displayName:'Blake Snell' } } };
+    live.sit = { balls:3, strikes:2, outs:2, onSecond:{}, batter:{ athlete:{ displayName:'Matt Chapman' } }, pitcher:{ athlete:{ displayName:'Blake Snell' } } };
     const d = text(mlbDiamond(live));
     out.diamond = { count:[...d.querySelectorAll('.count .dots')].map(x => x.querySelectorAll('.on').length), bases:[...d.querySelectorAll('svg[aria-label="Runners on base"] rect')].map(x => x.getAttribute('fill') !== 'none'),
       matchup:d.textContent.includes('Matt Chapman vs. Blake Snell'), lastPlay:d.querySelector('.lastplay')?.textContent, pitches:d.querySelectorAll('.pitchlist li').length };
-    view.sit = null;
     const mid = eval(mk)(s, 200);
-    mid.st.shortDetail = 'Mid 5th'; view.s = mid.s; view.breakSeen = {};
+    mid.st.shortDetail = 'Mid 5th';
     out.brk = breakInfo(mid)?.kind;
     mid.st.shortDetail = 'Top 6th';
     out.noBrk = breakInfo(mid);
-    view.s = null;
     return out;
   }, [extras, asGame]);
   expect(r.halves.length).toBe(20);

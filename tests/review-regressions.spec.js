@@ -527,11 +527,10 @@ test('Local bias keeps the right insights in football, baseball, soccer, and hoc
     };
     const football = (id, abbr, side) => playerTeam(id, abbr, ['passing', 'interceptions'].map((name, i) =>
       ({ name, keys:['interceptions'], athletes:[athlete(side + i, `${side} ${i ? 'Defender' : 'Quarterback'}`, ['2'])] })));
-    view.fbi = { logs:Object.fromEntries(['Local0', 'Local1', 'Opponent0', 'Opponent1'].map(id => [id, [{ st:{ interceptions:0 } }]])) };
-    const nfl = list(fbInsights(makeGame('nfl', '25', '3', 'SF', {
+    const fbi = { logs:Object.fromEntries(['Local0', 'Local1', 'Opponent0', 'Opponent1'].map(id => [id, [{ st:{ interceptions:0 } }]])) };
+    const nfl = list(fbInsights({ ...makeGame('nfl', '25', '3', 'SF', {
       players:[football(25, 'SF', 'Local'), football('3', 'OPP', 'Opponent')],
-    })));
-    view.fbi = null;
+    }), fbi }));
     const hitter = (id, abbr, name) => playerTeam(id, abbr, [
       { type:'batting', keys:['homeRuns'], athletes:[athlete(id, name, ['2'])] },
     ]);

@@ -41,8 +41,19 @@ function scheduleRecentEvents(events, teamId){
   }
   return out;
 }
-function loadRecentFormFallback(g, teamId){
-  const key = recentFormKey(g, teamId), game = view, season = g.s?.header?.season?.year;
+// Once a game has started, ESPN's summary can leave out a team's last five: they come from its schedule instead. Loaded
+// when the Pregame tab shows, and again each hour at most (a finished game's result reaches the schedule).
+const summaryLastFive = (g, teamId) => g.s.lastFiveGames?.find(row => String(row.team?.id) === teamId);
+function loadRecentForm(game, g){
+  if (g.state === 'pre') return;
+  for (const teamId of [g.away, g.home].map(c => c?.team?.id).filter(Boolean).map(String)) {
+    if (summaryLastFive(g, teamId)?.events?.length) continue;
+    const have = recentFormFallback.get(recentFormKey(g, teamId));
+    if (!have || (!have.loading && Date.now() - have.at > H)) loadRecentFormFallback(game, g, teamId);
+  }
+}
+function loadRecentFormFallback(game, g, teamId){
+  const key = recentFormKey(g, teamId), season = g.s?.header?.season?.year;
   if (recentFormFallback.get(key)?.loading) return;
   recentFormFallback.set(key, { loading:true });
   const base = `${API}/${SPORT[g.league]}/${g.league}/teams/${encodeURIComponent(teamId)}`;
@@ -51,17 +62,12 @@ function loadRecentFormFallback(g, teamId){
     .then(all => {
       const events = all.flatMap(r => r.status === 'fulfilled' ? r.value?.value?.events || [] : []);
       recentFormFallback.set(key, { events:scheduleRecentEvents(events, teamId), at:Date.now() });
-      if (isCurrentGame(game) && game.tab === 'preview') renderGame();
+      if (isCurrentGame(game) && game.tab === 'preview') renderGame(game);
     });
 }
 function previewRecentGames(g, teamId){
-  let group = g.s.lastFiveGames?.find(row => String(row.team?.id) === teamId);
-  if (!group?.events?.length && g.state !== 'pre') {
-    const fallback = recentFormFallback.get(recentFormKey(g, teamId));
-    // a fresh load each hour at most: a finished game's result reaches the schedule
-    if (!fallback || (!fallback.loading && Date.now() - fallback.at > H)) loadRecentFormFallback(g, teamId);
-    group = { events:fallback?.events || [] };
-  }
+  let group = summaryLastFive(g, teamId);
+  if (!group?.events?.length && g.state !== 'pre') group = { events:recentFormFallback.get(recentFormKey(g, teamId))?.events || [] };
   const before = Date.parse(g.comp.date), seen = new Set();
   const games = [];
   for (const e of group?.events || []) {
@@ -189,7 +195,7 @@ async function loadNhlExtra(game, g, state){
     started:false, done:false, playersStarted:false, playersDone:false, careerStarted:false, careerDone:false };
   g = { ...g, nx:x };
   const alive = () => isCurrentGame(game);
-  const redraw = () => { if (alive() && ['preview', 'box', 'gamecast', 'summary'].includes(game.tab)) renderGame(); };
+  const redraw = () => { if (alive() && ['preview', 'box', 'gamecast', 'summary'].includes(game.tab)) renderGame(game); };
   const sides = nhlSides(g);
   if (state === 'pre' && season && Number(stype) === 2 && !x.matchupScoring && !x.matchupScoringPending) {
     x.matchupScoringPending = true;
@@ -470,7 +476,7 @@ async function loadNhlLeaderRanks(game, g){
     x.ranks[aid] = ranks;
   }).finally(() => { x.rankRequest = null; });
   await x.rankRequest;
-  if (isCurrentGame(game) && game.tab === 'preview') renderGame();
+  if (isCurrentGame(game) && game.tab === 'preview') renderGame(game);
 }
 function nhlLeaders(g){
   const x = g.nx;
@@ -681,7 +687,7 @@ async function pxLoad(game, g){
   const season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
   const x = game.px ||= { players:{}, playerErrors:new Set(), ranks:{}, rankFallbackErrors:new Set(), logs:{}, career:{},
     playersDone:false, done:false, careerDone:false };
-  const redraw = () => { if (isCurrentGame(game)) renderGame(); };
+  const redraw = () => { if (isCurrentGame(game)) renderGame(game); };
 
   x.playerRequest ||= Promise.all(pxSides(g).filter(t => !Object.hasOwn(x.players, t.id)).map(async t => {
     try {
@@ -698,7 +704,7 @@ async function pxLoad(game, g){
   // Player stats can recover while an earlier batch is still fetching ranks or career totals.
   if (x.detailsRequest) await x.detailsRequest;
   if (!isCurrentGame(game) || x.detailsRequest) return;
-  x.detailsRequest = pxLoadDetails(game, { ...gameCtx(), px:x }, x, redraw).finally(() => { x.detailsRequest = null; });
+  x.detailsRequest = pxLoadDetails(game, { ...gameCtx(game), px:x }, x, redraw).finally(() => { x.detailsRequest = null; });
   await x.detailsRequest;
 }
 
