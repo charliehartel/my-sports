@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-25', title:'A Christmas theme every December 25', by:['Charlie'], area:'App',
+  { date:'2026-12-25', title:'A Christmas theme every December 25', by:['Charlie'], area:'App', prs:[173],
     why:'To make the app festive on Christmas.',
     changes:['On December 25, by your own date, the header turns pine green and is hung with a string of colored lights, the logo becomes a Christmas tree, and light snow falls.',
       'Under the header, a Christmas scene: a decorated tree with a star, ornaments and twinkling lights, "Merry Christmas" and a pile of wrapped gifts. Tap ✕ to hide it for the day.',
@@ -208,7 +208,7 @@ const CHANGELOG = [
   { date:'2026-11-27', title:'Hockey and the Bay Area view', by:['Kelly'], area:'Hockey', prs:[1, 2, 3, 4, 5, 6, 7, 9, 10],
     why:'To follow the Sharks and the rest of the NHL.',
     changes:['NHL team and game pages, with a full preview: goalies, scratches, injuries and leaders.', 'Insights, ice time, lines, three stars and a goal light for your team.', 'A Bay Area view with the Warriors, 49ers and Sharks.'] },
-  { date:'2026-11-27', title:'My Sports launches', by:['Charlie'], area:'App',
+  { date:'2026-11-27', title:'My Sports launches', by:['Charlie'], area:'App', prs:[173],
     why:'One place for your teams’ games, scores and news.',
     changes:['Cleveland teams’ games, scores, schedules, standings and news.', 'Shows whether each game is on Bay Area TV.'] },
 ];
