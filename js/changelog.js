@@ -208,7 +208,7 @@ const CHANGELOG = [
   { date:'2026-11-27', title:'Hockey and the Bay Area view', by:['Kelly'], area:'Hockey', prs:[1, 2, 3, 4, 5, 6, 7, 9, 10],
     why:'To follow the Sharks and the rest of the NHL.',
     changes:['NHL team and game pages, with a full preview: goalies, scratches, injuries and leaders.', 'Insights, ice time, lines, three stars and a goal light for your team.', 'A Bay Area view with the Warriors, 49ers and Sharks.'] },
-  { date:'2026-11-27', title:'My Sports launches', by:['Charlie'], area:'App', prs:[173],
+  { date:'2026-11-27', title:'My Sports launches', by:['Charlie'], area:'App',
     why:'One place for your teams’ games, scores and news.',
     changes:['Cleveland teams’ games, scores, schedules, standings and news.', 'Shows whether each game is on Bay Area TV.'] },
 ];
