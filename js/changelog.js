@@ -2,6 +2,12 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
+  { date:'2026-12-25', title:'A Christmas theme every December 25', by:['Charlie'], area:'App', prs:[173],
+    why:'To make the app festive on Christmas.',
+    changes:['On December 25, by your own date, the header turns pine green and is hung with a string of colored lights, the logo becomes a Christmas tree, and light snow falls.',
+      'Under the header, a Christmas scene: a decorated tree with a star, ornaments and twinkling lights, "Merry Christmas" and a pile of wrapped gifts. Tap ✕ to hide it for the day.',
+      'As the page loads, the tree grows in, the star drops onto it, the lights come on one by one and the gifts drop into place.',
+      'It switches on and off at midnight on its own, and everything holds still if your phone is set to reduce motion.'] },
   { date:'2026-12-21', title:'"Right now" at the top of team pages', by:['Kelly'], area:'Team page', prs:[168],
     why:'A fan opening a team page wants the few things worth knowing today before the full schedule, standings and stats.',
     changes:['A "Right now" box at the top of the team overview has up to three things to know: a game on now, a long break or the next game, a winning or losing streak (and whether it\'s the longest this season) or one just snapped, a climb in the standings or where the playoff race stands, the hottest player streak, a new injury, and the newest story.',
