@@ -334,14 +334,36 @@ test('NHL Last Play underlines PIM for every team penalized at the stoppage', as
   });
 });
 
-test('NHL empty net: a team on the ice without a goalie', async ({ page }) => {
+test('NHL empty net requires a confirmed extra skater', async ({ page }) => {
   const r = await page.evaluate(() => {
-    const g = { league: 'nhl', state: 'in', away: { team: { id: '18', abbreviation: 'SJ' } }, home: { team: { id: '37', abbreviation: 'VGK' } }, s: {
-      boxscore: { players: [{ team: { id: '18' }, statistics: [{ name: 'goalies', athletes: [{ athlete: { id: 'g1' } }] }] }, { team: { id: '37' }, statistics: [{ name: 'goalies', athletes: [{ athlete: { id: 'g2' } }] }] }] },
-      onIce: [{ teamId: '18', entries: ['a', 'b', 'c', 'd', 'e', 'g1'].map(athleteid => ({ athleteid })) }, { teamId: '37', entries: ['f', 'h', 'i', 'j', 'k', 'l'].map(athleteid => ({ athleteid })) }] } };
-    return nhlEmptyNets(g).map(t => t.abbr);
+    // ESPN at 13:51 of the second: DiVincentiis was on the ice before he had a goalie line.
+    const skaters = ['4233878', '3988847', '4316970', '4697401', '4697392', '3899952'];
+    const starter = '4268767', relief = '5149847';
+    const group = (name, ids) => ({ name, athletes:ids.map(id => ({ athlete:{ id } })) });
+    const check = (ids, { goalies = [starter], plays = [], period = 2, state = 'in' } = {}) => {
+      const g = { league:'nhl', state, comp:{ status:{ period, displayClock:'13:51' } },
+        away:{ team:{ id:'18', abbreviation:'SJ' } }, home:{ team:{ id:'28', abbreviation:'WPG' } },
+        s:{ plays, boxscore:{ players:[{ team:{ id:'28' }, statistics:[group('skaters', skaters), group('goalies', goalies)] }] },
+          onIce:[{ teamId:'28', entries:ids.map(athleteid => ({ athleteid })) }] } };
+      return nhlEmptyNets(g).map(t => t.abbr);
+    };
+    const five = skaters.slice(0, 5);
+    const penalty = { team:{ id:'28' }, period:{ number:2 }, clock:{ displayValue:'6:00' },
+      type:{ text:'Minor', penaltyMinutes:2, penaltyType:'Minor' } };
+    return {
+      goalieChange:check([...five, relief]),
+      confirmedRelief:check([...five, relief], { goalies:[starter, relief] }),
+      incomplete:check(five),
+      duplicate:check([...five, five[0]]),
+      pulled:check(skaters),
+      shorthandedPull:check(five, { plays:[penalty] }),
+      overtimePull:check(skaters.slice(0, 4), { period:4 }),
+      shootout:check(skaters, { period:5 }),
+      final:check(skaters, { state:'post' }),
+    };
   });
-  expect(r).toEqual(['VGK']);
+  expect(r).toEqual({ goalieChange:[], confirmedRelief:[], incomplete:[], duplicate:[], pulled:['WPG'],
+    shorthandedPull:['WPG'], overtimePull:['WPG'], shootout:[], final:[] });
 });
 
 test('NHL three stars render from ESPN featured athletes', async ({ page }) => {

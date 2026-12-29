@@ -198,16 +198,26 @@ function nhlPowerPlay(g){
   const base = ot ? 3 : 5, diff = Math.min(2, cnt[sh.id] - cnt[pp.id]);
   const ppN = ot ? base + diff : base - Math.min(2, cnt[pp.id]), shN = ot ? base : base - Math.min(2, cnt[sh.id]);
   const ends = st.active.filter(x => x.team === sh.id).map(x => x.end).sort((x, y) => x - y);
-  return { pp, sh, strength:`${ppN}-on-${shN}`, left:Math.max(0, ends[0] - st.now) };
+  return { pp, sh, ppN, shN, strength:`${ppN}-on-${shN}`, left:Math.max(0, ends[0] - st.now) };
 }
-// Empty net: a team on the ice (per ESPN's on-ice data) with none of its dressed goalies out there
+// ESPN can list a relief goalie on the ice before his box score line arrives. Require a full group
+// of known skaters plus an extra attacker for the current strength before calling the net empty.
 function nhlEmptyNets(g){
   if (g.state !== 'in') return [];
+  const m = hockeyGame(g);
+  if (!m || (!m.postseason && m.period >= 5) || !Object.keys(m.onIce).length) return [];
+  const base = !m.postseason && m.period === 4 ? 3 : 5;
+  let pp;
   return nhlSides(g).filter(t => {
-    const m = hockeyGame(g), ids = m?.onIce[t.id] || [];
-    if (ids.length < 3) return false; // no on-ice data for this team
+    const ids = [...new Set(m.onIce[t.id] || [])];
+    if (ids.length < 4 || ids.length > 6) return false;
+    const skaters = new Set((m.skaters[t.id] || []).filter(x => x.pos !== 'G').map(x => x.id));
     const goalies = new Set((m.goalies[t.id] || []).map(x => x.id));
-    return goalies.size > 0 && !ids.some(id => goalies.has(id));
+    if (!ids.every(id => skaters.has(id) && !goalies.has(id))) return false;
+    if (ids.length === 6) return true;
+    if (pp === undefined) pp = nhlPowerPlay(g);
+    const normal = pp?.pp.id === t.id ? pp.ppN : pp?.sh.id === t.id ? pp.shN : base;
+    return ids.length === normal + 1;
   });
 }
 function nhlEmptyNetBadge(g){
