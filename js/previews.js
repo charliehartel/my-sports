@@ -245,7 +245,7 @@ async function loadNhlExtra(game, g, state){
     Promise.all(due.map(async ({ id:tid }) => {
       const { value } = await snapshotJSON(rosterCache, rosterUrl('nhl', tid), 5*60e3);
       x.goalies[tid] = normalizeRoster(value).filter(p => p.pos === 'G');
-    }).map(p => p.catch(e => console.warn(e.message)))).then(() => { redraw(); return loadNhlAddedGoalies(g, sides); }).then(redraw);
+    }).map(p => p.catch(e => console.warn(e.message)))).then(() => { redraw(); return loadNhlGoalieExtras(g, sides); }).then(redraw);
   }
   // Lines: who was on the ice at even-strength faceoffs (live: new faceoffs every 30 seconds)
   if (nhlLinesDue(x, state, hockeyGoals(hockeyGame(g)))) {
@@ -430,17 +430,18 @@ function nhlPregameGoalies(g, t){
   const here = all.filter(a => !a.gone);
   return here.length ? here : all;
 }
-// Goalies the summary leaves out: this season's numbers ({} when ESPN has none), and the game log if he has played
-async function loadNhlAddedGoalies(g, sides){
+/* Runs after each roster check, for whoever can play now. A goalie the summary leaves out gets this season's numbers ({}
+   when ESPN has none). Anyone who has played gets his game log, if the first load skipped him (say, he was still injured). */
+async function loadNhlGoalieExtras(g, sides){
   const x = g.nx, season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
   x.goalieSeason ||= {};
-  const ids = sides.flatMap(t => nhlPregameGoalies(g, t).filter(a => a.added && !a.stats).map(a => a.id));
-  await Promise.all(ids.map(async aid => {
-    try {
-      const c = nhlCoreStats(await getJSON(`${NHL_CORE}/seasons/${season}/types/${stype}/athletes/${aid}/statistics/0`));
-      if (c.games > 0 && !x.logs[aid]) try { x.logs[aid] = await playerGameLog(g, aid); } catch {} // the season numbers still show
-      x.goalieSeason[aid] = { ...c, savePct:c.savePct?.toFixed(3).replace(/^0/, ''), avgGoalsAgainst:c.avgGoalsAgainst?.toFixed(2) };
-    } catch (e) { x.goalieSeason[aid] = e.message === 'HTTP 404' ? {} : null; }
+  await Promise.all(sides.flatMap(t => nhlPregameGoalies(g, t)).map(async a => {
+    let stats = a.stats;
+    if (a.added && !stats) try {
+      const c = nhlCoreStats(await getJSON(`${NHL_CORE}/seasons/${season}/types/${stype}/athletes/${a.id}/statistics/0`));
+      stats = x.goalieSeason[a.id] = { ...c, savePct:c.savePct?.toFixed(3).replace(/^0/, ''), avgGoalsAgainst:c.avgGoalsAgainst?.toFixed(2) };
+    } catch (e) { stats = x.goalieSeason[a.id] = e.message === 'HTTP 404' ? {} : null; }
+    if (Number(stats?.games) > 0 && !x.logs[a.id]) try { x.logs[a.id] = await playerGameLog(g, a.id); } catch {} // the season numbers still show
   }));
 }
 function nhlGoalies(g){
@@ -453,7 +454,7 @@ function nhlGoalies(g){
     list.sort((a, b) => games(b) - games(a));
     const roster = x?.roster[t.id] || [];
     return `<ul class="pvl">${list.map(a => {
-      const r = roster.find(e => String(e.playerId) === a.id), st = a.stats || {};
+      const r = roster.find(e => String(e.playerId) === a.id), st = a.stats || {}, n = k => Number(st[k]) || 0; // ESPN sometimes writes 10 wins as "10.0"
       const tag = r?.scratched ? 'Scratched' : a.injury;
       const starts = (x?.logs[a.id] || []).filter(e => e.st.gameStarted === '1');
       const last = starts[0];
@@ -461,7 +462,7 @@ function nhlGoalies(g){
       const lastTxt = last ? `Last start ${shortDate(last.date)} ${last.at === '@' ? '@' : 'vs'} ${last.opp} (${last.result || '–'}, ${last.st.saves}/${last.st.shotsAgainst} saves)${rest != null ? ` · ${rest} day${rest === 1 ? '' : 's'} before this game` : ''}`
         : games(a) && x?.logs[a.id] ? 'No starts this season' : '';
       const line = !a.stats ? (a.stats === null ? 'Season stats unavailable' : 'Loading stats…') : a.added && !games(a) ? 'No NHL games this season'
-        : `${st.games || 0} GP · ${st.wins || 0}-${st.losses || 0}-${st.overtimeLosses || 0} · ${st.savePct || '–'} SV% · ${st.avgGoalsAgainst || '–'} GAA · ${st.shutouts || 0} SO`;
+        : `${n('games')} GP · ${n('wins')}-${n('losses')}-${n('overtimeLosses')} · ${st.savePct || '–'} SV% · ${st.avgGoalsAgainst || '–'} GAA · ${n('shutouts')} SO`;
       return `<li><div class="top"><span class="nm">${esc(a.name)}</span>${tag ? `<span class="tagx out">${esc(tag)}</span>` : ''}</div>
         <div class="meta">${esc(line)}</div>
         ${lastTxt ? `<div class="meta">${esc(lastTxt)}</div>` : ''}</li>`;

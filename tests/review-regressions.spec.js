@@ -81,16 +81,20 @@ test('NHL Pregame refreshes scratches at puck drop and retries an incomplete ros
 test('NHL Pregame adds a goalie from the team roster whom the summary leaves out', async ({ page }) => {
   const team = (id, abbreviation, displayName) => ({ id, abbreviation, displayName });
   await page.clock.setFixedTime(new Date('2026-12-29T20:00:00Z'));
+  let injured = true;
+  const log = { names:['gameStarted', 'saves', 'shotsAgainst'], events:{ 9:{ gameDate:'2026-12-19T03:00:00Z', atVs:'@', gameResult:'W', opponent:{ abbreviation:'VAN' } } },
+    seasonTypes:[{ displayName:'2026-27 Regular Season', categories:[{ events:[{ eventId:'9', stats:['1', '28', '30'] }] }] }] };
+  await page.route(/\/athletes\/1\/gamelog/, route => route.fulfill({ json:log }));
   await page.route(/\/nhl\/summary\?event=/, route => route.fulfill({ json:{
     header:{ id:EVENT, season:{ year:2027, type:2 }, competitions:[{ date:'2026-12-30T02:30:00Z',
       status:{ period:0, type:{ state:'pre', name:'STATUS_SCHEDULED' } },
       competitors:[{ team:team('18', 'SJ', 'San Jose Sharks'), homeAway:'away' }, { team:team('3', 'CGY', 'Calgary Flames'), homeAway:'home' }] }] },
-    goalies:{ awayTeam:{ athletes:[{ id:'1', displayName:'Yaroslav Askarov', statistics:[] }, { id:'2', displayName:'Alex Nedeljkovic', statistics:[] }] },
+    goalies:{ awayTeam:{ athletes:[{ id:'1', displayName:'Yaroslav Askarov', statistics:[{ name:'games', displayValue:'27' }, { name:'wins', displayValue:'10.0' }, { name:'losses', displayValue:'12.0' }] }, { id:'2', displayName:'Alex Nedeljkovic', statistics:[] }] },
       homeTeam:{ athletes:[{ id:'4', displayName:'Dustin Wolf', statistics:[] }] } },
   } }));
   const goalie = (id, displayName, injuries = []) => ({ id, displayName, position:{ abbreviation:'G' }, injuries });
   await page.route(/\/nhl\/teams\/18\/roster$/, route => route.fulfill({ json:{ athletes:[{ position:'Goalies', items:[
-    goalie('1', 'Yaroslav Askarov', [{ status:'Injured Reserve' }]), goalie('3', 'Eric Comrie'), goalie('2', 'Alex Nedeljkovic')] }] } }));
+    goalie('1', 'Yaroslav Askarov', injured ? [{ status:'Injured Reserve' }] : []), goalie('3', 'Eric Comrie'), goalie('2', 'Alex Nedeljkovic')] }] } }));
   await page.route(/\/nhl\/teams\/3\/roster$/, route => route.fulfill({ status:503 }));
   await page.route(/\/athletes\/3\/statistics\/0$/, route => route.fulfill({ json:{ splits:{ categories:[{ stats:[
     { name:'games', value:4 }, { name:'wins', value:3 }, { name:'losses', value:1 }, { name:'savePct', value:0.91 }, { name:'avgGoalsAgainst', value:2.5 }] }] } } }));
@@ -99,6 +103,12 @@ test('NHL Pregame adds a goalie from the team roster whom the summary leaves out
   await expect(box).toContainText('4 GP · 3-1-0 · .910 SV% · 2.50 GAA · 0 SO');
   // the Flames' roster didn't load: ESPN's list stays
   expect((await box.locator('.nm').allTextContents()).sort()).toEqual(['Alex Nedeljkovic', 'Dustin Wolf', 'Eric Comrie']);
+  // cleared while the page is open: back on the card, with the last start the first load skipped
+  injured = false;
+  await page.clock.setFixedTime(new Date('2026-12-29T20:06:00Z'));
+  await page.getByRole('button', { name:'Refresh now' }).click();
+  await expect(box.locator('li', { hasText:'Yaroslav Askarov' })).toContainText('27 GP · 10-12-0');
+  await expect(box.locator('li', { hasText:'Yaroslav Askarov' })).toContainText(/Last start Dec 1[89] @ VAN \(W, 28\/30 saves\)/);
 });
 
 for (const [league, first, second] of [['nba', 'Q1', 'Q2'], ['wnba', 'Q1', 'Q2'], ['nhl', '1st', '2nd']]) {
