@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-29', title:'NHL pregame lists the goalies who can play', by:['Kelly'], area:'Game page', prs:[0],
+  { date:'2026-12-29', title:'NHL pregame lists the goalies who can play', by:['Kelly'], area:'Game page', prs:[175],
     why:'ESPN’s goalie list for a game comes from season stats, so the Sharks page still showed Yaroslav Askarov, who is on injured reserve, and left out Eric Comrie, who just joined.',
     changes:['Before a game, the Goalies card leaves out goalies who are injured or no longer on the team, and adds new ones from the team’s roster.',
       'A goalie who may play through an injury stays, with a tag. One without a game this season says so.'] },
