@@ -350,6 +350,7 @@ test('NHL empty net requires a confirmed extra skater', async ({ page }) => {
     const five = skaters.slice(0, 5);
     const penalty = { team:{ id:'28' }, period:{ number:2 }, clock:{ displayValue:'6:00' },
       type:{ text:'Minor', penaltyMinutes:2, penaltyType:'Minor' } };
+    const bothPenalized = [penalty, { ...penalty, team:{ id:'18' }, clock:{ displayValue:'5:00' } }];
     return {
       goalieChange:check([...five, relief]),
       confirmedRelief:check([...five, relief], { goalies:[starter, relief] }),
@@ -357,13 +358,17 @@ test('NHL empty net requires a confirmed extra skater', async ({ page }) => {
       duplicate:check([...five, five[0]]),
       pulled:check(skaters),
       shorthandedPull:check(five, { plays:[penalty] }),
+      fourOnFourPull:check(five, { plays:bothPenalized }),
+      fourOnFourIncomplete:check(five.slice(0, 4), { plays:bothPenalized }),
+      fourOnFourGoalieChange:check([...five.slice(0, 4), relief], { plays:bothPenalized }),
       overtimePull:check(skaters.slice(0, 4), { period:4 }),
       shootout:check(skaters, { period:5 }),
       final:check(skaters, { state:'post' }),
     };
   });
   expect(r).toEqual({ goalieChange:[], confirmedRelief:[], incomplete:[], duplicate:[], pulled:['WPG'],
-    shorthandedPull:['WPG'], overtimePull:['WPG'], shootout:[], final:[] });
+    shorthandedPull:['WPG'], fourOnFourPull:['WPG'], fourOnFourIncomplete:[], fourOnFourGoalieChange:[],
+    overtimePull:['WPG'], shootout:[], final:[] });
 });
 
 test('NHL three stars render from ESPN featured athletes', async ({ page }) => {

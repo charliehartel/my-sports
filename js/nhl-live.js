@@ -187,18 +187,25 @@ function nhlPenaltyState(g){
   const now = nhlGameNow(g);
   return { pens, now, active:active(now), activeAt:t => active(t), inBox:pens.filter(x => x.t <= now && now < x.end) };
 }
+function nhlManpower(g){
+  const st = nhlPenaltyState(g);
+  const sides = nhlSides(g).map(team => ({ team, penalties:st.active.filter(x => x.team === team.id) }));
+  const ot = (g.comp.status?.period || 1) >= 4 && !hockeyGame(g)?.postseason;
+  const skaters = Object.fromEntries(sides.map(({ team, penalties }, i) => {
+    const against = penalties.length, opposite = sides[1 - i]?.penalties.length || 0;
+    // Regular-season OT keeps both teams at three or more skaters by adding to the advantaged side.
+    const n = ot ? 3 + Math.min(2, Math.max(0, opposite - against)) : 5 - Math.min(2, against);
+    return [team.id, n];
+  }));
+  return { sides, skaters, now:st.now };
+}
 function nhlPowerPlay(g){
   if (g.state !== 'in') return null;
-  const st = nhlPenaltyState(g), sides = nhlSides(g);
-  const cnt = Object.fromEntries(sides.map(t => [t.id, st.active.filter(x => x.team === t.id).length]));
-  const [a, b] = sides;
-  if (!a || !b || cnt[a.id] === cnt[b.id]) return null;
-  const pp = cnt[a.id] < cnt[b.id] ? a : b, sh = pp === a ? b : a;
-  const ot = (g.comp.status?.period || 1) >= 4 && !hockeyGame(g)?.postseason;
-  const base = ot ? 3 : 5, diff = Math.min(2, cnt[sh.id] - cnt[pp.id]);
-  const ppN = ot ? base + diff : base - Math.min(2, cnt[pp.id]), shN = ot ? base : base - Math.min(2, cnt[sh.id]);
-  const ends = st.active.filter(x => x.team === sh.id).map(x => x.end).sort((x, y) => x - y);
-  return { pp, sh, ppN, shN, strength:`${ppN}-on-${shN}`, left:Math.max(0, ends[0] - st.now) };
+  const { sides:[a, b], skaters, now } = nhlManpower(g);
+  if (!a || !b || a.penalties.length === b.penalties.length) return null;
+  const [up, down] = a.penalties.length < b.penalties.length ? [a, b] : [b, a];
+  const pp = up.team, sh = down.team, end = Math.min(...down.penalties.map(x => x.end));
+  return { pp, sh, strength:`${skaters[pp.id]}-on-${skaters[sh.id]}`, left:Math.max(0, end - now) };
 }
 // ESPN can list a relief goalie on the ice before his box score line arrives. Require a full group
 // of known skaters plus an extra attacker for the current strength before calling the net empty.
@@ -206,8 +213,7 @@ function nhlEmptyNets(g){
   if (g.state !== 'in') return [];
   const m = hockeyGame(g);
   if (!m || (!m.postseason && m.period >= 5) || !Object.keys(m.onIce).length) return [];
-  const base = !m.postseason && m.period === 4 ? 3 : 5;
-  let pp;
+  let normal;
   return nhlSides(g).filter(t => {
     const ids = [...new Set(m.onIce[t.id] || [])];
     if (ids.length < 4 || ids.length > 6) return false;
@@ -215,9 +221,8 @@ function nhlEmptyNets(g){
     const goalies = new Set((m.goalies[t.id] || []).map(x => x.id));
     if (!ids.every(id => skaters.has(id) && !goalies.has(id))) return false;
     if (ids.length === 6) return true;
-    if (pp === undefined) pp = nhlPowerPlay(g);
-    const normal = pp?.pp.id === t.id ? pp.ppN : pp?.sh.id === t.id ? pp.shN : base;
-    return ids.length === normal + 1;
+    normal ||= nhlManpower(g).skaters;
+    return ids.length === normal[t.id] + 1;
   });
 }
 function nhlEmptyNetBadge(g){
