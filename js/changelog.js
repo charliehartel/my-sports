@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-28', title:'Goalie changes no longer show as empty nets', by:['Kelly'], area:'Game page', prs:[],
+  { date:'2026-12-28', title:'Goalie changes no longer show as empty nets', by:['Kelly'], area:'Game page', prs:[174],
     why:'ESPN put Winnipeg’s relief goalie on the ice before adding him to the box score, so the Sharks game briefly showed an empty Jets net.',
     changes:['The NHL empty-net badge requires enough confirmed skaters for an extra attacker.'] },
   { date:'2026-12-25', title:'A Christmas theme every December 25', by:['Charlie'], area:'App', prs:[173],
