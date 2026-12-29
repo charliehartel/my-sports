@@ -288,6 +288,42 @@ test('Goalies card once the game is on: who started, who came on in relief, toni
   expect(r.preTags).toBe(0);
 });
 
+// ESPN's goalie list for a game comes from season stats: an injured goalie stays on it and a new one is missing
+test('Goalies card before the game: the roster and injuries decide who is listed', async ({ page }) => {
+  const r = await page.evaluate(([s0, mk]) => {
+    const g0 = eval(mk)(JSON.parse(JSON.stringify(s0))), sj = String(g0.away.team.id);
+    const stats = o => Object.entries(o).map(([name, displayValue]) => ({ name, displayValue }));
+    const ask = { id:'1', displayName:'Yaroslav Askarov', statistics:stats({ games:'27', wins:'10', losses:'12', overtimeLosses:'2', savePct:'.887', avgGoalsAgainst:'3.35', shutouts:'0' }) };
+    const ned = { id:'2', displayName:'Alex Nedeljkovic', statistics:stats({ games:'18', wins:'11' }) };
+    const G = (id, name, injury = '') => ({ id, name, pos:'G', injury });
+    const run = ({ status = 'Injured Reserve', back = '2027-01-09', roster, goalieSeason = { 3:{} } }) => {
+      const s = { ...g0.s, goalies:{ awayTeam:{ athletes:[ask, ned] }, homeTeam:{ athletes:[] } },
+        injuries:[{ team:{ id:sj }, injuries:status ? [{ athlete:{ id:'1', displayName:'Yaroslav Askarov' }, status, details:{ returnDate:back } }] : [] }] };
+      const g = { ...g0, s, state:'pre', comp:{ ...g0.comp, date:'2026-12-30T02:30Z' }, nx:{ roster:{}, logs:{}, players:{}, goalies:roster ? { [sj]:roster } : {}, goalieSeason } };
+      const el = document.createElement('div'); el.innerHTML = nhlGoalies(g);
+      return [...el.querySelectorAll('li')].map(li => [li.querySelector('.nm').textContent, li.querySelector('.tagx')?.textContent || '', li.querySelector('.meta').textContent.split(' · ')[0]]);
+    };
+    const all = [G('1', 'Yaroslav Askarov', 'Injured Reserve'), G('3', 'Eric Comrie'), G('2', 'Alex Nedeljkovic')];
+    return {
+      tonight:run({ roster:all }), noRoster:run({}), rosterOnly:run({ status:'', roster:all }),
+      backInTime:run({ back:'2026-12-29', roster:all }), dayToDay:run({ status:'Day-To-Day', roster:all }),
+      sentDown:run({ status:'', roster:[G('1', 'Yaroslav Askarov'), G('3', 'Eric Comrie')] }),
+      played:run({ roster:all, goalieSeason:{ 3:{ games:4 } } }), failed:run({ roster:all, goalieSeason:{ 3:null } }),
+      allOut:run({ roster:[G('1', 'Yaroslav Askarov', 'Injured Reserve'), G('2', 'Alex Nedeljkovic', 'Out')] }),
+    };
+  }, [final, asGame()]);
+  const ask = tag => ['Yaroslav Askarov', tag, '27 GP'], ned = ['Alex Nedeljkovic', '', '18 GP'], com = ['Eric Comrie', '', 'No NHL games this season'];
+  expect(r.tonight).toEqual([ned, com]);
+  expect(r.noRoster).toEqual([ned]); // the injury list alone still takes Askarov out
+  expect(r.rosterOnly).toEqual([ned, com]);
+  expect(r.backInTime).toEqual([ask('Injured Reserve'), ned, com]);
+  expect(r.dayToDay).toEqual([ask('Day-To-Day'), ned, com]);
+  expect(r.sentDown).toEqual([ask(''), com]);
+  expect(r.played[1]).toEqual(['Eric Comrie', '', '4 GP']);
+  expect(r.failed[1]).toEqual(['Eric Comrie', '', 'Season stats unavailable']);
+  expect(r.allOut).toEqual([ask('Injured Reserve'), ['Alex Nedeljkovic', 'Out', '18 GP']]);
+});
+
 // ESPN logs challenges and reviews as stoppages. An overturned goal is taken out of the plays; a goal that stands stays,
 // at the same moment as the challenge.
 test('challenges and reviews: an overturned goal in the scoring summary, a challenged goal that stands, the plays', async ({ page }) => {
