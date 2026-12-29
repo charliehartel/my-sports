@@ -78,6 +78,29 @@ test('NHL Pregame refreshes scratches at puck drop and retries an incomplete ros
   expect(calls).toEqual({ 18:2, 11:3 });
 });
 
+test('NHL Pregame adds a goalie from the team roster whom the summary leaves out', async ({ page }) => {
+  const team = (id, abbreviation, displayName) => ({ id, abbreviation, displayName });
+  await page.clock.setFixedTime(new Date('2026-12-29T20:00:00Z'));
+  await page.route(/\/nhl\/summary\?event=/, route => route.fulfill({ json:{
+    header:{ id:EVENT, season:{ year:2027, type:2 }, competitions:[{ date:'2026-12-30T02:30:00Z',
+      status:{ period:0, type:{ state:'pre', name:'STATUS_SCHEDULED' } },
+      competitors:[{ team:team('18', 'SJ', 'San Jose Sharks'), homeAway:'away' }, { team:team('3', 'CGY', 'Calgary Flames'), homeAway:'home' }] }] },
+    goalies:{ awayTeam:{ athletes:[{ id:'1', displayName:'Yaroslav Askarov', statistics:[] }, { id:'2', displayName:'Alex Nedeljkovic', statistics:[] }] },
+      homeTeam:{ athletes:[{ id:'4', displayName:'Dustin Wolf', statistics:[] }] } },
+  } }));
+  const goalie = (id, displayName, injuries = []) => ({ id, displayName, position:{ abbreviation:'G' }, injuries });
+  await page.route(/\/nhl\/teams\/18\/roster$/, route => route.fulfill({ json:{ athletes:[{ position:'Goalies', items:[
+    goalie('1', 'Yaroslav Askarov', [{ status:'Injured Reserve' }]), goalie('3', 'Eric Comrie'), goalie('2', 'Alex Nedeljkovic')] }] } }));
+  await page.route(/\/nhl\/teams\/3\/roster$/, route => route.fulfill({ status:503 }));
+  await page.route(/\/athletes\/3\/statistics\/0$/, route => route.fulfill({ json:{ splits:{ categories:[{ stats:[
+    { name:'games', value:4 }, { name:'wins', value:3 }, { name:'losses', value:1 }, { name:'savePct', value:0.91 }, { name:'avgGoalsAgainst', value:2.5 }] }] } } }));
+  await page.goto(`/?view=bayarea#/g/nhl/${EVENT}`);
+  const box = page.locator('.panel .box').filter({ has:page.getByRole('heading', { name:'Goalies', exact:true }) });
+  await expect(box).toContainText('4 GP · 3-1-0 · .910 SV% · 2.50 GAA · 0 SO');
+  // the Flames' roster didn't load: ESPN's list stays
+  expect((await box.locator('.nm').allTextContents()).sort()).toEqual(['Alex Nedeljkovic', 'Dustin Wolf', 'Eric Comrie']);
+});
+
 for (const [league, first, second] of [['nba', 'Q1', 'Q2'], ['wnba', 'Q1', 'Q2'], ['nhl', '1st', '2nd']]) {
   test(`${league} play-by-play only offers filters for valid period numbers`, async ({ page }) => {
     const summary = nbaSummary();

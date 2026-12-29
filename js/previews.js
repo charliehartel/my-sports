@@ -182,8 +182,9 @@ function previewMatchup(g){
 //  - each team's player stats: numbers for injured and scratched players, and who to check for streaks
 //  - league ranks for the season leaders (core API)
 //  - recent game logs for each team's top scorers and goalies: hot and cold streaks
-// Goalies: before the game, each team's season numbers and last start (ESPN doesn't name starters ahead of time: its
-// roster's starter flag is never set for the NHL). Once the game is on, who started and who's in relief, from the box score.
+// Goalies: before the game, each team's available goalies (nhlPregameGoalies), season numbers and last start (ESPN doesn't
+// name starters ahead of time: its roster's starter flag is never set for the NHL). Once the game is on, who started and
+// who's in relief, from the box score.
 const NHL_CORE = 'https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl';
 // Both teams, my team first (otherwise away, then home)
 const nhlSides = g => [g.away, g.home].filter(Boolean).map(c => ({ id:String(c.team?.id), abbr:c.team?.abbreviation, name:c.team?.displayName, team:c.team }))
@@ -237,6 +238,14 @@ async function loadNhlExtra(game, g, state){
     }));
     if (!alive()) return;
     redraw();
+  }
+  // Before the game, who is on each team's roster in goal: rechecked with the scratches, since call-ups happen on game day
+  if (pre && due.length) {
+    x.goalies ||= {};
+    Promise.all(due.map(async ({ id:tid }) => {
+      const { value } = await snapshotJSON(rosterCache, rosterUrl('nhl', tid), 5*60e3);
+      x.goalies[tid] = normalizeRoster(value).filter(p => p.pos === 'G');
+    }).map(p => p.catch(e => console.warn(e.message)))).then(() => { redraw(); return loadNhlAddedGoalies(g, sides); }).then(redraw);
   }
   // Lines: who was on the ice at even-strength faceoffs (live: new faceoffs every 30 seconds)
   if (nhlLinesDue(x, state, hockeyGoals(hockeyGame(g)))) {
@@ -403,25 +412,58 @@ function nhlGoaliesInGame(g){
   };
   return `<div class="box"><h3>Goalies</h3>${twoCols(g, body)}</div>`;
 }
+/* Each team's goalies before the game. The summary lists goalies by season stats, so it keeps an injured goalie and leaves
+   out one who just joined. The team roster (x.goalies) adds and removes players; the injury list takes out anyone who
+   won't be back by game day. If that would leave nobody, everyone listed stays. */
+function nhlPregameGoalies(g, t){
+  const key = String(g.home?.team?.id) === t.id ? 'homeTeam' : 'awayTeam', x = g.nx;
+  const listed = (g.s.goalies?.[key]?.athletes || []).map(a => ({ id:String(a.id), name:a.displayName,
+    stats:Object.fromEntries((a.statistics || []).map(s => [s.name, s.displayValue])) }));
+  const roster = x?.goalies?.[t.id] || [], ids = new Set(listed.map(a => a.id));
+  const all = [...listed, ...roster.filter(p => !ids.has(p.id)).map(p => ({ id:p.id, name:p.name, stats:x.goalieSeason?.[p.id], added:true }))].map(a => {
+    const i = nhlInjuries(g, t.id).find(i => String(i.athlete?.id) === a.id), rp = roster.find(p => p.id === a.id);
+    const injury = i ? injuryStatus(i) || 'Injured' : (injuryActive(rp?.injury) ? '' : rp?.injury || '');
+    const back = Date.parse(`${i?.details?.returnDate}T12:00:00Z`);
+    const out = /out|reserve|suspen/i.test(injury) && !(back <= Date.parse(g.comp?.date));
+    return { ...a, injury, gone:out || (roster.length > 0 && !rp) };
+  });
+  const here = all.filter(a => !a.gone);
+  return here.length ? here : all;
+}
+// Goalies the summary leaves out: this season's numbers ({} when ESPN has none), and the game log if he has played
+async function loadNhlAddedGoalies(g, sides){
+  const x = g.nx, season = g.s.header?.season?.year, stype = g.s.header?.season?.type || 2;
+  x.goalieSeason ||= {};
+  const ids = sides.flatMap(t => nhlPregameGoalies(g, t).filter(a => a.added && !a.stats).map(a => a.id));
+  await Promise.all(ids.map(async aid => {
+    try {
+      const c = nhlCoreStats(await getJSON(`${NHL_CORE}/seasons/${season}/types/${stype}/athletes/${aid}/statistics/0`));
+      if (c.games > 0 && !x.logs[aid]) try { x.logs[aid] = await playerGameLog(g, aid); } catch {} // the season numbers still show
+      x.goalieSeason[aid] = { ...c, savePct:c.savePct?.toFixed(3).replace(/^0/, ''), avgGoalsAgainst:c.avgGoalsAgainst?.toFixed(2) };
+    } catch (e) { x.goalieSeason[aid] = e.message === 'HTTP 404' ? {} : null; }
+  }));
+}
 function nhlGoalies(g){
   if (g.state !== 'pre' && Object.values(hockeyGame(g)?.goalies || {}).some(list => list.length)) return nhlGoaliesInGame(g);
-  const keyOf = t => String(g.home?.team?.id) === t.id ? 'homeTeam' : 'awayTeam';
   const x = g.nx;
   const body = t => {
-    const list = [...(g.s.goalies?.[keyOf(t)]?.athletes || [])];
+    const list = nhlPregameGoalies(g, t);
     if (!list.length) return `<div class="empty">No goalies listed yet.</div>`;
-    const stat = (a, n) => (a.statistics || []).find(s => s.name === n)?.displayValue;
-    list.sort((a, b) => (Number(stat(b, 'games')) || 0) - (Number(stat(a, 'games')) || 0));
+    const games = a => Number(a.stats?.games) || 0;
+    list.sort((a, b) => games(b) - games(a));
     const roster = x?.roster[t.id] || [];
     return `<ul class="pvl">${list.map(a => {
-      const r = roster.find(e => String(e.playerId) === String(a.id));
-      const tag = r?.scratched ? '<span class="tagx out">Scratched</span>' : '';
+      const r = roster.find(e => String(e.playerId) === a.id), st = a.stats || {};
+      const tag = r?.scratched ? 'Scratched' : a.injury;
       const starts = (x?.logs[a.id] || []).filter(e => e.st.gameStarted === '1');
       const last = starts[0];
       const rest = last ? Math.round((new Date(g.comp.date) - last.date) / 864e5) : null;
-      const lastTxt = last ? `Last start ${shortDate(last.date)} ${last.at === '@' ? '@' : 'vs'} ${last.opp} (${last.result || '–'}, ${last.st.saves}/${last.st.shotsAgainst} saves)${rest != null ? ` · ${rest} day${rest === 1 ? '' : 's'} before this game` : ''}` : x?.done ? 'No starts this season' : '';
-      return `<li><div class="top"><span class="nm">${esc(a.displayName)}</span>${tag}</div>
-        <div class="meta">${esc(`${stat(a, 'games') || 0} GP · ${stat(a, 'wins') || 0}-${stat(a, 'losses') || 0}-${stat(a, 'overtimeLosses') || 0} · ${stat(a, 'savePct') || '–'} SV% · ${stat(a, 'avgGoalsAgainst') || '–'} GAA · ${stat(a, 'shutouts') || 0} SO`)}</div>
+      const lastTxt = last ? `Last start ${shortDate(last.date)} ${last.at === '@' ? '@' : 'vs'} ${last.opp} (${last.result || '–'}, ${last.st.saves}/${last.st.shotsAgainst} saves)${rest != null ? ` · ${rest} day${rest === 1 ? '' : 's'} before this game` : ''}`
+        : games(a) && x?.logs[a.id] ? 'No starts this season' : '';
+      const line = !a.stats ? (a.stats === null ? 'Season stats unavailable' : 'Loading stats…') : a.added && !games(a) ? 'No NHL games this season'
+        : `${st.games || 0} GP · ${st.wins || 0}-${st.losses || 0}-${st.overtimeLosses || 0} · ${st.savePct || '–'} SV% · ${st.avgGoalsAgainst || '–'} GAA · ${st.shutouts || 0} SO`;
+      return `<li><div class="top"><span class="nm">${esc(a.name)}</span>${tag ? `<span class="tagx out">${esc(tag)}</span>` : ''}</div>
+        <div class="meta">${esc(line)}</div>
         ${lastTxt ? `<div class="meta">${esc(lastTxt)}</div>` : ''}</li>`;
     }).join('')}</ul>`;
   };
@@ -540,6 +582,7 @@ function nhlStreaksFor(evs, goalie, teamRank){
 }
 // Goalies to check: the preview's goalie list, or (once the game starts) each team's goalies with games this season
 function nhlStreakGoalies(g, t){
+  if (g.state === 'pre') { const list = nhlPregameGoalies(g, t); if (list.length) return list; }
   const key = String(g.home?.team?.id) === t.id ? 'homeTeam' : 'awayTeam';
   const pre = (g.s.goalies?.[key]?.athletes || []).map(a => ({ id:String(a.id), name:a.displayName }));
   return pre.length ? pre : nhlGoaliesWithGames(g.nx?.players[t.id] || {}).map(p => ({ id:String(p.id), name:p.name }));
