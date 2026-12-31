@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-30', title:'Expected goals for PWHL games', by:['Kelly'], area:'Game page', prs:[0],
+  { date:'2026-12-30', title:'Expected goals for PWHL games', by:['Kelly'], area:'Game page', prs:[176],
     why:'NHL games show the quality of each team’s chances. The PWHL’s play-by-play has shot locations too, so its games can as well.',
     changes:['PWHL games show expected goals, high-danger chances, goals saved above expected and a shot chart.',
       'The numbers use a formula fitted on PWHL shots, because the NHL’s undercounts long ones.',
