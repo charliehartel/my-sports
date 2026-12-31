@@ -183,8 +183,10 @@ function nhlPenaltyState(g){
   for (const goal of plays.filter(p => p.scoring)) {
     const t = goal.t, scorer = goal.team;
     const on = active(t), mine = on.filter(x => x.team === scorer).length, theirs = on.filter(x => x.team !== scorer);
-    if (theirs.length <= mine) continue;
-    const minor = theirs.filter(x => x.m === 2 || x.m === 4).sort((a, b) => a.end - b.end)[0];
+    // the PWHL's jailbreak: a shorthanded goal releases the scoring team's
+    const jailbreak = theirs.length < mine && leagueOf(g.league).jailbreak;
+    if (theirs.length <= mine && !jailbreak) continue;
+    const minor = (jailbreak ? on.filter(x => x.team === scorer) : theirs).filter(x => x.m === 2 || x.m === 4).sort((a, b) => a.end - b.end)[0];
     if (minor) minor.end = minor.m === 4 && minor.end - t > 2 ? t + 2 : t;
   }
   const now = nhlGameNow(g);
@@ -215,7 +217,10 @@ function nhlPowerPlay(g){
 function nhlEmptyNets(g){
   if (g.state !== 'in') return [];
   const m = hockeyGame(g);
-  if (!m || (!m.postseason && m.period >= 5) || !Object.keys(m.onIce).length) return [];
+  if (!m || (!m.postseason && m.period >= 5)) return [];
+  // the PWHL's Game Center logs a goalie leaving and coming back
+  if (g.hockeyPlays) return nhlSides(g).filter(t => m.plays.findLast(p => p.net && p.team === t.id)?.net === 'empty');
+  if (!Object.keys(m.onIce).length) return [];
   let normal;
   return nhlSides(g).filter(t => {
     const ids = [...new Set(m.onIce[t.id] || [])];

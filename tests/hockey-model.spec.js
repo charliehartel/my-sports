@@ -217,7 +217,7 @@ test('PWHL Game Center plays come out in the model\'s shape', async ({ page }) =
   expect(r.plays[0]).toMatchObject({ team:'135284', roles:['winner:Taylor Fox', 'loser:Laila Edwards'], label:'Faceoff', t:35 });
   expect(r.plays[1]).toMatchObject({ team:'135286', roles:['scorer:Laila Edwards', 'assist:Ava Rinker'], strength:'pp', scoring:true, score:{ away:0, home:1 } });
   expect(r.plays[2]).toMatchObject({ team:'135284', blockedBy:'135286', roles:['shooter:Taylor Fox', 'blocker:Laila Edwards'] });
-  expect(r.plays[3]).toMatchObject({ team:'135284', penalty:{ min:2, kind:'', name:'Tripping' }, roles:['penalized:Taylor Fox'] });
+  expect(r.plays[3]).toMatchObject({ team:'135284', penalty:{ min:2, kind:'Minor', name:'Tripping' }, roles:['penalized:Taylor Fox'] });
   expect(r.plays[4]).toMatchObject({ periodType:'so', shootout:true, scoring:false, t:65, score:{ away:0, home:1 }, roles:['scorer:Taylor Fox'] });
   expect(r.clocks).toEqual(['2nd 15:00', '2nd 16:24', '3rd 2:00', '3rd 4:10', 'SO']);
   expect(r.tag).toContain('Power-play goal');
@@ -228,7 +228,7 @@ test('PWHL Game Center plays come out in the model\'s shape', async ({ page }) =
 test('PWHL expected goals: locations in feet, the PWHL\'s own fit, goalies by name, and no misses claimed', async ({ page }) => {
   const r = await page.evaluate(() => {
     const per = n => ({ id:String(n) }), who = (id, lastName) => ({ id, firstName:'A', lastName });
-    const shot = (team, x, y, extra = {}) => ({ event:'shot', details:{ shooter:who(team, 'Skater' + team), goalie:who(9, team === '13' ? 'Away' : 'Home'), shooterTeamId:team,
+    const shot = (team, x, y, extra = {}) => ({ event:'shot', details:{ shooter:who(team, 'Skater' + team), goalie:who(team === '13' ? 8 : 9, team === '13' ? 'Away' : 'Home'), shooterTeamId:team,
       period:per(1), time:'1:00', isGoal:false, shotType:'Wrist', xLocation:x, yLocation:y, ...extra } });
     const goal = (time, x, y, properties = {}) => [shot('13', x, y, { isGoal:true, time, shotType:'Slap' }),
       { event:'goal', details:{ game_goal_id:time, team:{ id:13 }, period:per(1), time, scoredBy:who('13', 'Skater13'), assists:[], properties, xLocation:x, yLocation:y } }];
@@ -257,6 +257,70 @@ test('PWHL expected goals: locations in feet, the PWHL\'s own fit, goalies by na
   expect(r.xg[0]).toBeCloseTo(0.131, 2);
   expect(r.xg[1]).toBeGreaterThan(r.xg[2]);
   expect(r.xg[3]).toBe(r.xg[4]); // no runaway at the goal line
+});
+
+test('PWHL game pages: the NHL page\'s sections from Game Center\'s box score and plays', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const per = n => ({ id:String(n) }), who = (id, firstName, lastName) => ({ id, firstName, lastName });
+    const ed = who(330, 'Laila', 'Edwards'), ri = who(9, 'Ava', 'Rinker'), fox = who(21, 'Taylor', 'Fox'), chan = who(35, 'Tia', 'Chan'), bak = who(36, 'Back', 'Up'), roo = who(1, 'Maddie', 'Rooney');
+    const sk = (info, stats) => ({ info:{ ...info, position:'C', playerImageURL:'https://assets.leaguestat.com/pwhl/240x240/330.jpg' }, stats:{ goals:0, assists:0, shots:2, hits:1, blockedShots:1, penaltyMinutes:0, plusMinus:0, faceoffAttempts:0, faceoffWins:0, toi:'10:00', ...stats } });
+    const raw = { details:{ id:367, final:'1' }, hasShootout:true, periods:[1, 2, 3, 4].map(n => ({ info:{ id:n } })),
+      mostValuablePlayers:[{ team:{ id:13 }, player:{ info:chan } }, { team:{ id:2 }, player:{ info:fox } }, { team:{ id:13 }, player:{ info:ed } }],
+      homeTeam:{ info:{ id:13, name:'San Jose Sea Lions' }, stats:{ shots:4, goals:1, hits:2, powerPlayGoals:0, powerPlayOpportunities:1, faceoffWinPercentage:60 },
+        skaters:[sk(ri, { assists:1, toi:'21:00' }), sk(ed, { goals:1, assists:1, faceoffAttempts:10, faceoffWins:6 })],
+        goalies:[{ info:chan, stats:{ saves:18, shotsAgainst:19, goalsAgainst:1, timeOnIce:'65:00' } }, { info:bak, stats:{ saves:0, shotsAgainst:0, goalsAgainst:0, timeOnIce:null } }], goalieLog:[{ info:chan, result:'W' }] },
+      visitingTeam:{ info:{ id:2, name:'Minnesota Frost' }, stats:{ shots:19, goals:1, hits:2 }, skaters:[sk(fox, { goals:1 })],
+        goalies:[{ info:roo, stats:{ saves:3, shotsAgainst:4, goalsAgainst:1, timeOnIce:'65:00' } }], goalieLog:[{ info:roo, result:'SOL' }] } };
+    const T = (id, abbreviation, displayName, homeAway, score) => ({ homeAway, score, team:{ id, abbreviation, displayName } });
+    const home = T('1', 'SJ', 'San Jose Sea Lions', 'home', '2'), away = T('2002', 'MIN', 'Minnesota Frost', 'away', '1');
+    const box = pwhlBoxScore(raw, '367', home, away);
+    const at = (event, period, time, d) => ({ event, details:{ period:per(period), time, ...d } });
+    const so = (team, shooter, goalie, isGoal) => ({ event:'shootout', details:{ shooter, goalie, isGoal, shooterTeam:{ id:team } } });
+    const feed = [at('goalie_change', 1, '0:00', { goalieComingIn:chan, goalieGoingOut:null, team_id:13 }),
+      at('penalty', 1, '5:00', { takenBy:ed, againstTeam:{ id:13 }, description:'Tripping', minutes:'2.00' }),
+      at('goal', 1, '6:00', { game_goal_id:'1', team:{ id:13 }, scoredBy:ed, assists:[ri], properties:{ isShortHanded:'1' } }),
+      at('goal', 3, '2:00', { game_goal_id:'2', team:{ id:2 }, scoredBy:fox, assists:[], properties:{} }),
+      so(2, fox, chan, false), so(13, ed, roo, true), so(2, fox, chan, false), so(13, ri, roo, false), so(2, fox, chan, false), so(13, ri, roo, false), so(2, fox, chan, false), so(13, ri, roo, false), so(2, fox, chan, false)];
+    const mk = (raw2, state, comp = {}) => { const s0 = { header:{ season:{ type:2 }, competitions:[{ competitors:[away, home], status:{} }] }, leaders:[] }, p = { box, plays:pwhlPlays(raw2, box.teamIds, '1', '2002', false) };
+      const s = pwhlGameData(s0, p);
+      return { league:'pwhl', id:'9', state, s, home, away, ac:'#111', hc:'#222', comp:{ ...comp }, ui:NO_UI, officialFinal:state === 'post', pwhl:p, hockeyPlays:p.plays, hockeyNames:pwhlModelNames(s, p), byId:id => [home, away].find(c => c.team.id === String(id)) }; };
+    const el = html => { const d = document.createElement('div'); d.innerHTML = html; return d; };
+    const heads = html => [...el(html).querySelectorAll('.box > h3')].map(h => h.firstChild.textContent.trim());
+    const g = mk(feed, 'post'), m = hockeyGame(g), boxEl = el(renderBox(g)), sum = renderSummary(g);
+    const live = (raw2, displayClock, period = 1) => mk(raw2, 'in', { status:{ period, displayClock } });
+    const pulled = [feed[0], at('goalie_change', 3, '18:00', { goalieComingIn:null, goalieGoingOut:chan, team_id:13 })];
+    const schedule = [['a', 'MIN', '2026-11-01', true], ['b', 'SJ', '2026-12-01', true], ['c', '', '2027-02-01', false]].map(([id, w, date, completed]) => ({ id, date:date + 'T00:00Z', competitions:[{ status:{ type:{ completed, state:completed ? 'post' : 'pre' } },
+      competitors:[home, away].map(c => ({ ...c, winner:c.team.abbreviation === w })) }] }));
+    return { summary:heads(sum), gamecast:heads(renderGamecast(g)), box:heads(boxEl.innerHTML), links:/#\/p\//.test(sum + boxEl.innerHTML), index:playerNameIndex({ pwhl:g.pwhl }).size,
+      stars:m.stars.map(x => [x.id, x.team]), decision:[m.decision.win.name, m.decision.loss.name],
+      cols:[...boxEl.querySelectorAll('table')[0].querySelectorAll('th')].map(x => x.textContent), row:[...boxEl.querySelectorAll('tbody tr')].map(tr => tr.cells[0].textContent.trim()),
+      so:hockeyShootoutStatus(hockeyShootout(m), hockeySoSides(g)), rounds:hockeyShootout(m).rounds.length, miss:hockeyShootout(m).rounds[0]['2002'].result,
+      threeLeft:hockeyShootout({ ...m, plays:m.plays.slice(0, 8) }).over,
+      killed:nhlPowerPlay(live(feed.slice(0, 2), '14:30'))?.pp.abbr, jailbreak:nhlPowerPlay(live(feed.slice(0, 3), '13:50')),
+      net:nhlEmptyNets(live(pulled, '1:30', 3)).map(t => t.abbr), netIn:nhlEmptyNets(live(feed.slice(0, 1), '19:00')).length,
+      series:pwhlSeries(schedule, '2002', '1', id => ({ 1:'SJ', 2002:'MIN' })[id]), stats:Object.fromEntries(box.teams[0].statistics.map(x => [x.name, x.displayValue])) };
+  });
+  expect(r.summary).toEqual(['Three stars', 'Shootout', 'In-game insights', 'Scoring summary', 'Shootout summary', 'Penalties', 'Top performers']); // (no shot locations here, so no Chances)
+  expect(r.gamecast).toEqual(expect.arrayContaining(['Latest plays', 'Key stats', 'Scoring summary', 'Shootout summary', 'Penalties', 'Top performers']));
+  expect(r.box[0]).toBe('Three stars');
+  expect(r.links).toBe(false);
+  expect(r.index).toBe(0); // HockeyTech ids have no player page
+  expect(r.stars).toEqual([['ht35', '1'], ['ht21', '2002'], ['ht330', '1']]);
+  expect(r.decision).toEqual(['Tia Chan', 'Maddie Rooney']);
+  expect(r.cols).toEqual(['Skaters', 'G', 'A', 'PTS', '+/-', 'S', 'HIT', 'BLK', 'PIM', 'FO%', 'TOI']);
+  expect(r.row.some(x => /T\. Chan.*W/.test(x))).toBe(true);
+  expect(r.row.some(x => /M\. Rooney.*OTL/.test(x))).toBe(true);
+  expect(r.row.some(x => /B\. Up/.test(x))).toBe(false); // the backup didn't play
+  expect(r.rounds).toBe(5);
+  expect(r.so).toBe('SJ wins 1–0 in 5 rounds');
+  expect(r.miss).toBe('No goal');
+  expect(r.threeLeft).toBe(false); // five rounds, not three
+  expect(r.killed).toBe('MIN');
+  expect(r.jailbreak).toBeNull(); // the shorthanded goal ended the penalty
+  expect(r.net).toEqual(['SJ']);
+  expect(r.netIn).toBe(0);
+  expect(r.series).toMatchObject({ summary:'Series tied 1-1', totalCompetitions:3 });
+  expect(r.stats).toMatchObject({ blockedShots:'2', shotsTotal:'4', faceoffPercent:'60' });
 });
 
 // Hockey features read the model, never ESPN's summary: keep it that way

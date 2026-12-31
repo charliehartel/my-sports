@@ -393,7 +393,7 @@ function teamColors(awayTeam, homeTeam){
      ui                                                        what's selected on the page (see NO_UI)
      sit, rooting, bay                                         the live situation, fan picks, Bay Area TV
      brk, breakSeen                                            the break on now (renderGame fills it in), breaks seen
-     nx, px, fbi, pwhl, hockeyPlays                            NHL and preview side data, players' game logs, PWHL Game Center */
+     nx, px, fbi, pwhl, hockeyPlays, hockeyNames                            NHL and preview side data, players' game logs, PWHL Game Center */
 function gameCtx(game){
   const { league, id, tab, period, shotTeam, soccerShow, open, fresh } = game, ui = { tab, period, shotTeam, soccerShow, open, fresh };
   const gameCenter = leagueOf(league).gameCenter;
@@ -416,7 +416,7 @@ function gameCtx(game){
   const officialFinal = !!final || isConfirmedFinal(comp.status?.type, home, away);
   return { s, comp, home, away, st, state:st.state || 'pre', league, id, ac, hc, rooting, playoff, ui, sit:game.sit, bay:game.bay,
     brk:null, breakSeen:(game.breakSeen ||= {}), nx:game.nx, px:game.px, fbi:game.fbi, pwhl:game.pwhl,
-    officialFinal, hockeyPlays:gameCenter ? pwhlModelPlays(game.s, game.pwhl) : null, byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
+    officialFinal, hockeyPlays:gameCenter ? pwhlModelPlays(game.s, game.pwhl) : null, hockeyNames:gameCenter ? pwhlModelNames(s, game.pwhl) : null, byId: id => (String(home?.team?.id) === String(id) ? home : String(away?.team?.id) === String(id) ? away : null) };
 }
 
 /* Stat definitions, at the very bottom of every game page, for the abbreviations and derived stats this app shows */
@@ -427,6 +427,9 @@ const GLOSSARY = {
     ['xG', 'Expected goals: each shot on goal\'s chance of going in, from its distance, angle and type, added up. Fitted on three seasons of PWHL shots; leaves out empty-net goals and the shootout.'],
     ['HD', 'High-danger chances: shots on goal from the inner slot, within 25 feet and 45° of the net.'],
     ['GSAx', 'Goals saved above expected: the xG a goalie faced minus the goals she allowed. Positive is good.'],
+    ['PIM', 'Penalty minutes.'],
+    ['TOI', 'Time on ice.'],
+    ['SV%', 'Save percentage.'],
   ],
   nhl: [
     ['SOG', 'Shots on goal: saved shots plus goals.'],
