@@ -309,10 +309,10 @@ function pwhlSeries(events, awayId, homeId, abbr){
   const ids = [String(awayId), String(homeId)], wins = { [ids[0]]:0, [ids[1]]:0 };
   const list = (events || []).filter(e => { const cs = e.competitions?.[0]?.competitors || []; return cs.length === 2 && cs.every(c => ids.includes(String(c.team?.id))); })
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date)).map(e => {
-      const c = e.competitions[0], competitors = c.competitors.map(x => ({ homeAway:x.homeAway, team:x.team, score:scoreOf(x.score), winner:x.winner }));
-      const won = c.status?.type?.completed && competitors.find(x => x.winner);
+      const c = e.competitions[0], st = (c.status || e.status)?.type, competitors = c.competitors.map(x => ({ homeAway:x.homeAway, team:x.team, score:scoreOf(x.score), winner:x.winner }));
+      const won = st?.completed && competitors.find(x => x.winner);
       if (won) wins[String(won.team.id)]++;
-      return { id:String(e.id), date:e.date, statusType:c.status?.type, competitors };
+      return { id:String(e.id), date:e.date, statusType:st, competitors };
     });
   if (!list.length) return null;
   const [a, h] = ids.map(id => wins[id]), lead = Math.max(a, h), trail = Math.min(a, h);
