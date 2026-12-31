@@ -2,7 +2,7 @@
    One entry per user-facing change, newest first: why it was made and a short summary of what changed.
    When you ship something, add an entry at the top, with who opened its PRs (by) and the PR numbers. Related small PRs can share one entry. */
 const CHANGELOG = [
-  { date:'2026-12-30', title:'PWHL game pages match the NHL’s', by:['Kelly'], area:'Game page', prs:[0],
+  { date:'2026-12-30', title:'PWHL game pages match the NHL’s', by:['Kelly'], area:'Game page', prs:[177],
     why:'PWHL games had only some of the NHL page’s sections, in a different format, though the league’s feed has the data for most of them.',
     changes:['PWHL games now have the last play, power plays, the penalty box, in-game insights, three stars, penalties, top performers and the season series, in the NHL page’s order.',
       'The box score uses the NHL’s columns and marks the winning and losing goalies. Team stats show shots by period.',
