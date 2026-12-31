@@ -196,14 +196,14 @@ test('a HockeyTech outage preserves the last box score and final details can arr
     return delayed ? route.abort() : hockeyTechResponse(route, providerSummary({ final:ready, shots, id:mismatched ? 99 : 367 }));
   });
   await page.goto('/?view=bayarea' + gamePath);
-  await expect(page.getByText('Official ESPN play')).toBeVisible();
+  await expect(page.getByText('Official ESPN play').first()).toBeVisible();
   await expect(page.locator('.sog')).toContainText('16');
   await expect.poll(() => requests).toBe(1);
   delayed = true;
   await page.clock.fastForward(31_000);
   await expect(page.getByText('Updates delayed', { exact:false }).filter({ has:page.getByRole('link', { name:'PWHL Game Center' }) })).toBeVisible();
   await expect(page.locator('.sog')).toContainText('16');
-  await expect(page.getByText('Official ESPN play')).toBeVisible();
+  await expect(page.getByText('Official ESPN play').first()).toBeVisible();
 
   delayed = false;
   mismatched = true;

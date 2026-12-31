@@ -250,7 +250,7 @@ const SPORT_ADAPTERS = {
     gamecastEmpty:g => g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable.</div>' : '',
     summaryTop:g => [nhlThreeStars(g), hockeyShootoutBox(g), nhlChancesBox(g), nhlInsights(g)],
     summaryEnd:g => [hockeyShootoutSummary(g), nhlPenaltySummary(g), ...g.league === 'nhl' ? [nhlStreaks(g), nhlMilestones(g)] : []],
-    preview:g => g.league === 'nhl' ? nhlPreview(g) : null,
+    preview:g => g.league === 'nhl' ? nhlPreview(g) : [previewInfo(g), previewMatchup(g), previewSeries(g)].join(''), // the PWHL has no season player stats
     previewTeamStats:g => g.league === 'nhl' ? [['avgGoals', 'Goals / game'], ['avgGoalsAgainst', 'Goals allowed / game'], ['powerPlayPct', 'Power play', '%'], ['penaltyKillPct', 'Penalty kill', '%']] : [],
     loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(game, g, state).catch(fail); else if (g.league === 'pwhl') { loadPwhlDetails(game, g); loadPwhlSeries(game, g); } },
     loadPreview:(game, g) => g.league === 'nhl' ? loadNhlLeaderRanks(game, g) : g.league === 'pwhl' ? loadPwhlSeries(game, g) : null,

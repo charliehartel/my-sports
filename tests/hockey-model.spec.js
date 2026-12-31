@@ -298,7 +298,7 @@ test('PWHL game pages: the NHL page\'s sections from Game Center\'s box score an
       threeLeft:hockeyShootout({ ...m, plays:m.plays.slice(0, 8) }).over,
       killed:nhlPowerPlay(live(feed.slice(0, 2), '14:30'))?.pp.abbr, jailbreak:nhlPowerPlay(live(feed.slice(0, 3), '13:50')),
       net:nhlEmptyNets(live(pulled, '1:30', 3)).map(t => t.abbr), netIn:nhlEmptyNets(live(feed.slice(0, 1), '19:00')).length,
-      series:pwhlSeries(schedule, '2002', '1', id => ({ 1:'SJ', 2002:'MIN' })[id]), stats:Object.fromEntries(box.teams[0].statistics.map(x => [x.name, x.displayValue])) };
+      pregame:heads(renderPreview({ ...g, comp:{ date:'2026-12-30T00:00Z' }, st:{}, s:{ ...g.s, seasonseries:[pwhlSeries(schedule, '2002', '1', () => 'SJ')] } })), series:pwhlSeries(schedule, '2002', '1', id => ({ 1:'SJ', 2002:'MIN' })[id]), stats:Object.fromEntries(box.teams[0].statistics.map(x => [x.name, x.displayValue])) };
   });
   expect(r.summary).toEqual(['Three stars', 'Shootout', 'In-game insights', 'Scoring summary', 'Shootout summary', 'Penalties', 'Top performers']); // (no shot locations here, so no Chances)
   expect(r.gamecast).toEqual(expect.arrayContaining(['Latest plays', 'Key stats', 'Scoring summary', 'Shootout summary', 'Penalties', 'Top performers']));
@@ -320,6 +320,7 @@ test('PWHL game pages: the NHL page\'s sections from Game Center\'s box score an
   expect(r.net).toEqual(['SJ']);
   expect(r.netIn).toBe(0);
   expect(r.series).toMatchObject({ summary:'Series tied 1-1', totalCompetitions:3 });
+  expect(r.pregame).toEqual(['Game info', 'Season series']); // tonight's leaders aren't the season's
   expect(r.stats).toMatchObject({ blockedShots:'2', shotsTotal:'4', faceoffPercent:'60' });
 });
 
