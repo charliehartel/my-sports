@@ -126,6 +126,8 @@ const LEAGUE_LABEL = { 'college-football':'NCAAF', 'usa.1':'MLS', 'usa.nwsl':'NW
    rankNeedsGames: a team that hasn't played isn't ranked in the header's "5th in …" (ESPN lists the PWHL's teams before)
    gamecastAtStart: a game that starts while its Pregame tab is open moves to Gamecast (PWHL: its preview empties)
    gameCenter: the game page's data comes from the league's own Game Center as well as ESPN (PWHL)
+   shootoutRounds: a hockey shootout's rounds before sudden death, if not 3 (PWHL: 5)
+   jailbreak: a shorthanded goal ends the penalty (PWHL)
    watchLink: where to find broadcasts when ESPN lists none
    careerMilestones: false: no career milestones in the preview (college careers are short; baseball's aren't kept) */
 const LEAGUES = {
@@ -157,7 +159,7 @@ const LEAGUES = {
     playoffs:{ divisionCut:[3, 'Division playoff spot'], wildCard:{ spots:2, label:'Wild-card spot', short:'Wild card' } },
     cols:[['gamesPlayed','GP'],['wins','W'],['losses','L'],['otLosses','OTL'],['points','PTS'],['_ptspct','P%'],['regWins','RW'],['rotWins','ROW'],['pointsFor','GF'],['pointsAgainst','GA'],['pointDifferential','DIFF'],['Home','HOME'],['Road','AWAY'],['Last Ten Games','L10'],['streak','STRK']],
     clinch:{ x:'clinched playoffs', y:'clinched division', z:'clinched conference', p:"clinched Presidents' Trophy", '*':"clinched Presidents' Trophy", e:'eliminated' } },
-  pwhl:{ standing:'points', order:'pwhl', rivalGap:6, otPoint:true, otWins:true, winPoints:3, injuries:false, overview:null,
+  pwhl:{ standing:'points', order:'pwhl', shootoutRounds:5, jailbreak:true, rivalGap:6, otPoint:true, otWins:true, winPoints:3, injuries:false, overview:null,
     splitSeason:true, seasonStats:false, espnTeamRecord:false, standingsBySeason:false,
     rankNeedsGames:true, gamecastAtStart:true, gameCenter:true, watchLink:{ text:'PWHL broadcast listings', url:'https://www.thepwhl.com/en/where-to-watch' },
     officialRoster:{ 135286:{ name:'Sea Lions', url:'https://www.thepwhl.com/en/stats/roster/13/10?league=1' } },

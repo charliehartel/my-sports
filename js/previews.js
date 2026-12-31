@@ -45,7 +45,7 @@ function scheduleRecentEvents(events, teamId){
 // when the Pregame tab shows, and again each hour at most (a finished game's result reaches the schedule).
 const summaryLastFive = (g, teamId) => g.s.lastFiveGames?.find(row => String(row.team?.id) === teamId);
 function loadRecentForm(game, g){
-  if (g.state === 'pre') return;
+  if (g.state === 'pre' && !leagueOf(g.league).gameCenter) return; // (ESPN never has the PWHL's)
   for (const teamId of [g.away, g.home].map(c => c?.team?.id).filter(Boolean).map(String)) {
     if (summaryLastFive(g, teamId)?.events?.length) continue;
     const have = recentFormFallback.get(recentFormKey(g, teamId));
@@ -67,7 +67,7 @@ function loadRecentFormFallback(game, g, teamId){
 }
 function previewRecentGames(g, teamId){
   let group = summaryLastFive(g, teamId);
-  if (!group?.events?.length && g.state !== 'pre') group = { events:recentFormFallback.get(recentFormKey(g, teamId))?.events || [] };
+  if (!group?.events?.length && (g.state !== 'pre' || leagueOf(g.league).gameCenter)) group = { events:recentFormFallback.get(recentFormKey(g, teamId))?.events || [] };
   const before = Date.parse(g.comp.date), seen = new Set();
   const games = [];
   for (const e of group?.events || []) {

@@ -30,7 +30,7 @@ function playerBack(league, t){
 }
 
 function playerLink(league, id, inner){
-  if (!id || !SPORT[league]) return inner;
+  if (!id || !SPORT[league] || /^ht/.test(id)) return inner; // "ht…": a Game Center id, with no player page (PWHL)
   return `<a class="plink" href="#/p/${esc(league)}/${esc(id)}">${inner}</a>`;
 }
 /* Link every player name on a page, wherever it is: name slots, insights, and ESPN's own text (play-by-play, scoring
@@ -41,6 +41,7 @@ function playerLink(league, id, inner){
 function playerNameIndex(...roots){
   const ids = new Map(), seen = new Set();
   const put = (name, id) => {
+    if (/^ht/.test(id)) return; // no player page (PWHL Game Center)
     if (!ids.has(name)) ids.set(name, String(id));
     else if (ids.get(name) !== String(id)) ids.set(name, null); // two players, one name: neither, for good
   };

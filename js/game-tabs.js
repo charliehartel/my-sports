@@ -372,7 +372,7 @@ function hockeyPlayRow(g, p, clk = hockeyClk(hockeyGame(g), p)){
   if (p.review) return hockeyReviewRow(g, p, clk);
   const logo = hockeyNeutral(p) ? '' : teamLogoById(g, hockeyStatTeam(p) || undefined);
   const gk = hockeyGoalKind(g, p);
-  const tag = g.league === 'nhl' && p.penalty ? `<span class="penl">Penalty · ${esc(hockeyPenLabel(p.penalty))}</span>` : hockeyGoalTag(p);
+  const tag = p.penalty ? `<span class="penl">Penalty · ${esc(hockeyPenLabel(p.penalty))}</span>` : hockeyGoalTag(p);
   return `<li class="${p.kind === 'goal' ? 'scoring' : ''}${gk ? ' goal-' + gk : ''}${gameUi(g).fresh.has(p.id) ? ' new' : ''}"><span class="clk">${esc(clk)}</span>${img(logo, '', '')}<span class="txt">${gk === 'mine' ? goalBanner(g, p.team) : ''}${tag}${esc(p.text)}</span><span class="scr">${hockeyPlayScore(p)}</span></li>`;
 }
 // A challenge or review: the logo of the team whose goal it was, in plain words

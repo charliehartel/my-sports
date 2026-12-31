@@ -161,16 +161,19 @@ function hockeyFromEspn(s, fallback = {}){
 
 // The model for a game page's game, built once per summary (a refresh brings a new summary, so a new model) and again
 // if the summary's plays, box score or on-ice list are replaced or grow in place. g.hockeyPlays: plays from another
-// source, already in the model's shape (the PWHL's Game Center), used in place of the summary's.
+// source, already in the model's shape (the PWHL's Game Center), used in place of the summary's; g.hockeyNames: its stars and
+// goalies of record.
 const hockeyModels = new WeakMap();
 function hockeyGame(g){
   if (!g?.s || !isHockey(g.league)) return null;
-  const s = g.s, key = [s.plays, s.plays?.length, s.boxscore, s.onIce, s.header, g.hockeyPlays];
+  const s = g.s, key = [s.plays, s.plays?.length, s.boxscore, s.onIce, s.header, g.hockeyPlays, g.hockeyNames];
   const hit = hockeyModels.get(s);
   if (hit && hit.key.every((v, i) => v === key[i])) return hit.m;
   const m = hockeyFromEspn(s, { status:g.comp?.status,
     sides:[g.away && { homeAway:'away', ...g.away }, g.home && { homeAway:'home', ...g.home }].filter(Boolean) });
   if (g.hockeyPlays) m.plays = g.hockeyPlays;
+  if (g.hockeyNames) Object.assign(m, { stars:g.hockeyNames.stars, decision:g.hockeyNames.decision });
+  m.shootoutRounds = leagueOf(g.league).shootoutRounds || 3;
   hockeyModels.set(s, { key, m });
   return m;
 }
@@ -353,7 +356,7 @@ function hockeyShootout(m){
     const shooter = who(p.kind === 'goal' ? 'scorer' : 'shooter') || who('shooter') || who('scorer');
     const goalie = who('goalie');
     (rounds[n - 1] ||= { n })[p.team] = { id:p.id, team:p.team, shooter:shooter?.name || '', shooterId:shooter?.id || '', goalie:goalie?.name || '',
-      goalieId:goalie?.id || '', goal:p.kind === 'goal', result:HOCKEY_SO_RESULT[p.kind] };
+      goalieId:goalie?.id || '', goal:p.kind === 'goal', result:p.result || HOCKEY_SO_RESULT[p.kind] };
     goals[p.team] = (goals[p.team] || 0) + (p.kind === 'goal' ? 1 : 0);
   }
   const first = shots[0].team, teams = [...new Set([...(m.teams || []).map(t => String(t.id)), ...shots.map(p => p.team)])];
@@ -362,8 +365,8 @@ function hockeyShootout(m){
   const g1 = goals[first], g2 = second ? goals[second] : 0, t1 = taken[first], t2 = second ? taken[second] : 0;
   // In the first 3 rounds a team is out when its goals plus its shots left can't reach the other's. In sudden death
   // (once either team has started a fourth round), only a finished round with one team ahead decides it.
-  const left = t => Math.max(0, 3 - t);
-  const clinched = t1 <= 3 && t2 <= 3 ? g1 + left(t1) < g2 || g2 + left(t2) < g1 : t1 === t2 && g1 !== g2;
+  const regular = m.shootoutRounds || 3, left = t => Math.max(0, regular - t);
+  const clinched = t1 <= regular && t2 <= regular ? g1 + left(t1) < g2 || g2 + left(t2) < g1 : t1 === t2 && g1 !== g2;
   const over = plays.some(p => p.kind === 'shootout-end' || p.kind === 'game-end') || clinched;
   const winner = over && g1 !== g2 ? (g1 > g2 ? first : second) : null;
   const next = over ? null : t2 < t1 ? second : first;
@@ -373,7 +376,7 @@ function hockeyShootout(m){
     const against = rounds.map(r => r[t === first ? second : first]).filter(Boolean), named = against.filter(a => a.goalieId).at(-1);
     goalies[t] = { id:named?.goalieId || '', name:named?.goalie || '', faced:against.length, stopped:against.filter(a => !a.goal).length };
   }
-  return { rounds, goals, taken, first, next, over, winner, round:next ? taken[next] + 1 : rounds.length, goalies };
+  return { regular, rounds, goals, taken, first, next, over, winner, round:next ? taken[next] + 1 : rounds.length, goalies };
 }
 // "Round 4 (sudden death) · tied 1–1 · SJ shooting", or "SJ wins 2–1 in 5 rounds"
 function hockeyShootoutStatus(so, sides){
@@ -383,7 +386,7 @@ function hockeyShootoutStatus(so, sides){
   const lead = a === b ? `tied ${a}–${b}` : `${abbr(a > b ? sides[0].id : sides[1].id)} leads ${score}`;
   // Sudden death once 3 rounds are done: a round decides it
   const status = so.over ? (so.winner ? `${abbr(so.winner)} wins ${score} in ${rounds(so.rounds.length)}` : `over after ${rounds(so.rounds.length)}`)
-    : `Round ${so.round}${so.round > 3 ? ' (sudden death)' : ''} · ${lead} · ${abbr(so.next)} shooting`;
+    : `Round ${so.round}${so.round > so.regular ? ' (sudden death)' : ''} · ${lead} · ${abbr(so.next)} shooting`;
   return status;
 }
 const hockeySoSides = g => [g.away, g.home].filter(c => c?.team?.id != null).map(c => ({ id:String(c.team.id), team:c.team }));

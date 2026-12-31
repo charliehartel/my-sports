@@ -167,15 +167,15 @@ test('Game Center fills the live tabs, with the vendor code isolated from the ap
   expect(await page.locator('body').getAttribute('data-vendor-can-access-app')).toBeNull();
 
   await page.getByRole('tab', { name:'Box Score' }).click();
-  const skater = page.getByRole('row').filter({ hasText:'Laila Edwards' });
+  const skater = page.getByRole('row').filter({ hasText:'L. Edwards' });
   await expect(skater).toContainText('16:20');
   await expect(skater.getByRole('link')).toHaveCount(0);
-  await expect(page.getByRole('row').filter({ hasText:'Tia Chan' })).toContainText('94.7%');
+  await expect(page.getByRole('row').filter({ hasText:'T. Chan' })).toContainText('.947');
   await expect(page.getByRole('link', { name:'PWHL Game Center' })).toHaveAttribute('href', 'https://www.thepwhl.com/en/stats/game-center/367');
 
   await page.getByRole('tab', { name:'Team Stats' }).click();
-  await expect(page.getByText('53.3%')).toBeVisible();
-  await expect(page.getByText('Power-play chances')).toBeVisible();
+  await expect(page.getByText('53.3', { exact:true })).toBeVisible();
+  await expect(page.getByText('Power Play Opportunities')).toBeVisible();
 
   await page.getByRole('tab', { name:'Play-by-Play' }).click();
   await expect(page.getByText('Taylor Fox wins the faceoff against Laila Edwards')).toBeVisible();
@@ -196,14 +196,14 @@ test('a HockeyTech outage preserves the last box score and final details can arr
     return delayed ? route.abort() : hockeyTechResponse(route, providerSummary({ final:ready, shots, id:mismatched ? 99 : 367 }));
   });
   await page.goto('/?view=bayarea' + gamePath);
-  await expect(page.getByText('Official ESPN play')).toBeVisible();
+  await expect(page.getByText('Official ESPN play').first()).toBeVisible();
   await expect(page.locator('.sog')).toContainText('16');
   await expect.poll(() => requests).toBe(1);
   delayed = true;
   await page.clock.fastForward(31_000);
   await expect(page.getByText('Updates delayed', { exact:false }).filter({ has:page.getByRole('link', { name:'PWHL Game Center' }) })).toBeVisible();
   await expect(page.locator('.sog')).toContainText('16');
-  await expect(page.getByText('Official ESPN play')).toBeVisible();
+  await expect(page.getByText('Official ESPN play').first()).toBeVisible();
 
   delayed = false;
   mismatched = true;

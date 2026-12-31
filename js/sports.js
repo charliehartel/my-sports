@@ -29,6 +29,7 @@
      loadExtras(game, g, state, fail),  start loading the sport's extra game data: the NHL's API, the PWHL's game
                           center, season stats and logs for player streaks
      loadPreview(game, g), start loading what the Pregame tab adds when it opens (a promise), or null
+     finalDetail(g, text), a final's status on the game page, when the plays know better than ESPN's
      finalNote(g),        a few words after a final's status on the game page ("5 rounds" after Final/SO), or ''
      The team overview:
      overviewLeaders,     its season leader tiles: [ESPN stat group, stat, label]
@@ -85,7 +86,7 @@ const SPORT_DEFAULTS = {
   gamecastLive:() => [], gamecastCharts:() => [], gamecastEnd:() => [], gamecastEmpty:() => '',
   summaryTop:() => [], summaryEnd:() => [],
   preview:() => null, previewTeamStats:() => [], insightPlayers:() => [], insightLogs:false, liveSituation:false,
-  loadExtras:() => {}, loadPreview:() => null, finalNote:() => '',
+  loadExtras:() => {}, loadPreview:() => null, finalDetail:(g, text) => text, finalNote:() => '',
   overviewLeaders:[], streakCandidates:() => [], streakRows:() => [],
   playerBox:{}, playerStreaks:() => {},
   teamTiles:() => {}, pointsFromSchedule:false, loadTeamStats:null, teamStatsPage:null, cardForm:false,
@@ -243,32 +244,34 @@ const SPORT_ADAPTERS = {
     playIds:espnPlayIds,
     breakStop:(g, L) => hockeyBreak(g, L),
     keyStats:['shotsTotal', 'powerPlayGoals', 'powerPlayOpportunities', 'faceoffPercent', 'hits', 'blockedShots', 'takeaways', 'giveaways', 'penaltyMinutes'],
-    // The NHL's extras come from its own API; the PWHL has the plays (with shot locations) and box score
+    // One layout for both leagues. Streaks, who's on the ice and milestones need player data only the NHL has
     // the shootout, when there is one, comes first
-    gamecastLive:g => [hockeyShootoutBox(g), ...g.league === 'nhl' ? [nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g)] : [nhlChancesBox(g), nhlShots(g)]],
-    gamecastEnd:g => [hockeyShootoutSummary(g), ...g.league === 'nhl' ? [nhlPenaltySummary(g)] : []],
+    gamecastLive:g => [hockeyShootoutBox(g), nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), ...g.league === 'nhl' ? [nhlStreaks(g), nhlOnIce(g)] : [], nhlShots(g), ...g.league === 'nhl' ? [nhlMilestones(g)] : []],
+    gamecastEnd:g => [hockeyShootoutSummary(g), nhlPenaltySummary(g)],
     gamecastEmpty:g => g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable.</div>' : '',
-    summaryTop:g => [...g.league === 'nhl' ? [nhlThreeStars(g)] : [], hockeyShootoutBox(g), ...g.league === 'nhl' ? [nhlChancesBox(g), nhlInsights(g)] : [nhlChancesBox(g)]],
-    summaryEnd:g => [hockeyShootoutSummary(g), ...g.league === 'nhl' ? [nhlPenaltySummary(g), nhlStreaks(g), nhlMilestones(g)] : []],
-    preview:g => g.league === 'nhl' ? nhlPreview(g) : null,
+    summaryTop:g => [nhlThreeStars(g), hockeyShootoutBox(g), nhlChancesBox(g), nhlInsights(g)],
+    summaryEnd:g => [hockeyShootoutSummary(g), nhlPenaltySummary(g), ...g.league === 'nhl' ? [nhlStreaks(g), nhlMilestones(g)] : []],
+    preview:g => g.league === 'nhl' ? nhlPreview(g) : [previewInfo(g), previewMatchup(g), previewSeries(g)].join(''), // the PWHL has no season player stats
     previewTeamStats:g => g.league === 'nhl' ? [['avgGoals', 'Goals / game'], ['avgGoalsAgainst', 'Goals allowed / game'], ['powerPlayPct', 'Power play', '%'], ['penaltyKillPct', 'Penalty kill', '%']] : [],
-    loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(game, g, state).catch(fail); else if (g.league === 'pwhl') loadPwhlDetails(game, g); },
-    loadPreview:(game, g) => g.league === 'nhl' ? loadNhlLeaderRanks(game, g) : null,
+    loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(game, g, state).catch(fail); else if (g.league === 'pwhl') { loadPwhlDetails(game, g); loadPwhlSeries(game, g); } },
+    loadPreview:(game, g) => g.league === 'nhl' ? loadNhlLeaderRanks(game, g) : g.league === 'pwhl' ? loadPwhlSeries(game, g) : null,
+    // ESPN can call a shootout "Final/OT" at first
+    finalDetail:(g, text) => hockeyShootout(hockeyGame(g)) ? text.replace(/\/OT\b/, '/SO') : text,
     finalNote:g => { const n = hockeyShootout(hockeyGame(g))?.rounds.length; return n ? `${n} round${n === 1 ? '' : 's'}` : ''; },
-    // The NHL's box score has its own columns, three stars and line combinations; the PWHL's comes from its Game
-    // Center, with a team that has no lines left out
+    // The same columns and three stars in both leagues. Line combinations and scratches are the NHL's; the PWHL's box
+    // score comes from its Game Center, with a team that has no lines left out
     box:{
       teams:(g, teams) => g.league === 'pwhl' ? teams.filter(team => team.statistics?.some(group => group.athletes?.length)) : teams,
       groups:(g, groups) => g.league === 'nhl' ? nhlMergeSkaters(groups) : groups,
-      columns:(g, gp) => g.league === 'nhl' ? nhlBox(gp) : null,
-      title:(g, gp) => g.league === 'nhl' ? NHL_GROUP[gp.name] : null,
-      star:(g, a) => g.league === 'nhl' && g.state === 'post' ? nhlStarMap(g)[String(a.athlete?.id)] : null,
+      columns:(g, gp) => nhlBox(gp),
+      title:(g, gp) => NHL_GROUP[gp.name],
+      star:(g, a) => g.state === 'post' ? nhlStarMap(g)[String(a.athlete?.id)] : null,
       tag:(g, a) => { const d = hockeyDecision(hockeyGame(g), g.state === 'post'), id = String(a.athlete?.id);
         return !d ? null : d.win?.id === id ? 'W' : d.loss?.id === id ? (d.ot ? 'OTL' : 'L') : null; },
-      top:g => g.league === 'nhl' ? nhlThreeStars(g) : '',
+      top:g => nhlThreeStars(g),
       end:g => g.league === 'nhl' ? nhlLinesBox(g) + nhlScratchNote(g) : '',
     },
-    teamStats:{ afterRow:(g, st, a, h) => g.league === 'nhl' && st.name === 'shotsTotal' ? nhlShotPeriodRows(g, a, h) : '' },
+    teamStats:{ afterRow:(g, st, a, h) => st.name === 'shotsTotal' ? nhlShotPeriodRows(g, a, h) : '' },
     periodLabel:(n, g) => n <= 3 ? `P${n}` : nhlPerLabel(n, g),
     lineScore:{ regulation:3, extraLabel:(i, regs, g) => nhlPerLabel(i + 1, g) },
     // The NHL: one a game, logged as a stoppage ("Timeout - Home"; the away side as Away or Visitor)
@@ -287,7 +290,7 @@ const SPORT_ADAPTERS = {
       return `<div class="tol sog" title="${esc(label)}" aria-label="${esc(label)}"><b class="num">${esc(a)}</b><span>SOG</span><b class="num">${esc(h)}</b></div>`;
     },
     breakLabel:g => nhlIntermissionLabel(g),
-    liveBadges:g => g.league === 'nhl' ? nhlPPBadge(g) + nhlEmptyNetBadge(g) : '',
+    liveBadges:g => nhlPPBadge(g) + nhlEmptyNetBadge(g),
     periodEnded:(g, detail) => g.league === 'nhl' && /^end (?:of )?(?:regulation|ot|overtime|shootout)\b/i.test(detail),
     // The NHL: over at the end of regulation or overtime with the score apart; a regular-season shootout always ends it
     decidedFinal:({ league, a, h, ended, period, seasonType }) => {
