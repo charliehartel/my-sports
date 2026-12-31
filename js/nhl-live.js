@@ -128,7 +128,7 @@ function nhlChancesBox(g){
     <div class="tablewrap"><table class="stand xgt"><thead><tr><th></th><th class="num">G</th><th class="num">xG</th><th class="num" title="High-danger chances">HD</th><th class="num" title="${misses ? 'Shot attempts, blocked included' : 'Shots on goal and blocked shots'}">Att</th></tr></thead>
     <tbody>${row(A, a)}${row(H, h)}</tbody></table></div>
     ${nhlGsaxLine(g, ch)}
-    <div class="note">xG adds up each ${misses ? 'unblocked shot' : 'shot on goal'}'s chance of scoring, from its distance, angle and type.${misses ? '' : ' The PWHL doesn’t list shots that miss the net.'} HD: high-danger chances, from the inner slot. GSAx: goals saved above expected, the xG a goalie faced minus the goals he allowed. Empty-net shots aren't counted.</div></div>`;
+    <div class="note">xG adds up each ${misses ? 'unblocked shot' : 'shot on goal'}'s chance of scoring, from its distance, angle and type.${misses ? '' : ' The PWHL doesn’t list shots that miss the net.'} HD: high-danger chances, from the inner slot. GSAx: goals saved above expected, the xG a goalie faced minus the goals allowed. Empty-net shots aren't counted.</div></div>`;
 }
 // Shots on goal by period, counted from the play-by-play (saved shots plus goals): every regulation period (blank until
 // played, like the line score), then overtime only if it happened
