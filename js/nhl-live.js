@@ -32,6 +32,7 @@ function nhlXgOf(dist, angle, kind = {}){
     + (kind.wrap ? NHL_XG.wrap : 0) + (kind.backhand ? NHL_XG.backhand : 0) + (kind.slap ? NHL_XG.slap : 0);
   return 1 / (1 + Math.exp(-z));
 }
+const XG_OF = { nhl:nhlXgOf, pwhl:pwhlXgOf }; // each league's own fit
 /* Score effects: a trailing team takes more of the shot attempts, a leading one fewer. Weighting each attempt so every
    score state averages out (leaders take about 46% of attempts up one, 43% up two, 41% up three or more) gives a fairer
    read on who's carrying play. Approximate league-wide shares, the usual public method. */
@@ -68,7 +69,7 @@ function nhlChancesFrom(g){
     if (!tid || !by[tid]) continue;
     const def = other(tid);
     const gp = p.players.find(x => x.role === 'goalie');
-    if (gp?.id) inNet[def] = { id:gp.id, name:gp.name };
+    if (gp?.id || gp?.name) inNet[def] = { id:gp.id || gp.name, name:gp.name }; // the PWHL's feed names him without an ESPN id
     by[tid].att++;
     // even strength, adjusted for score: a leading team's attempts count a little more, a trailing team's a little less
     if (p.strength === 'ev') { by[tid].evAtt++; by[tid].evAdj += NHL_SCORE_WEIGHT(score[tid] - score[def]); }
@@ -77,7 +78,7 @@ function nhlChancesFrom(g){
     const dir = (side[`${tid}|${p.period}`] ?? p.x) < 0 ? -1 : 1;
     const x = p.x * dir, y = p.y * dir;
     const dist = Math.hypot(89 - x, y), angle = Math.atan2(Math.abs(y), Math.max(89 - x, 0.1)) * 180 / Math.PI;
-    const xg = nhlXgOf(dist, angle, nhlShotKind(p.shotType));
+    const xg = (XG_OF[g.league] || nhlXgOf)(dist, angle, nhlShotKind(p.shotType));
     const hd = dist <= 25 && angle <= 45;
     by[tid].xg += xg; by[tid].shots++;
     if (p.kind === 'goal') by[tid].goals++;
@@ -112,6 +113,7 @@ function nhlGsaxLine(g, ch){
   return `<div class="small gsax">Goaltending: ${list.map(r => { const v = r.xga - r.ga;
     return `<b>${esc(r.name)}</b> <span class="${v >= 0.5 ? 'lgf' : v <= -0.5 ? 'lga' : ''}">${fmtGsax(v)} GSAx</span> (${r.ga} GA on ${r.xga.toFixed(1)} xG)`; }).join(' · ')}</div>`;
 }
+const hockeyHasMisses = g => !g.hockeyPlays; // the PWHL's Game Center lists no shots that missed the net
 // Gamecast and summary: expected goals, high-danger chances and shot attempts, side by side with goals
 function nhlChancesBox(g){
   if (g.state === 'pre') return '';
@@ -119,13 +121,14 @@ function nhlChancesBox(g){
   const a = ch.by[A.id], h = ch.by[H.id];
   if (!a || !h || a.shots + h.shots < 4) return '';
   const share = a.xg + h.xg ? a.xg / (a.xg + h.xg) : .5;
+  const misses = hockeyHasMisses(g);
   const row = (t, v) => `<tr><td><b>${esc(t.abbr)}</b></td><td class="num">${t.goals}</td><td class="num"><b>${v.xg.toFixed(1)}</b></td><td class="num">${v.hd}</td><td class="num">${v.att}</td></tr>`;
   return `<div class="box"><h3>Chances <span class="sub">expected goals (xG) from shot location and type</span></h3>
     <div class="xgbar" role="img" aria-label="${esc(A.abbr)} ${Math.round(share * 100)}% of expected goals"><span style="width:${(share * 100).toFixed(1)}%;background:${A.col}"></span><span style="background:${H.col}"></span></div>
-    <div class="tablewrap"><table class="stand xgt"><thead><tr><th></th><th class="num">G</th><th class="num">xG</th><th class="num" title="High-danger chances">HD</th><th class="num" title="Shot attempts, blocked included">Att</th></tr></thead>
+    <div class="tablewrap"><table class="stand xgt"><thead><tr><th></th><th class="num">G</th><th class="num">xG</th><th class="num" title="High-danger chances">HD</th><th class="num" title="${misses ? 'Shot attempts, blocked included' : 'Shots on goal and blocked shots'}">Att</th></tr></thead>
     <tbody>${row(A, a)}${row(H, h)}</tbody></table></div>
     ${nhlGsaxLine(g, ch)}
-    <div class="note">xG adds up each unblocked shot's chance of scoring, from its distance, angle and type. HD: high-danger chances, from the inner slot. GSAx: goals saved above expected, the xG a goalie faced minus the goals he allowed. Empty-net shots aren't counted.</div></div>`;
+    <div class="note">xG adds up each ${misses ? 'unblocked shot' : 'shot on goal'}'s chance of scoring, from its distance, angle and type.${misses ? '' : ' The PWHL doesn’t list shots that miss the net.'} HD: high-danger chances, from the inner slot. GSAx: goals saved above expected, the xG a goalie faced minus the goals he allowed. Empty-net shots aren't counted.</div></div>`;
 }
 // Shots on goal by period, counted from the play-by-play (saved shots plus goals): every regulation period (blank until
 // played, like the line score), then overtime only if it happened

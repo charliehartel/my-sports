@@ -594,9 +594,9 @@ function nhlShots(g){
     <path d="M${X(89)},${Y(4)} a${6*S},${4*S} 0 0 0 0,${8*S}" fill="#3b82f6" opacity=".15" stroke="#e11d48" stroke-width="1.5"/>
     <rect x="${X(89)}" y="${Y(3)}" width="${3.3*S}" height="${6*S}" fill="none" stroke="var(--text)" stroke-width="2"/>
     ${[22, -22].map(y => `<circle cx="${X(69)}" cy="${Y(y)}" r="${15*S}" fill="none" stroke="#e11d48" stroke-width="1.5" opacity=".45"/><circle cx="${X(69)}" cy="${Y(y)}" r="4" fill="#e11d48" opacity=".6"/>`).join('')}`;
-  return `<div class="box"><h3>Shot chart <span class="sub">${goals} goal${goals === 1 ? '' : 's'} · ${shownXg.toFixed(1)} xG · ${onNet} on net · ${shots.length} attempts</span></h3>
+  return `<div class="box"><h3>Shot chart <span class="sub">${goals} goal${goals === 1 ? '' : 's'} · ${shownXg.toFixed(1)} xG · ${onNet} on net${hockeyHasMisses(g) ? ` · ${shots.length} attempts` : ''}</span></h3>
     <div class="pchips"><button class="chip" data-shot="all" aria-pressed="${shotTeam==='all'}">Both</button>${by.map(b => `<button class="chip" data-shot="${esc(b.id)}" aria-pressed="${shotTeam===b.id}"><span class="sw" style="background:${b.col}"></span>${esc(b.abbr)}</button>`).join('')}</div>
     ${periodChips(g, periods, n => hockeyPerName(hockeyGame(g), n))}
     <svg viewBox="0 0 ${75*S} ${85*S}" width="100%" style="max-width:420px;display:block;margin:0 auto" role="img" aria-label="Shot chart">${rink}${dots}</svg>
-    <div class="legend"><span>● filled: goal</span><span>○ saved</span><span>× missed the net</span><span>Blocked shots aren't shown</span></div></div>`;
+    <div class="legend"><span>● filled: goal</span><span>○ saved</span>${hockeyHasMisses(g) ? '<span>× missed the net</span>' : ''}<span>Blocked shots${hockeyHasMisses(g) ? '' : ' and misses'} aren't shown</span></div></div>`;
 }

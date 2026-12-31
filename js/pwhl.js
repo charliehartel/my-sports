@@ -102,14 +102,36 @@ const pwhlClock = value => {
   return match ? +match[1] + ':' + match[2] : '';
 };
 
-/* HockeyTech's play feed as the hockey model's plays (js/hockey.js). Game Center provides xLocation and yLocation in
-   its own coordinate system. Leave model coordinates unset until the conversion to feet from center ice is verified.
-   Player ids belong to HockeyTech, so plays name players without linking to ESPN player pages. */
+/* HockeyTech's play feed as the hockey model's plays (js/hockey.js). Locations are on a 600×300 drawing of the rink
+   (pwhlSpot). The feed lists shots on goal and blocked shots, but no misses. Player ids belong to HockeyTech, so plays name players without linking to ESPN player pages. */
+// A play's spot in feet from center ice: 600 across is 200 feet, 300 down is 85. Checked on 391 games: the edges of the
+// feed's own "Quality" shot area land on the end-zone faceoff dots (22 feet out) and the tops of the circles.
+function pwhlSpot(d){
+  const at = v => v == null || v === '' ? NaN : Number(v);
+  const x = (at(d?.xLocation) - 300) / 3, y = (150 - at(d?.yLocation)) * 85 / 300;
+  return Math.abs(x) <= 100 && Math.abs(y) <= 42.5 ? { x, y, located:true } : { x:null, y:null, located:false };
+}
+/* Expected goals for a PWHL shot on goal. The NHL's formula doesn't fit: it has long shots scoring far too rarely
+   (16 goals for 37 actual from beyond 40 feet this season). A logistic model on the log of the distance, the angle and
+   the shot type, fitted on 19,168 shots on goal (1,572 goals) within 80 feet from the league's play-by-play, its first three seasons.
+   On this season's 2,013 shots it had 170 goals for 164 actual, and told goals from saves better than the NHL's
+   (AUC 0.66 against 0.64). Empty-net goals were left out. */
+const PWHL_XG = { base:1.271, perLogFoot:-1.056, perDegree:-0.014, slap:0.386, backhand:-0.506 };
+function pwhlXgOf(dist, angle, kind = {}){
+  const z = PWHL_XG.base + PWHL_XG.perLogFoot * Math.log(Math.max(dist, 3)) + PWHL_XG.perDegree * angle
+    + (kind.slap ? PWHL_XG.slap : 0) + (kind.backhand ? PWHL_XG.backhand : 0);
+  return 1 / (1 + Math.exp(-z));
+}
+const PWHL_SHOT_TYPE = { wrist:'wrist', snap:'snap', slap:'slap', backhand:'backhand', tip:'tip' }; // "Default": not recorded
+const pwhlShotType = v => PWHL_SHOT_TYPE[String(v || '').trim().toLowerCase()] || null;
+
 function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
   if (!Array.isArray(raw)) throw new Error('Invalid PWHL plays');
   const events = pwhlList(raw, 1200);
   // A goal is also logged as a shot. Keep the scoring event, with assists and strength, in the play list.
   const shotKey = (d, team, shooter) => [d.period?.id, pwhlClock(d.time), team, shooter?.id].join(':');
+  const shotOf = new Map(events.filter(e => e?.event === 'shot' && e.details && pwhlFlag(e.details.isGoal))
+    .map(({ details:d }) => [shotKey(d, d.shooterTeamId, d.shooter), d])); // a goal's shot has its type and goalie
   const goalShots = new Set(events.filter(e => e?.event === 'goal' && e.details)
     .map(({ details:d }) => shotKey(d, d.team?.id, d.scoredBy)));
   const plays = [], scores = { [homeId]:0, [awayId]:0 }, keys = new Map(), scored = new Set();
@@ -118,7 +140,7 @@ function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
     const period = periodNumber(d.period?.id), clock = pwhlClock(d.time);
     if (!period || !clock) continue;
     const skater = pwhlName(d.player), shooter = pwhlName(d.shooter);
-    let type, kind, text, team, strength = null, scoringPlay = false, blockedBy = '', penalty = null;
+    let type, kind, text, team, strength = null, scoringPlay = false, blockedBy = '', penalty = null, shotType = null;
     const players = [];
     const who = (name, role) => { if (name) players.push({ id:'', name, short:name, role }); };
     switch (event) {
@@ -135,6 +157,9 @@ function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
         if (assists.length && scoringPlay) text += ' · Assists: ' + assists.join(', ');
         who(pwhlName(d.scoredBy), 'scorer');
         if (scoringPlay) assists.forEach(a => who(a, 'assist'));
+        const shot = shotOf.get(shotKey(d, d.team?.id, d.scoredBy));
+        shotType = pwhlShotType(shot?.shotType);
+        who(pwhlName(shot?.goalie), 'goalie');
         if (pwhlFlag(d.properties?.isEmptyNet)) strength = 'en';
         else if (pwhlFlag(d.properties?.isPowerPlay)) strength = 'pp';
         else if (pwhlFlag(d.properties?.isShortHanded)) strength = 'sh';
@@ -150,7 +175,8 @@ function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
         if (blocked && team != null) blockedBy = String(team) === home ? away : home;
         text = [shooter, blocked ? 'shot blocked' + (blocker ? ' by ' + blocker : '') : 'shot on goal'].filter(Boolean).join(' ');
         who(shooter, 'shooter');
-        if (blocked) who(blocker, 'blocker');
+        if (blocked) who(blocker, 'blocker'); else who(pwhlName(d.goalie), 'goalie');
+        shotType = pwhlShotType(d.shotType);
         break;
       }
       case 'faceoff': {
@@ -195,8 +221,8 @@ function pwhlPlays(raw, teamIds, homeId, awayId, postseason){
     keys.set(key, count);
     const shootout = !postseason && period >= 5;
     plays.push({ id:`pwhl:${key}:${count}`, seq:plays.length, kind, period, periodType:shootout ? 'so' : period >= 4 ? 'ot' : 'reg', clock,
-      t:hockeyElapsed(period, clock, shootout), team:team == null ? '' : String(team), blockedBy, players, x:null, y:null, located:false,
-      strength, emptyNet:strength === 'en', shotType:null, penalty, scoring:scoringPlay, score:{ away:scores[away], home:scores[home] },
+      t:hockeyElapsed(period, clock, shootout), team:team == null ? '' : String(team), blockedBy, players, ...pwhlSpot(d),
+      strength, emptyNet:strength === 'en', shotType, penalty, scoring:scoringPlay, score:{ away:scores[away], home:scores[home] },
       shootout, text, label:type });
   }
   return plays;
