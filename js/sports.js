@@ -29,6 +29,7 @@
      loadExtras(game, g, state, fail),  start loading the sport's extra game data: the NHL's API, the PWHL's game
                           center, season stats and logs for player streaks
      loadPreview(game, g), start loading what the Pregame tab adds when it opens (a promise), or null
+     finalDetail(g, text), a final's status on the game page, when the plays know better than ESPN's
      finalNote(g),        a few words after a final's status on the game page ("5 rounds" after Final/SO), or ''
      The team overview:
      overviewLeaders,     its season leader tiles: [ESPN stat group, stat, label]
@@ -85,7 +86,7 @@ const SPORT_DEFAULTS = {
   gamecastLive:() => [], gamecastCharts:() => [], gamecastEnd:() => [], gamecastEmpty:() => '',
   summaryTop:() => [], summaryEnd:() => [],
   preview:() => null, previewTeamStats:() => [], insightPlayers:() => [], insightLogs:false, liveSituation:false,
-  loadExtras:() => {}, loadPreview:() => null, finalNote:() => '',
+  loadExtras:() => {}, loadPreview:() => null, finalDetail:(g, text) => text, finalNote:() => '',
   overviewLeaders:[], streakCandidates:() => [], streakRows:() => [],
   playerBox:{}, playerStreaks:() => {},
   teamTiles:() => {}, pointsFromSchedule:false, loadTeamStats:null, teamStatsPage:null, cardForm:false,
@@ -254,6 +255,8 @@ const SPORT_ADAPTERS = {
     previewTeamStats:g => g.league === 'nhl' ? [['avgGoals', 'Goals / game'], ['avgGoalsAgainst', 'Goals allowed / game'], ['powerPlayPct', 'Power play', '%'], ['penaltyKillPct', 'Penalty kill', '%']] : [],
     loadExtras:(game, g, state, fail) => { if (g.league === 'nhl') loadNhlExtra(game, g, state).catch(fail); else if (g.league === 'pwhl') { loadPwhlDetails(game, g); loadPwhlSeries(game, g); } },
     loadPreview:(game, g) => g.league === 'nhl' ? loadNhlLeaderRanks(game, g) : g.league === 'pwhl' ? loadPwhlSeries(game, g) : null,
+    // ESPN can call a shootout "Final/OT" at first
+    finalDetail:(g, text) => hockeyShootout(hockeyGame(g)) ? text.replace(/\/OT\b/, '/SO') : text,
     finalNote:g => { const n = hockeyShootout(hockeyGame(g))?.rounds.length; return n ? `${n} round${n === 1 ? '' : 's'}` : ''; },
     // The same columns and three stars in both leagues. Line combinations and scratches are the NHL's; the PWHL's box
     // score comes from its Game Center, with a team that has no lines left out

@@ -556,7 +556,7 @@ function hero(g){
   const sport = sportOrDefaults(g.league), intermission = state === 'in' ? sport.breakLabel?.(g) || '' : '';
   const mid = state === 'pre'
     ? `<div class="st">${esc(fmtTime(date))}</div><div>${esc(fmtDay(date))}</div>`
-    : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${sport.liveBadges?.(g) || ''}${tolMid(g)}${sogMid(g)}` : `<div class="st">${esc([st.detail || 'Final', sportOrDefaults(g.league).finalNote(g)].filter(Boolean).join(' · '))}</div><div>${esc(fmtDay(date))}</div>${sogMid(g)}`;
+    : state === 'in' ? `${liveStatus(intermission || st.shortDetail || st.detail)}${breakClock(g)}${sport.liveBadges?.(g) || ''}${tolMid(g)}${sogMid(g)}` : `<div class="st">${esc([sportOrDefaults(g.league).finalDetail(g, st.detail || 'Final'), sportOrDefaults(g.league).finalNote(g)].filter(Boolean).join(' · '))}</div><div>${esc(fmtDay(date))}</div>${sogMid(g)}`;
   const venue = g.s.gameInfo?.venue?.fullName;
   const link = leagueOf(g.league).watchLink, bc = bcOf(comp), watch = link && showBayTV && state !== 'post'
     ? `<div class="baynote"><a class="plink" href="${esc(link.url)}">${esc(link.text)}</a></div>` : '';

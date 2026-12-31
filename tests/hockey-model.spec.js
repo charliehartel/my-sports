@@ -291,7 +291,7 @@ test('PWHL game pages: the NHL page\'s sections from Game Center\'s box score an
     const pulled = [feed[0], at('goalie_change', 3, '18:00', { goalieComingIn:null, goalieGoingOut:chan, team_id:13 })];
     const schedule = [['a', 'MIN', '2026-11-01', true], ['b', 'SJ', '2026-12-01', true], ['c', '', '2027-02-01', false]].map(([id, w, date, completed]) => ({ id, date:date + 'T00:00Z', competitions:[{ status:{ type:{ completed, state:completed ? 'post' : 'pre' } },
       competitors:[home, away].map(c => ({ ...c, winner:c.team.abbreviation === w })) }] }));
-    return { summary:heads(sum), gamecast:heads(renderGamecast(g)), box:heads(boxEl.innerHTML), links:/#\/p\//.test(sum + boxEl.innerHTML), index:playerNameIndex({ pwhl:g.pwhl }).size,
+    return { detail:SPORT_ADAPTERS.hockey.finalDetail(g, 'Final/OT'), noShootout:SPORT_ADAPTERS.hockey.finalDetail(live(feed.slice(0, 3), '1:00'), 'Final/OT'), summary:heads(sum), gamecast:heads(renderGamecast(g)), box:heads(boxEl.innerHTML), links:/#\/p\//.test(sum + boxEl.innerHTML), index:playerNameIndex({ pwhl:g.pwhl }).size,
       stars:m.stars.map(x => [x.id, x.team]), decision:[m.decision.win.name, m.decision.loss.name],
       cols:[...boxEl.querySelectorAll('table')[0].querySelectorAll('th')].map(x => x.textContent), row:[...boxEl.querySelectorAll('tbody tr')].map(tr => tr.cells[0].textContent.trim()),
       so:hockeyShootoutStatus(hockeyShootout(m), hockeySoSides(g)), rounds:hockeyShootout(m).rounds.length, miss:hockeyShootout(m).rounds[0]['2002'].result,
@@ -302,6 +302,7 @@ test('PWHL game pages: the NHL page\'s sections from Game Center\'s box score an
   });
   expect(r.summary).toEqual(['Three stars', 'Shootout', 'In-game insights', 'Scoring summary', 'Shootout summary', 'Penalties', 'Top performers']); // (no shot locations here, so no Chances)
   expect(r.gamecast).toEqual(expect.arrayContaining(['Latest plays', 'Key stats', 'Scoring summary', 'Shootout summary', 'Penalties', 'Top performers']));
+  expect([r.detail, r.noShootout]).toEqual(['Final/SO', 'Final/OT']);
   expect(r.box[0]).toBe('Three stars');
   expect(r.links).toBe(false);
   expect(r.index).toBe(0); // HockeyTech ids have no player page
