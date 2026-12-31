@@ -243,12 +243,12 @@ const SPORT_ADAPTERS = {
     playIds:espnPlayIds,
     breakStop:(g, L) => hockeyBreak(g, L),
     keyStats:['shotsTotal', 'powerPlayGoals', 'powerPlayOpportunities', 'faceoffPercent', 'hits', 'blockedShots', 'takeaways', 'giveaways', 'penaltyMinutes'],
-    // The NHL's extras come from its own API; the PWHL has only the plays and box score
+    // The NHL's extras come from its own API; the PWHL has the plays (with shot locations) and box score
     // the shootout, when there is one, comes first
-    gamecastLive:g => [hockeyShootoutBox(g), ...g.league === 'nhl' ? [nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g)] : []],
+    gamecastLive:g => [hockeyShootoutBox(g), ...g.league === 'nhl' ? [nhlLive(g), nhlPenaltyBox(g), nhlChancesBox(g), nhlInsights(g), nhlStreaks(g), nhlOnIce(g), nhlShots(g), nhlMilestones(g)] : [nhlChancesBox(g), nhlShots(g)]],
     gamecastEnd:g => [hockeyShootoutSummary(g), ...g.league === 'nhl' ? [nhlPenaltySummary(g)] : []],
     gamecastEmpty:g => g.league === 'pwhl' ? '<div class="empty">Live game details are unavailable.</div>' : '',
-    summaryTop:g => [...g.league === 'nhl' ? [nhlThreeStars(g)] : [], hockeyShootoutBox(g), ...g.league === 'nhl' ? [nhlChancesBox(g), nhlInsights(g)] : []],
+    summaryTop:g => [...g.league === 'nhl' ? [nhlThreeStars(g)] : [], hockeyShootoutBox(g), ...g.league === 'nhl' ? [nhlChancesBox(g), nhlInsights(g)] : [nhlChancesBox(g)]],
     summaryEnd:g => [hockeyShootoutSummary(g), ...g.league === 'nhl' ? [nhlPenaltySummary(g), nhlStreaks(g), nhlMilestones(g)] : []],
     preview:g => g.league === 'nhl' ? nhlPreview(g) : null,
     previewTeamStats:g => g.league === 'nhl' ? [['avgGoals', 'Goals / game'], ['avgGoalsAgainst', 'Goals allowed / game'], ['powerPlayPct', 'Power play', '%'], ['penaltyKillPct', 'Penalty kill', '%']] : [],

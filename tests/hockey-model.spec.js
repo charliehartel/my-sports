@@ -225,6 +225,40 @@ test('PWHL Game Center plays come out in the model\'s shape', async ({ page }) =
   expect(r.final).toBe(true);
 });
 
+test('PWHL expected goals: locations in feet, the PWHL\'s own fit, goalies by name, and no misses claimed', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const per = n => ({ id:String(n) }), who = (id, lastName) => ({ id, firstName:'A', lastName });
+    const shot = (team, x, y, extra = {}) => ({ event:'shot', details:{ shooter:who(team, 'Skater' + team), goalie:who(9, team === '13' ? 'Away' : 'Home'), shooterTeamId:team,
+      period:per(1), time:'1:00', isGoal:false, shotType:'Wrist', xLocation:x, yLocation:y, ...extra } });
+    const goal = (time, x, y, properties = {}) => [shot('13', x, y, { isGoal:true, time, shotType:'Slap' }),
+      { event:'goal', details:{ game_goal_id:time, team:{ id:13 }, period:per(1), time, scoredBy:who('13', 'Skater13'), assists:[], properties, xLocation:x, yLocation:y } }];
+    const raw = [shot('13', 507, 150), shot('13', 447, 150), shot('13', 387, 150), ...goal('5:00', 477, 150), ...goal('19:00', 480, 150, { isEmptyNet:'1' }),
+      shot('2', 93, 150), shot('2', 93, 72.35), shot('2', null, null),
+      { event:'blocked_shot', details:{ shooter:who('2', 'Skater2'), blocker:who('13', 'Skater13'), shooterTeamId:'2', period:per(1), time:'3:00', xLocation:120, yLocation:150 } }];
+    const team = (id, abbreviation) => ({ team:{ id, abbreviation, displayName:abbreviation }, score:id === '1' ? 2 : 0 });
+    const g = { league:'pwhl', state:'post', ac:'#111', hc:'#222', comp:{ status:{ period:3 } }, away:{ homeAway:'away', ...team('2002', 'MIN') }, home:{ homeAway:'home', ...team('1', 'SJ') }, s:{},
+      hockeyPlays:pwhlPlays(raw, new Map([['13', '1'], ['2', '2002']]), '1', '2002', false) };
+    const text = html => { const el = document.createElement('div'); el.innerHTML = html; return el.textContent; };
+    const ch = nhlChances(g);
+    return { spots:g.hockeyPlays.map(p => [p.kind, p.shotType, p.located, p.x, p.y == null ? null : +p.y.toFixed(1)]), by:ch.by, goalies:ch.goalies.map(x => [x.name, x.team, x.faced, x.ga]),
+      box:text(nhlChancesBox(g)), chart:text(nhlShots(g)), xg:[pwhlXgOf(20, 0), pwhlXgOf(60, 0), nhlXgOf(60, 0), pwhlXgOf(0, 0), pwhlXgOf(3, 0)], links:/href/.test(nhlChancesBox(g)) };
+  });
+  expect(r.spots[0]).toEqual(['shot', 'wrist', true, 69, 0]);
+  expect(r.spots[3]).toEqual(['goal', 'slap', true, 59, 0]);
+  expect(r.spots[6]).toEqual(['shot', 'wrist', true, -69, 22]); // an end-zone faceoff dot
+  expect(r.spots[7]).toEqual(['shot', 'wrist', false, null, null]);
+  expect(r.by['1']).toMatchObject({ att:5, shots:4, goals:1, hd:1 }); // the empty-net goal is an attempt without xG
+  expect(r.by['2002']).toMatchObject({ att:4, shots:2, goals:0, hd:1 });
+  expect(r.goalies).toEqual([['A Away', '2002', 4, 1], ['A Home', '1', 2, 0]]);
+  expect(r.box).toContain('The PWHL doesn’t list shots that miss the net.');
+  expect(r.box).toContain('GSAx');
+  expect(r.chart).toContain('on net');
+  expect(r.chart).not.toMatch(/attempts|× missed/);
+  expect(r.xg[0]).toBeCloseTo(0.131, 2);
+  expect(r.xg[1]).toBeGreaterThan(r.xg[2]);
+  expect(r.xg[3]).toBe(r.xg[4]); // no runaway at the goal line
+});
+
 // Hockey features read the model, never ESPN's summary: keep it that way
 test('NHL feature code reads the hockey model, not ESPN\'s summary', () => {
   const fs = require('fs'), path = require('path');

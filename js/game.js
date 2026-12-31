@@ -421,6 +421,13 @@ function gameCtx(game){
 
 /* Stat definitions, at the very bottom of every game page, for the abbreviations and derived stats this app shows */
 const GLOSSARY = {
+  pwhl: [
+    ['SOG', 'Shots on goal: saved shots plus goals.'],
+    ['Att', 'Shots on goal plus blocked shots. The league doesn\'t list shots that miss the net.'],
+    ['xG', 'Expected goals: each shot on goal\'s chance of going in, from its distance, angle and type, added up. Fitted on three seasons of PWHL shots; leaves out empty-net goals and the shootout.'],
+    ['HD', 'High-danger chances: shots on goal from the inner slot, within 25 feet and 45° of the net.'],
+    ['GSAx', 'Goals saved above expected: the xG a goalie faced minus the goals she allowed. Positive is good.'],
+  ],
   nhl: [
     ['SOG', 'Shots on goal: saved shots plus goals.'],
     ['Att', 'Shot attempts: shots on goal, misses and blocked shots (Corsi).'],
